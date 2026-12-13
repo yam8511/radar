@@ -21,17 +21,20 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return // closed from the header
 		}
 
-		tabs := tabsFor(d.item.Kind)
+		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
 		for i, t := range tabs {
 			items[i] = a.tabItem(d, t)
+			if len(tabs) > 6 {
+				items[i].Icon = nil // so many tabs still fit the pane
+			}
 			if t == d.tab {
 				sel = i
 			}
 		}
 		before := sel
-		ui.Box(c).Shrink(0).PaddingX(16).PaddingTop(8).Children(func() {
+		ui.ScrollHorizontal(c.Key("detail-tabs-scroll")).Shrink(0).PaddingX(16).PaddingTop(8).Children(func() {
 			nav.Tabs(c.Key("detail-tabs"), &sel, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
 		})
 		if sel != before {
@@ -62,6 +65,8 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			a.terminalTab(c, tk, d)
 		case tabPorts:
 			a.portsTab(c, tk, d)
+		case tabAccess:
+			a.accessTab(c, tk, d)
 		default:
 			a.yamlTab(c, tk, d)
 		}
@@ -82,6 +87,8 @@ func (a *App) tabItem(d *detailState, t string) nav.TabItem {
 		return nav.TabItem{Label: "Terminal", Icon: lucide.SquareTerminal()}
 	case tabPorts:
 		return nav.TabItem{Label: "Ports", Icon: lucide.Cable()}
+	case tabAccess:
+		return nav.TabItem{Label: "Access", Icon: lucide.KeyRound()}
 	}
 	return nav.TabItem{Label: "YAML", Icon: lucide.Copy()}
 }

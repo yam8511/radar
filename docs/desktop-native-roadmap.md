@@ -129,10 +129,15 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
   目標版本超出 Radar 規則涵蓋的範圍時會明說
 - 每個檢查的發現先列 10 筆，其餘按「Show N more」展開
 
+已完成：RBAC 檢視。ServiceAccount、Pod、Role／ClusterRole、Namespace 的詳情多了 Access 分頁：
+帳號（或 Pod 執行用的帳號）直接與透過群組得到的 binding、各自授予的規則與彙整後能做的事，
+高風險的權限（cluster-admin、跨叢集的萬用動詞或建立 Pod、提權動詞）以紅色警示，規則與網頁版相同，
+只有資源萬用字元不算；Role 列出使用它的 binding 與對象；Namespace 列出其中的 binding。
+讀不到 binding 時明說，不顯示部分結果。
+
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- RBAC 檢視
 - 各整合工作區（CNPG、Velero、Karpenter 容量、kagent 等）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較

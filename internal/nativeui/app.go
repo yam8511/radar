@@ -100,6 +100,7 @@ type detailState struct {
 	ports   *portsView
 	metrics *metricsView
 	edit    *editState
+	access  *accessView
 }
 
 func (d *detailState) key() string {
@@ -336,7 +337,7 @@ func (a *App) followRef(r Ref) {
 
 func (a *App) openDetail(item KindItem, namespace, name string) {
 	tab := tabOverview
-	if a.detail != nil && slices.Contains(tabsFor(item.Kind), a.detail.tab) && a.detail.tab != tabTerminal {
+	if a.detail != nil && slices.Contains(tabsFor(item), a.detail.tab) && a.detail.tab != tabTerminal {
 		tab = a.detail.tab
 	}
 	d := &detailState{item: item, namespace: namespace, name: name, tab: tab}
@@ -375,6 +376,9 @@ func (a *App) loadDetail() {
 			d.related = RelatedGroups(read.Relationships)
 			if text := ToYAML(read.Resource, d.item.Kind); text != d.code.Buffer.String() {
 				d.code.Buffer.Set(text)
+			}
+			if d.tab == tabAccess {
+				a.loadAccess()
 			}
 		})
 	}()

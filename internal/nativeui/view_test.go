@@ -203,6 +203,18 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					map[string]any{"ruleID": "r1", "title": "flowcontrol v1beta3 is removed", "level": "blocker", "resource": map[string]any{"group": "apps", "kind": "Deployment", "namespace": "default", "name": "web"}, "impact": "Applying it fails after the upgrade.", "remediation": "Use flowcontrol.apiserver.k8s.io/v1."}}},
 			},
 			"coverage": map[string]any{"state": "complete"}})
+	case p == "/api/rbac/subject/ServiceAccount/default/default":
+		write(map[string]any{
+			"subject": map[string]any{"kind": "ServiceAccount", "namespace": "default", "name": "default"},
+			"direct": []any{map[string]any{
+				"binding": map[string]any{"kind": "ClusterRoleBinding", "name": "web-admin", "roleRef": map[string]any{"kind": "ClusterRole", "name": "cluster-admin"}},
+				"role":    map[string]any{"kind": "ClusterRole", "name": "cluster-admin"},
+				"rules":   []any{map[string]any{"verbs": []string{"*"}, "apiGroups": []string{"*"}, "resources": []string{"*"}}},
+			}},
+			"inheritedFromGroups": []any{},
+			"flat":                []any{map[string]any{"verbs": []string{"*"}, "apiGroups": []string{"*"}, "resources": []string{"*"}}},
+			"usedByPods":          []any{map[string]any{"namespace": "default", "name": "web-1"}},
+		})
 	case p == "/api/resources/preview":
 		write(map[string]any{"context": "kind-demo", "documents": []any{map[string]any{"index": 0, "status": "accepted", "kind": "Pod", "namespace": "default", "name": "web-1", "action": "update", "reviewedResourceVersion": "42", "baselineYaml": "a: 1\n", "predictedYaml": "a: 2\n"}}})
 	case p == "/api/resources/apply":
@@ -558,12 +570,12 @@ func TestPortsTabForwardsAndStops(t *testing.T) {
 
 func TestTabsFollowTheKind(t *testing.T) {
 	for kind, want := range map[string]string{
-		"Pod":        "overview,related,events,logs,terminal,ports,yaml",
+		"Pod":        "overview,related,events,logs,terminal,ports,access,yaml",
 		"Deployment": "overview,related,events,logs,yaml",
 		"Service":    "overview,related,events,ports,yaml",
 		"ConfigMap":  "overview,related,events,yaml",
 	} {
-		if got := strings.Join(tabsFor(kind), ","); got != want {
+		if got := strings.Join(tabsFor(KindItem{Kind: kind}), ","); got != want {
 			t.Errorf("%s: %s, want %s", kind, got, want)
 		}
 	}

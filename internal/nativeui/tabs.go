@@ -21,7 +21,8 @@ const (
 )
 
 // tabsFor lists the tabs an object of this kind has.
-func tabsFor(kind string) []string {
+func tabsFor(item KindItem) []string {
+	kind := item.Kind
 	tabs := []string{tabOverview, tabRelated, tabEvents}
 	if hasLogs(kind) {
 		tabs = append(tabs, tabLogs)
@@ -32,12 +33,15 @@ func tabsFor(kind string) []string {
 	if kind == "Pod" || kind == "Service" {
 		tabs = append(tabs, tabPorts)
 	}
+	if hasAccess(item) {
+		tabs = append(tabs, tabAccess)
+	}
 	return append(tabs, tabYAML)
 }
 
 func (a *App) setTab(tab string) {
 	d := a.detail
-	if d == nil || d.tab == tab || !slices.Contains(tabsFor(d.item.Kind), tab) {
+	if d == nil || d.tab == tab || !slices.Contains(tabsFor(d.item), tab) {
 		return
 	}
 	d.tab = tab
@@ -63,6 +67,10 @@ func (a *App) enterTab() {
 		}
 	case tabPorts:
 		a.loadPorts()
+	case tabAccess:
+		if d.access == nil {
+			a.loadAccess()
+		}
 	}
 }
 
