@@ -1,0 +1,151 @@
+// Command desktop-native is Radar Desktop with a native window drawn by MyGo
+// instead of a webview. It starts the same in-process server as the Wails
+// desktop (cmd/desktop), so MCP clients and the API behave the same, and the
+// window reads that server's routes through its handler.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"sync/atomic"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/skyhook-io/radar/internal/app"
+	"github.com/skyhook-io/radar/internal/config"
+	"github.com/skyhook-io/radar/internal/k8s"
+	"github.com/skyhook-io/radar/internal/nativeui"
+	versionpkg "github.com/skyhook-io/radar/internal/version"
+
+	_ "k8s.io/client-go/plugin/pkg/client/auth"
+	"k8s.io/klog/v2"
+)
+
+var version = "dev"
+
+func main() {
+	fileCfg, err := config.LoadForStartup()
+	if err != nil {
+		log.Fatal(err)
+	}
+	kubeconfig := flag.String("kubeconfig", fileCfg.Kubeconfig, "Path to primary kubeconfig file (default: ~/.kube/config)")
+	kubeconfigDir := flag.String("kubeconfig-dir", fileCfg.KubeconfigDirsFlag(), "Comma-separated directories containing additional kubeconfig files")
+	namespace := flag.String("namespace", fileCfg.Namespace, "Initial namespace filter (empty = all namespaces)")
+	showVersion := flag.Bool("version", false, "Show version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("radar-desktop-native %s\n", version)
+		return
+	}
+
+	klog.InitFlags(nil)
+	_ = flag.Set("v", "0")
+	_ = flag.Set("logtostderr", "false")
+	klog.SetOutput(os.Stderr)
+
+	kubeconfigSet, kubeconfigDirSet, namespaceSet := false, false, false
+	flag.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "kubeconfig":
+			kubeconfigSet = true
+		case "kubeconfig-dir":
+			kubeconfigDirSet = true
+		case "namespace":
+			namespaceSet = true
+		}
+	})
+	resolvedKubeconfig, resolvedDirs := app.ResolveKubeconfigSelection(*kubeconfig, *kubeconfigDir, kubeconfigSet, kubeconfigDirSet)
+	resolvedNamespace, resolvedNamespaces, err := app.ResolveNamespaceSelection(*namespace, "", namespaceSet, false)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	cfg := app.AppConfig{
+		Kubeconfig:                resolvedKubeconfig,
+		KubeconfigDirs:            resolvedDirs,
+		RestoreLastDesktopContext: fileCfg.RestoreLastDesktopContextOr(true),
+		Namespace:                 resolvedNamespace,
+		Namespaces:                resolvedNamespaces,
+		Port:                      0,
+		ListenAddress:             "127.0.0.1",
+		HistoryLimit:              fileCfg.HistoryLimitOr(10000),
+		TimelineStorage:           "memory",
+		Version:                   version,
+		MCPEnabled:                true,
+		AIHistory:                 false,
+	}
+	app.SetGlobals(cfg)
+	versionpkg.SetDesktop(true)
+	k8s.SetAutomaticRetryLimit(3)
+	k8s.EnableReachabilityChecks()
+	k8s.ConfigureDeadlines(k8s.DeadlineOptions{MaxScopeCandidates: fileCfg.MaxScopeCandidates})
+	app.LoadCustomRelations()
+
+	// A failed start still opens the window, which shows the error.
+	k8sInitErr := app.InitializeK8s(cfg)
+	if k8sInitErr != nil {
+		log.Printf("K8s init failed (will show in the window): %v", k8sInitErr)
+		k8s.SetConnectionStatus(k8s.ConnectionStatus{
+			State:   k8s.StateDisconnected,
+			Context: k8s.GetContextName(),
+			Error:   k8sInitErr.Error(),
+		})
+	}
+
+	timelineCfg, err := app.BuildTimelineStoreConfig(cfg)
+	if err != nil {
+		log.Fatalf("Invalid timeline configuration: %v", err)
+	}
+	cfg = app.RegisterCallbacks(cfg, timelineCfg)
+	srv := app.CreateServer(cfg)
+
+	ready := make(chan struct{})
+	go func() {
+		if err := srv.StartWithReady(ready); err != nil && !errors.Is(err, context.Canceled) {
+			log.Printf("Server error: %v", err)
+			os.Exit(1)
+		}
+	}()
+	<-ready
+	app.WriteMCPPortFile(srv.ActualAddr(), srv.BasePath())
+	if k8sInitErr == nil {
+		go app.InitializeCluster()
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	client := nativeui.NewClient(srv.Handler(), srv.ActualAddr())
+
+	var win atomic.Pointer[mygo.Window]
+	post := func(fn func()) {
+		if w := win.Load(); w != nil {
+			w.Update(fn)
+		}
+	}
+	state := nativeui.New(client, version, post)
+
+	mygo.App.WhenReady(func() {
+		w := mygo.NewWindow(mygo.WindowOptions{
+			Title:     "Radar",
+			Width:     1440,
+			Height:    900,
+			MinWidth:  960,
+			MinHeight: 600,
+			Content:   ui.View(state.View),
+		})
+		win.Store(w)
+		w.OnClosed(func() { mygo.App.Quit() })
+		state.Start(ctx)
+	})
+	mygo.App.OnQuit(func() {
+		cancel()
+		app.Shutdown(srv)
+	})
+	if err := mygo.App.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

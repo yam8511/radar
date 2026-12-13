@@ -1,3 +1,4 @@
+.PHONY: desktop-native desktop-native-e2e
 .PHONY: build install clean dev frontend backend test test-changed test-e2e test-prom-engine test-chart lint help restart restart-fe kill watch-backend watch-frontend loadtest bench-relationships
 .PHONY: calico-demo calico-demo-down calico-demo-status
 .PHONY: kueue-demo kueue-demo-down kueue-demo-status kueue-demo-verify
@@ -545,6 +546,16 @@ desktop-binary:
 desktop-dev:
 	@command -v wails >/dev/null 2>&1 || { echo "Error: wails CLI not found. Install with: go install github.com/wailsapp/wails/v2/cmd/wails@latest"; exit 1; }
 	cd cmd/desktop && wails dev -ldflags "$(LDFLAGS)"
+
+# Native desktop (MyGo native UI + lobe-mygo). No frontend or embed step: the
+# window is drawn in Go and reads the in-process server's routes.
+desktop-native:
+	CGO_ENABLED=0 go build -tags mygo_noinspector -ldflags "$(LDFLAGS)" -o radar-desktop-native ./cmd/desktop-native
+
+# Same, with the inspector and the automation plugin: drive it with
+# mygo-automation over MYGO_AUTOMATION=<socket path>.
+desktop-native-e2e:
+	CGO_ENABLED=0 go build -tags e2e -ldflags "$(LDFLAGS)" -o radar-desktop-native-e2e ./cmd/desktop-native
 
 # Package macOS .app bundle
 desktop-package-darwin:
