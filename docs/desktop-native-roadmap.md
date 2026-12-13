@@ -5,7 +5,7 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 `/api` 路由（`internal/nativeui/api.go`）。網頁 UI 與 Wails 桌面版
 （`cmd/desktop`）不受影響。
 
-建置：`make desktop-native`；要用 `mygo-automation` 操作時用
+建置：`make desktop-native`；打包：`make desktop-native-package`（設定在 `cmd/desktop-native/mygo.json`）；要用 `mygo-automation` 操作時用
 `make desktop-native-e2e`，並以 `MYGO_AUTOMATION=<socket 路徑>` 啟動。
 
 ## 第一階段（已完成）
@@ -61,12 +61,12 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - macOS 從登入 shell 補 PATH（gcloud、aws 等認證外掛）
 - 與 `cmd/desktop` 相同的完整旗標與設定檔支援（timeline 儲存、Prometheus、
   成本、MCP 模式等）
-- 打包與簽章（`mygo build`、`mygo.json`、圖示）
+- 簽章（Windows 憑證、macOS signingIdentity 與公證）與安裝程式；`mygo.json`、圖示與 `make desktop-native-package` 已完成
 - 決定是否以原生版取代 Wails 版
 
 ## 跨階段事項
 
 - i18n（MyGo catalog；lobe-mygo 已內建英文與簡中）
 - 鍵盤操作與無障礙
-- 縮小執行檔（目前約 199MB，主要是內含的整個 Radar 伺服器）
+- 縮小執行檔（`mygo build` 正式版約 135MB，主要是內含的整個 Radar 伺服器）
 - 每階段以 `ui.NewTester` 測試，並用 automation 外掛在真實叢集驗收

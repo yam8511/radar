@@ -1,4 +1,4 @@
-.PHONY: desktop-native desktop-native-e2e
+.PHONY: desktop-native desktop-native-e2e desktop-native-package
 .PHONY: build install clean dev frontend backend test test-changed test-e2e test-prom-engine test-chart lint help restart restart-fe kill watch-backend watch-frontend loadtest bench-relationships
 .PHONY: calico-demo calico-demo-down calico-demo-status
 .PHONY: kueue-demo kueue-demo-down kueue-demo-status kueue-demo-verify
@@ -556,6 +556,11 @@ desktop-native:
 # mygo-automation over MYGO_AUTOMATION=<socket path>.
 desktop-native-e2e:
 	CGO_ENABLED=0 go build -tags e2e -ldflags "$(LDFLAGS)" -o radar-desktop-native-e2e ./cmd/desktop-native
+
+# Package the native desktop with the MyGo CLI of the version go.mod pins
+# (settings in cmd/desktop-native/mygo.json; output in dist/desktop-native).
+desktop-native-package:
+	go run github.com/egoist/mygo/cmd/mygo@$$(go list -m -f '{{.Version}}' github.com/egoist/mygo) build -version $(VERSION) ./cmd/desktop-native
 
 # Package macOS .app bundle
 desktop-package-darwin:

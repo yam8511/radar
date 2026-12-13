@@ -1,0 +1,15 @@
+{
+  "name": "Radar",
+  "slug": "radar-native",
+  "identifier": "io.skyhook.radar.native",
+  "version": "0.0.0",
+  "copyright": "Copyright Skyhook. All rights reserved.",
+  "publisher": "Skyhook",
+  "license": "Apache-2.0",
+  "icon": "../../build/appicon.png",
+  "out": "../../dist/desktop-native",
+  "windows": {
+    "displayName": "Radar (Native)",
+    "installDirName": "Radar Native"
+  }
+}

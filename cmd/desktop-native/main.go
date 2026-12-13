@@ -38,6 +38,14 @@ func main() {
 	showVersion := flag.Bool("version", false, "Show version and exit")
 	flag.Parse()
 
+	// `make desktop-native` stamps version with -ldflags; `mygo build -version`
+	// sets the app's version instead.
+	if version == "dev" {
+		if v := mygo.App.Version(); v != "" && v != "0.0.0" && v != "(devel)" {
+			version = v
+		}
+	}
+
 	if *showVersion {
 		fmt.Printf("radar-desktop-native %s\n", version)
 		return
