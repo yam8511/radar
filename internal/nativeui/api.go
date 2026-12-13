@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/skyhook-io/radar/pkg/resourceapi"
@@ -28,6 +29,9 @@ type Client struct {
 	host    string
 	handler http.Handler
 	timeout time.Duration
+	// connID is the connection the window last saw serving (connectionId of
+	// /api/connection); writes name it.
+	connID atomic.Value
 }
 
 func NewClient(h http.Handler, host string) *Client {
@@ -55,24 +59,47 @@ func IsUnavailable(err error) bool {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, out any) error {
+	return c.send(ctx, method, path, query, nil, out)
+}
+
+// send is do with a JSON body. Every request that is not a read names the
+// connection the window last saw, so a write meant for one cluster is refused
+// (409 context_changed) once another is serving, rather than landing there.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	target := "/api" + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
-	req := httptest.NewRequestWithContext(ctx, method, target, nil)
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(data)
+	}
+	req := httptest.NewRequestWithContext(ctx, method, target, reader)
 	req.Host = c.host
 	req.RemoteAddr = "127.0.0.1:0"
 	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	// The handler's same-origin guard treats a request the user started
 	// inside the app as same-origin.
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if method != http.MethodGet {
+		if id := c.ConnectionID(); id != "" {
+			req.Header.Set(connectionHeader, id)
+		}
+	}
 	rec := httptest.NewRecorder()
 	c.handler.ServeHTTP(rec, req)
 	res := rec.Result()
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
+	respBody, err := io.ReadAll(res.Body)
 	if err != nil {
 		return err
 	}
@@ -81,31 +108,35 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			Error     string `json:"error"`
 			ErrorCode string `json:"error_code"`
 		}
-		_ = json.Unmarshal(body, &payload)
+		_ = json.Unmarshal(respBody, &payload)
 		msg := payload.Error
 		if msg == "" {
-			msg = strings.TrimSpace(string(body))
+			msg = strings.TrimSpace(string(respBody))
 		}
 		return &APIError{Status: res.StatusCode, Message: msg, Code: payload.ErrorCode}
 	}
-	if out == nil || len(body) == 0 {
+	if out == nil || len(respBody) == 0 {
 		return nil
 	}
-	return json.Unmarshal(body, out)
+	return json.Unmarshal(respBody, out)
 }
 
 type ConnectionStatus struct {
-	State       string `json:"state"`
-	Context     string `json:"context"`
-	ClusterName string `json:"clusterName"`
-	Error       string `json:"error"`
-	ErrorType   string `json:"errorType"`
-	Progress    string `json:"progressMessage"`
+	State        string `json:"state"`
+	Context      string `json:"context"`
+	ClusterName  string `json:"clusterName"`
+	Error        string `json:"error"`
+	ErrorType    string `json:"errorType"`
+	Progress     string `json:"progressMessage"`
+	ConnectionID string `json:"connectionId"`
 }
 
 func (c *Client) Connection(ctx context.Context) (ConnectionStatus, error) {
 	var s ConnectionStatus
 	err := c.do(ctx, http.MethodGet, "/connection", nil, &s)
+	if err == nil {
+		c.connID.Store(s.ConnectionID)
+	}
 	return s, err
 }
 
@@ -314,3 +345,74 @@ func (w *streamWriter) Write(b []byte) (int, error) {
 }
 
 func (w *streamWriter) Flush() {}
+
+// The server's connection-binding header (internal/server/connection_binding.go).
+const connectionHeader = "X-Radar-Connection"
+
+func (c *Client) ConnectionID() string {
+	id, _ := c.connID.Load().(string)
+	return id
+}
+
+// PortForward is one running forward, as GET /api/portforwards lists it.
+type PortForward struct {
+	ID            string `json:"id"`
+	Namespace     string `json:"namespace"`
+	PodName       string `json:"podName"`
+	PodPort       int    `json:"podPort"`
+	LocalPort     int    `json:"localPort"`
+	ListenAddress string `json:"listenAddress"`
+	ServiceName   string `json:"serviceName"`
+	ServicePort   int    `json:"servicePort"`
+	Scheme        string `json:"scheme"`
+	Status        string `json:"status"`
+	Error         string `json:"error"`
+}
+
+// URL is the address the forward listens on, as a link when the scheme is
+// known.
+func (p PortForward) URL() string {
+	scheme := p.Scheme
+	if scheme == "" {
+		scheme = "http"
+	}
+	return fmt.Sprintf("%s://localhost:%d", scheme, p.LocalPort)
+}
+
+type AvailablePort struct {
+	Port          int    `json:"port"`
+	Protocol      string `json:"protocol"`
+	ContainerName string `json:"containerName"`
+	Name          string `json:"name"`
+	Scheme        string `json:"scheme"`
+}
+
+func (c *Client) PortForwards(ctx context.Context) ([]PortForward, error) {
+	var out []PortForward
+	err := c.do(ctx, http.MethodGet, "/portforwards", nil, &out)
+	return out, err
+}
+
+// AvailablePorts lists the ports of a pod ("pod") or a service ("service").
+func (c *Client) AvailablePorts(ctx context.Context, typ, namespace, name string) ([]AvailablePort, error) {
+	var out struct {
+		Ports []AvailablePort `json:"ports"`
+	}
+	err := c.do(ctx, http.MethodGet, "/portforwards/available/"+typ+"/"+url.PathEscape(namespace)+"/"+url.PathEscape(name), nil, &out)
+	return out.Ports, err
+}
+
+// StartPortForward forwards a pod's or a service's port to a free local port
+// on 127.0.0.1. The listener stays on loopback: this window never offers to
+// expose a cluster port to the network.
+func (c *Client) StartPortForward(ctx context.Context, namespace, pod, service string, port int) (PortForward, error) {
+	var out PortForward
+	err := c.send(ctx, http.MethodPost, "/portforwards", nil, map[string]any{
+		"namespace": namespace, "podName": pod, "serviceName": service, "podPort": port,
+	}, &out)
+	return out, err
+}
+
+func (c *Client) StopPortForward(ctx context.Context, id string) error {
+	return c.do(ctx, http.MethodDelete, "/portforwards/"+url.PathEscape(id), nil, nil)
+}

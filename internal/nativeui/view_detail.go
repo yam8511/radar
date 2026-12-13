@@ -22,20 +22,21 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return // closed from the header
 		}
 
-		items := []nav.TabItem{
-			{Label: "Overview", Icon: lucide.FileText()},
-			{Label: countLabel("Related", d.loaded, refCount(d.related)), Icon: lucide.Waypoints()},
-			{Label: countLabel("Events", d.eventsLoaded, len(d.events)), Icon: lucide.Activity()},
-			{Label: "YAML", Icon: lucide.Copy()},
+		tabs := tabsFor(d.item.Kind)
+		items := make([]nav.TabItem, len(tabs))
+		sel := 0
+		for i, t := range tabs {
+			items[i] = a.tabItem(d, t)
+			if t == d.tab {
+				sel = i
+			}
 		}
-		before := d.tab
+		before := sel
 		ui.Box(c).Shrink(0).PaddingX(16).PaddingTop(8).Children(func() {
-			nav.Tabs(c.Key("detail-tabs"), &d.tab, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
+			nav.Tabs(c.Key("detail-tabs"), &sel, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
 		})
-		if d.tab != before {
-			tab := d.tab
-			d.tab = before
-			a.setTab(tab)
+		if sel != before {
+			a.setTab(tabs[sel])
 		}
 
 		switch {
@@ -56,10 +57,34 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			a.relatedTab(c, tk, d)
 		case tabEvents:
 			a.eventsTab(c, tk, d)
+		case tabLogs:
+			a.logsTab(c, tk, d)
+		case tabTerminal:
+			a.terminalTab(c, tk, d)
+		case tabPorts:
+			a.portsTab(c, tk, d)
 		default:
 			editor.View(c, d.code).Grow(1).Basis(0).MinHeight(0).FillWidth()
 		}
 	})
+}
+
+func (a *App) tabItem(d *detailState, t string) nav.TabItem {
+	switch t {
+	case tabOverview:
+		return nav.TabItem{Label: "Overview", Icon: lucide.FileText()}
+	case tabRelated:
+		return nav.TabItem{Label: countLabel("Related", d.loaded, refCount(d.related)), Icon: lucide.Waypoints()}
+	case tabEvents:
+		return nav.TabItem{Label: countLabel("Events", d.eventsLoaded, len(d.events)), Icon: lucide.Activity()}
+	case tabLogs:
+		return nav.TabItem{Label: "Logs", Icon: lucide.ScrollText()}
+	case tabTerminal:
+		return nav.TabItem{Label: "Terminal", Icon: lucide.SquareTerminal()}
+	case tabPorts:
+		return nav.TabItem{Label: "Ports", Icon: lucide.Cable()}
+	}
+	return nav.TabItem{Label: "YAML", Icon: lucide.Copy()}
 }
 
 func countLabel(label string, known bool, n int) string {

@@ -9,19 +9,12 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
 const allNamespaces = "All namespaces"
-
-// Detail tabs.
-const (
-	tabOverview = iota
-	tabRelated
-	tabEvents
-	tabYAML
-)
 
 // App is the window's state. Everything here is read and written on the UI
 // thread; background loads hand their results back through post.
@@ -58,9 +51,17 @@ type App struct {
 	lastSelKey string
 	sort       ui.SortOrder
 
-	detail *detailState
+	detail   *detailState
+	forwards []PortForward
 
-	toast string
+	toast  string
+	notice string
+
+	// Set by the program that shows the window; nil in tests.
+	OpenURL  func(url string) error
+	SaveText func(name, text string) (string, error)
+
+	newTerminal func(*ExecConn) (*terminal.Terminal, error)
 }
 
 // detailState is the open object. It names its own kind, so a reference
@@ -69,7 +70,7 @@ type detailState struct {
 	item      KindItem
 	namespace string
 	name      string
-	tab       int
+	tab       string
 
 	read    ResourceRead
 	err     error
@@ -82,6 +83,10 @@ type detailState struct {
 	eventsErr    error
 	eventsLoaded bool
 	eventsGen    int
+
+	logs  *logView
+	shell *shellSession
+	ports *portsView
 }
 
 func (d *detailState) key() string {
@@ -101,6 +106,7 @@ func New(client *Client, version string, post func(func())) *App {
 		namespace:    allNamespaces,
 		selected:     -1,
 		sort:         ui.SortOrder{Column: "Name"},
+		newTerminal:  defaultNewTerminal,
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
@@ -300,20 +306,19 @@ func (a *App) followRef(r Ref) {
 
 func (a *App) openDetail(item KindItem, namespace, name string) {
 	tab := tabOverview
-	if a.detail != nil {
+	if a.detail != nil && slices.Contains(tabsFor(item.Kind), a.detail.tab) && a.detail.tab != tabTerminal {
 		tab = a.detail.tab
 	}
 	d := &detailState{item: item, namespace: namespace, name: name, tab: tab}
 	if a.detail != nil && a.detail.key() == d.key() {
 		return
 	}
+	a.detail.release()
 	d.code = &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true}
 	d.code.Buffer.SetLanguage(editor.LanguageFor("resource.yaml"))
 	a.detail = d
 	a.loadDetail()
-	if d.tab == tabEvents {
-		a.loadEvents()
-	}
+	a.enterTab()
 }
 
 // loadDetail reads the open object. A reload keeps what is shown until the
@@ -377,17 +382,8 @@ func (a *App) loadEvents() {
 	}()
 }
 
-func (a *App) setTab(tab int) {
-	if a.detail == nil || a.detail.tab == tab {
-		return
-	}
-	a.detail.tab = tab
-	if tab == tabEvents && !a.detail.eventsLoaded {
-		a.loadEvents()
-	}
-}
-
 func (a *App) closeDetail() {
+	a.detail.release()
 	a.detail = nil
 	a.selected = -1
 	a.lastSelKey = ""

@@ -40,11 +40,30 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
   （Argo CD、Flux、cert-manager 等 integrations 的 renderers）
 - 列表與詳情的即時更新是「收到通知就重新讀取」，尚未就地套用 diff
 
-## 第三階段：日誌與終端機
+## 第三階段（已完成）
 
-- Pod / 工作負載日誌串流（容器選擇、追蹤、搜尋、下載）
-- exec 終端機（`/api/pods/{ns}/{name}/exec` WebSocket；評估 MyGo terminal 外掛）
-- port-forward 管理
+- 日誌分頁（Pod，以及 Deployment／StatefulSet／DaemonSet／ReplicaSet／Job
+  透過其 Pod）：串流 `/logs/stream`（SSE），先取最後 500 行再持續追蹤；
+  批次寫入唯讀編輯器、自動換行、最多保留 10000 行。可選容器、前一次執行
+  （Previous）、時間戳記、追蹤（Follow）、搜尋、停止／重新串流、另存檔案；
+  工作負載的每行標示 `[pod/container]`
+- 終端機分頁（Pod）：MyGo terminal 外掛（libghostty-vt）接上
+  `/api/pods/{ns}/{name}/exec` WebSocket，支援縮放、切換容器、重新連線；
+  帶 Pod UID，Pod 被重建時伺服器會拒絕。容器沒有 shell 等錯誤直接顯示在
+  終端機內
+- 連接埠分頁（Pod、Service）：列出宣告的連接埠，一鍵 port-forward 到
+  127.0.0.1 的空閒連接埠、開啟網址、停止；UDP 不提供（Kubernetes 只轉送
+  TCP）。狀態列顯示目前的轉送數量
+- 寫入類請求（port-forward、exec）都帶 `X-Radar-Connection`，叢集切換後
+  不會送到另一個叢集（409 `context_changed`）
+
+### 第三階段的注意事項
+
+- `go build`（`make desktop-native`）產生的執行檔第一次開終端機時，會從
+  MyGo 的 GitHub release 下載 libghostty-vt 到使用者快取（檢查 SHA-256）；
+  `mygo build`（`make desktop-native-package`）會把它打包進 App，不需下載
+- 尚未做：容器沒有 shell 時改用 debug container（那是寫入操作，留給第四階段）、
+  exec 的 shell 選擇（bash／sh）、跨物件的 port-forward 總覽面板
 
 ## 第四階段：寫入操作
 

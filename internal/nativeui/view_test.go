@@ -15,11 +15,14 @@ import (
 
 // fakeAPI answers the routes the window reads, as Radar's server would.
 type fakeAPI struct {
-	mu       sync.Mutex
-	switched []string
-	listHits map[string]int
-	gets     map[string]int
-	push     chan string // frames written to open event streams
+	mu        sync.Mutex
+	switched  []string
+	listHits  map[string]int
+	gets      map[string]int
+	push      chan string // frames written to open event streams
+	forwards  []map[string]any
+	writeConn []string // X-Radar-Connection of each write
+	logQuery  []string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -48,9 +51,12 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gets[p]++
+	if r.Method != http.MethodGet {
+		f.writeConn = append(f.writeConn, r.Header.Get("X-Radar-Connection"))
+	}
 	switch {
 	case p == "/api/connection":
-		write(map[string]any{"state": "connected", "context": "kind-demo"})
+		write(map[string]any{"state": "connected", "context": "kind-demo", "connectionId": "conn-1"})
 	case p == "/api/contexts":
 		write([]map[string]any{{"name": "kind-demo", "isCurrent": true}, {"name": "prod"}})
 	case strings.HasPrefix(p, "/api/contexts/") && r.Method == http.MethodPost:
@@ -102,6 +108,25 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}})
 	case p == "/api/resources/services":
 		write(map[string]any{"kind": "services", "items": []any{}, "coverage": map[string]any{"status": "complete", "gaps": []any{}}})
+	case p == "/api/pods/default/web-1/logs/stream":
+		f.logQuery = append(f.logQuery, r.URL.RawQuery)
+		for _, l := range []string{"starting", "listening on :8080"} {
+			fmt.Fprintf(w, "event: log\ndata: {\"timestamp\":\"2026-12-13T10:00:00Z\",\"content\":\"%s\",\"container\":\"app\"}\n\n", l)
+		}
+		fmt.Fprint(w, "event: end\ndata: {\"reason\":\"stream ended\"}\n\n")
+	case p == "/api/portforwards/available/pod/default/web-1":
+		write(map[string]any{"ports": []any{map[string]any{"port": 8080, "protocol": "TCP", "containerName": "app", "name": "http"}}})
+	case p == "/api/portforwards" && r.Method == http.MethodGet:
+		write(append([]map[string]any{}, f.forwards...))
+	case p == "/api/portforwards" && r.Method == http.MethodPost:
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		fwd := map[string]any{"id": "pf-1", "namespace": req["namespace"], "podName": req["podName"], "podPort": req["podPort"], "localPort": 50123, "status": "running", "listenAddress": "127.0.0.1"}
+		f.forwards = append(f.forwards, fwd)
+		write(fwd)
+	case strings.HasPrefix(p, "/api/portforwards/") && r.Method == http.MethodDelete:
+		f.forwards = nil
+		write(map[string]any{"status": "stopped"})
 	case p == "/api/events":
 		write([]any{
 			map[string]any{"type": "Warning", "reason": "BackOff", "message": "Back-off restarting failed container", "count": float64(4),
@@ -342,5 +367,89 @@ func TestStreamedChangeReloadsTheListAndOpenObject(t *testing.T) {
 	h.until("the object to reload", func() bool { return h.api.hits("/api/resources/pods/default/web-1") > gets })
 	if !h.tt.HasText("Live updates") {
 		t.Errorf("status bar should say updates are live; texts %q", h.tt.Texts())
+	}
+}
+
+func TestLogsTabStreamsThePodsLines(t *testing.T) {
+	h := newHarness(t)
+	openWeb1(t, h)
+	if err := h.tt.Click("Logs"); err != nil {
+		t.Fatal(err)
+	}
+	h.until("the log lines", func() bool {
+		return h.app.detail.logs != nil && len(h.app.detail.logs.entries) == 2 && !h.app.detail.logs.streaming
+	})
+	lv := h.app.detail.logs
+	if got := lv.code.Buffer.String(); got != "starting\nlistening on :8080" {
+		t.Fatalf("buffer %q", got)
+	}
+	if lv.ended != "stream ended" {
+		t.Errorf("ended %q", lv.ended)
+	}
+	lv.timestamps = true
+	h.app.rerenderLogs(lv)
+	if !strings.HasPrefix(lv.code.Buffer.String(), "2026-12-13T10:00:00Z starting") {
+		t.Errorf("timestamps not shown: %q", lv.code.Buffer.String())
+	}
+	lv.container, lv.previous = "app", true
+	h.app.startLogs()
+	h.settle()
+	h.api.mu.Lock()
+	last := h.api.logQuery[len(h.api.logQuery)-1]
+	h.api.mu.Unlock()
+	if !strings.Contains(last, "container=app") || !strings.Contains(last, "previous=true") {
+		t.Fatalf("query %q", last)
+	}
+}
+
+func TestPortsTabForwardsAndStops(t *testing.T) {
+	h := newHarness(t)
+	opened := ""
+	h.app.OpenURL = func(u string) error { opened = u; return nil }
+	openWeb1(t, h)
+	h.app.client.Connection(context.Background()) // learn the connection id writes name
+	if err := h.tt.Click("Ports"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if err := h.tt.Click("Forward 8080"); err != nil {
+		t.Fatalf("%v; texts %q", err, h.tt.Texts())
+	}
+	h.settle()
+	if !h.tt.HasText("http://localhost:50123") || !h.tt.HasText("1 port forward") {
+		t.Fatalf("forward not shown; texts %q", h.tt.Texts())
+	}
+	if err := h.tt.Click("Open http://localhost:50123"); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "http://localhost:50123" {
+		t.Errorf("opened %q", opened)
+	}
+	if err := h.tt.Click("Stop"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if len(h.app.forwards) != 0 || h.tt.HasText("1 port forward") || !h.tt.HasText("Forward 8080") {
+		t.Fatalf("forward still shown; texts %q", h.tt.Texts())
+	}
+	h.api.mu.Lock()
+	defer h.api.mu.Unlock()
+	for _, id := range h.api.writeConn {
+		if id != "conn-1" {
+			t.Fatalf("a write did not name the connection: %v", h.api.writeConn)
+		}
+	}
+}
+
+func TestTabsFollowTheKind(t *testing.T) {
+	for kind, want := range map[string]string{
+		"Pod":        "overview,related,events,logs,terminal,ports,yaml",
+		"Deployment": "overview,related,events,logs,yaml",
+		"Service":    "overview,related,events,ports,yaml",
+		"ConfigMap":  "overview,related,events,yaml",
+	} {
+		if got := strings.Join(tabsFor(kind), ","); got != want {
+			t.Errorf("%s: %s, want %s", kind, got, want)
+		}
 	}
 }

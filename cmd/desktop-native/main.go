@@ -135,6 +135,14 @@ func main() {
 		}
 	}
 	state := nativeui.New(client, version, post)
+	state.OpenURL = mygo.Shell.OpenExternal
+	state.SaveText = func(name, text string) (string, error) {
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
+		if err != nil || path == "" {
+			return "", err
+		}
+		return path, os.WriteFile(path, []byte(text), 0o600)
+	}
 
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{

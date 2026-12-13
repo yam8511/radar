@@ -30,6 +30,10 @@ func (a *App) View(c *ui.Context) {
 		feedback.ShowToast(c, feedback.ToastProps{Title: a.toast, Type: feedback.ToastError})
 		a.toast = ""
 	}
+	if a.notice != "" {
+		feedback.ShowToast(c, feedback.ToastProps{Title: a.notice, Type: feedback.ToastSuccess})
+		a.notice = ""
+	}
 	ui.Column(c).Fill().Background(tk.BgLayout).Children(func() {
 		a.header(c, tk)
 		ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.main(c, tk) }).
@@ -279,6 +283,9 @@ func (a *App) statusBar(c *ui.Context, tk *theme.Tokens) {
 			ui.Text(c, a.conn.Context).SingleLine()
 		}
 		ui.Box(c).Grow(1)
+		if note := forwardsNote(a.forwards); note != "" {
+			ui.Text(c, note)
+		}
 		if a.live {
 			ui.Text(c, "Live updates").Tooltip("Following the cluster's changes as they happen")
 		} else {
