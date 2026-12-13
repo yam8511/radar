@@ -65,13 +65,29 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 尚未做：容器沒有 shell 時改用 debug container（那是寫入操作，留給第四階段）、
   exec 的 shell 選擇（bash／sh）、跨物件的 port-forward 總覽面板
 
-## 第四階段：寫入操作
+## 第四階段（已完成）
 
-- 編輯並套用 YAML（`/api/resources/apply`、server dry-run 預覽、diff viewer）
-- 刪除（含 uid / resourceVersion 前置條件）、scale、restart、rollback、
-  pause / resume、cordon / drain
-- GitOps 寫入警告（`/api/gitops/write-evidence`）
-- 所有寫入要處理 409 `context_changed` 與 503 `cluster_unavailable`
+詳情右上角的「Actions」選單依種類與狀態列出可做的操作；每個寫入都先檢視
+再送出，並綁定使用者看到的版本：
+
+- 編輯 YAML：轉成可編輯文字（補上 apiVersion／kind，移除 status、uid、
+  resourceVersion 等伺服器欄位）→「Review changes」以伺服器 dry run 預覽，
+  顯示接受與否、伺服器警告（例如 Helm 管理的物件）與預測結果對現況的差異
+  →「Apply」帶 `reviewedContext` 與 `reviewedVersions`，檢視後叢集或物件
+  變了就被拒絕；檢視後文字又改過則必須重新檢視。Secret 不提供編輯（值已遮蔽）
+- 刪除：帶 uid／resourceVersion 前置條件；有 finalizer 時顯示等待中
+- Deployment／StatefulSet／ReplicaSet 調整副本數；Deployment／StatefulSet／
+  DaemonSet 重啟（帶 uid，被拒時說明原因，例如 rollout 已暫停）與回滾（選擇
+  歷史版本）；Deployment 暫停／恢復 rollout
+- Node cordon／uncordon；drain 先顯示 drain-plan 估算（逐一列出會驅逐、略過、
+  可能被 PDB 擋下的 Pod 與原因），可調整 emptyDir／force 後再執行
+- 寫入一律帶 `X-Radar-Connection`；409 `context_changed` 時重新讀取叢集狀態
+
+### 第四階段未涵蓋（留待後續）
+
+- GitOps 寫入警告（`/api/gitops/write-evidence`；目前只顯示伺服器 dry run 的警告）
+- 容器沒有 shell 時改用 debug container
+- Set image、批次操作、多文件 YAML 的新增（目前從物件的 YAML 編輯出發）
 
 ## 第五階段：視覺化
 

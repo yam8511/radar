@@ -14,7 +14,9 @@ type KindItem struct {
 	// change events and references name.
 	Kind  string
 	Group string
-	Label string
+	// Version is the version the object is written back in.
+	Version string
+	Label   string
 	// Cluster-scoped kinds ignore the namespace filter.
 	Cluster bool
 	// CRD items send their group with every read: a CRD may share its plural
@@ -28,6 +30,18 @@ func (k KindItem) ID() string {
 		return k.Resource
 	}
 	return k.Resource + "." + k.Group
+}
+
+// APIVersion is the object's apiVersion, as written YAML names it.
+func (k KindItem) APIVersion() string {
+	v := k.Version
+	if v == "" {
+		v = "v1"
+	}
+	if k.Group == "" {
+		return v
+	}
+	return k.Group + "/" + v
 }
 
 func (k KindItem) groupParam() string {
@@ -47,28 +61,28 @@ type KindSection struct {
 var builtinCatalog = []KindSection{
 	{Title: "Workloads", Items: []KindItem{
 		{Resource: "pods", Kind: "Pod", Label: "Pods"},
-		{Resource: "deployments", Kind: "Deployment", Group: "apps", Label: "Deployments"},
-		{Resource: "statefulsets", Kind: "StatefulSet", Group: "apps", Label: "StatefulSets"},
-		{Resource: "daemonsets", Kind: "DaemonSet", Group: "apps", Label: "DaemonSets"},
-		{Resource: "replicasets", Kind: "ReplicaSet", Group: "apps", Label: "ReplicaSets"},
-		{Resource: "jobs", Kind: "Job", Group: "batch", Label: "Jobs"},
-		{Resource: "cronjobs", Kind: "CronJob", Group: "batch", Label: "CronJobs"},
+		{Resource: "deployments", Kind: "Deployment", Group: "apps", Version: "v1", Label: "Deployments"},
+		{Resource: "statefulsets", Kind: "StatefulSet", Group: "apps", Version: "v1", Label: "StatefulSets"},
+		{Resource: "daemonsets", Kind: "DaemonSet", Group: "apps", Version: "v1", Label: "DaemonSets"},
+		{Resource: "replicasets", Kind: "ReplicaSet", Group: "apps", Version: "v1", Label: "ReplicaSets"},
+		{Resource: "jobs", Kind: "Job", Group: "batch", Version: "v1", Label: "Jobs"},
+		{Resource: "cronjobs", Kind: "CronJob", Group: "batch", Version: "v1", Label: "CronJobs"},
 	}},
 	{Title: "Networking", Items: []KindItem{
 		{Resource: "services", Kind: "Service", Label: "Services"},
-		{Resource: "ingresses", Kind: "Ingress", Group: "networking.k8s.io", Label: "Ingresses"},
-		{Resource: "networkpolicies", Kind: "NetworkPolicy", Group: "networking.k8s.io", Label: "NetworkPolicies"},
+		{Resource: "ingresses", Kind: "Ingress", Group: "networking.k8s.io", Version: "v1", Label: "Ingresses"},
+		{Resource: "networkpolicies", Kind: "NetworkPolicy", Group: "networking.k8s.io", Version: "v1", Label: "NetworkPolicies"},
 	}},
 	{Title: "Configuration", Items: []KindItem{
 		{Resource: "configmaps", Kind: "ConfigMap", Label: "ConfigMaps"},
 		{Resource: "secrets", Kind: "Secret", Label: "Secrets"},
-		{Resource: "horizontalpodautoscalers", Kind: "HorizontalPodAutoscaler", Group: "autoscaling", Label: "HPAs"},
+		{Resource: "horizontalpodautoscalers", Kind: "HorizontalPodAutoscaler", Group: "autoscaling", Version: "v2", Label: "HPAs"},
 		{Resource: "serviceaccounts", Kind: "ServiceAccount", Label: "ServiceAccounts"},
 	}},
 	{Title: "Storage", Items: []KindItem{
 		{Resource: "persistentvolumeclaims", Kind: "PersistentVolumeClaim", Label: "PersistentVolumeClaims"},
 		{Resource: "persistentvolumes", Kind: "PersistentVolume", Label: "PersistentVolumes", Cluster: true},
-		{Resource: "storageclasses", Kind: "StorageClass", Group: "storage.k8s.io", Label: "StorageClasses", Cluster: true},
+		{Resource: "storageclasses", Kind: "StorageClass", Group: "storage.k8s.io", Version: "v1", Label: "StorageClasses", Cluster: true},
 	}},
 	{Title: "Cluster", Items: []KindItem{
 		{Resource: "nodes", Kind: "Node", Label: "Nodes", Cluster: true},
@@ -91,7 +105,7 @@ func CRDSections(resources []APIResource) []KindSection {
 		}
 		seen[key] = true
 		byGroup[r.Group] = append(byGroup[r.Group], KindItem{
-			Resource: r.Name, Kind: r.Kind, Group: r.Group, Label: pluralLabel(r.Kind), Cluster: !r.Namespaced, CRD: true,
+			Resource: r.Name, Kind: r.Kind, Group: r.Group, Version: r.Version, Label: pluralLabel(r.Kind), Cluster: !r.Namespaced, CRD: true,
 		})
 	}
 	groups := make([]string, 0, len(byGroup))
@@ -159,7 +173,7 @@ func (c Catalog) ForRef(kind, group string) (KindItem, bool) {
 	for _, r := range c.all {
 		if r.Kind == kind && (r.Group == group || (group == "" && !r.IsCRD)) {
 			return KindItem{
-				Resource: r.Name, Kind: r.Kind, Group: r.Group, Label: r.Kind,
+				Resource: r.Name, Kind: r.Kind, Group: r.Group, Version: r.Version, Label: r.Kind,
 				Cluster: !r.Namespaced, CRD: r.IsCRD,
 			}, true
 		}

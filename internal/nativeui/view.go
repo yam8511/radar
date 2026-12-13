@@ -39,6 +39,7 @@ func (a *App) View(c *ui.Context) {
 		ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.main(c, tk) }).
 			SplitLimits(ui.SplitLimits{FirstMin: 180, FirstMax: 360}).Grow(1).Basis(0).MinHeight(0)
 		a.statusBar(c, tk)
+		a.actionDialogView(c, tk)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

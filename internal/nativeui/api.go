@@ -66,15 +66,24 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 // connection the window last saw, so a write meant for one cluster is refused
 // (409 context_changed) once another is serving, rather than landing there.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, body, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	return c.sendTimeout(ctx, c.timeout, method, path, query, body, out)
+}
+
+func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method, path string, query url.Values, body, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	target := "/api" + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 	var reader io.Reader
-	if body != nil {
-		data, err := json.Marshal(body)
+	contentType := "application/json"
+	switch b := body.(type) {
+	case nil:
+	case rawBody:
+		reader, contentType = bytes.NewReader(b.data), b.contentType
+	default:
+		data, err := json.Marshal(b)
 		if err != nil {
 			return err
 		}
@@ -85,7 +94,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	req.RemoteAddr = "127.0.0.1:0"
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	// The handler's same-origin guard treats a request the user started
 	// inside the app as same-origin.

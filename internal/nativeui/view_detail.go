@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
@@ -64,7 +63,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		case tabPorts:
 			a.portsTab(c, tk, d)
 		default:
-			editor.View(c, d.code).Grow(1).Basis(0).MinHeight(0).FillWidth()
+			a.yamlTab(c, tk, d)
 		}
 	})
 }
@@ -116,6 +115,7 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			status, tone := statusOf(d.read.Resource, d.item.Kind)
 			statusTag(c, status, tone)
 		}
+		a.actionsMenu(c, d)
 		action.CopyButton(c, d.name, action.CopyButtonProps{})
 		if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Title: "Close"}).Clicked() {
 			a.closeDetail()

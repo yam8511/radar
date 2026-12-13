@@ -1,9 +1,11 @@
 package nativeui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,14 +17,17 @@ import (
 
 // fakeAPI answers the routes the window reads, as Radar's server would.
 type fakeAPI struct {
-	mu        sync.Mutex
-	switched  []string
-	listHits  map[string]int
-	gets      map[string]int
-	push      chan string // frames written to open event streams
-	forwards  []map[string]any
-	writeConn []string // X-Radar-Connection of each write
-	logQuery  []string
+	mu          sync.Mutex
+	switched    []string
+	listHits    map[string]int
+	gets        map[string]int
+	push        chan string // frames written to open event streams
+	forwards    []map[string]any
+	writeConn   []string // X-Radar-Connection of each write
+	logQuery    []string
+	writes      []recordedWrite
+	restartCode string
+	depRV       string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -53,6 +58,9 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.gets[p]++
 	if r.Method != http.MethodGet {
 		f.writeConn = append(f.writeConn, r.Header.Get("X-Radar-Connection"))
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		f.writes = append(f.writes, recordedWrite{method: r.Method, path: p, query: r.URL.Query(), body: string(body)})
 	}
 	switch {
 	case p == "/api/connection":
@@ -127,6 +135,45 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/portforwards/") && r.Method == http.MethodDelete:
 		f.forwards = nil
 		write(map[string]any{"status": "stopped"})
+	case p == "/api/resources/preview":
+		write(map[string]any{"context": "kind-demo", "documents": []any{map[string]any{"index": 0, "status": "accepted", "kind": "Pod", "namespace": "default", "name": "web-1", "action": "update", "reviewedResourceVersion": "42", "baselineYaml": "a: 1\n", "predictedYaml": "a: 2\n"}}})
+	case p == "/api/resources/apply":
+		write([]any{map[string]any{"kind": "Pod", "name": "web-1", "namespace": "default"}})
+	case p == "/api/resources/pods/default/web-1" && r.Method == http.MethodDelete:
+		write(map[string]any{})
+	case p == "/api/resources/deployments/default/web" && r.Method == http.MethodDelete:
+		if r.URL.Query().Get("resourceVersion") != f.deploymentVersion() {
+			w.WriteHeader(http.StatusConflict)
+			write(map[string]any{"error": "the object changed since it was reviewed"})
+			return
+		}
+		write(map[string]any{})
+	case p == "/api/resources/deployments/default/web":
+		write(map[string]any{"resource": map[string]any{
+			"metadata": map[string]any{"name": "web", "namespace": "default", "uid": "dep-uid", "resourceVersion": f.deploymentVersion()},
+			"spec":     map[string]any{"replicas": float64(2)},
+		}})
+	case p == "/api/resources/deployments":
+		write(map[string]any{"kind": "deployments", "items": []any{}, "coverage": map[string]any{"status": "complete", "gaps": []any{}}})
+	case p == "/api/workloads/deployments/default/web/scale":
+		write(map[string]any{"message": "Workload scaled"})
+	case p == "/api/workloads/deployments/default/web/restart":
+		if f.restartCode != "" {
+			w.WriteHeader(http.StatusConflict)
+			write(map[string]any{"error": "the rollout is paused", "error_code": f.restartCode})
+			return
+		}
+		write(map[string]any{"changed": true, "restartedAt": "now"})
+	case p == "/api/workloads/deployments/default/web/revisions":
+		write([]any{map[string]any{"number": 2, "image": "web:2", "isCurrent": true}, map[string]any{"number": 1, "image": "web:1"}})
+	case p == "/api/workloads/deployments/default/web/rollback":
+		write(map[string]any{"message": "ok"})
+	case p == "/api/resources/nodes/n1":
+		write(map[string]any{"resource": map[string]any{"metadata": map[string]any{"name": "n1", "uid": "n1-uid"}}})
+	case p == "/api/nodes/n1/drain-plan":
+		write(map[string]any{"summary": map[string]any{"evict": 1, "skip": 1}, "pods": []any{map[string]any{"namespace": "default", "name": "web-1", "outcome": "evict"}, map[string]any{"namespace": "kube-system", "name": "proxy", "outcome": "skip", "reason": "DaemonSet"}}})
+	case p == "/api/nodes/n1/drain":
+		write(map[string]any{"outcome": "complete", "evictedPods": []string{"default/web-1"}})
 	case p == "/api/events":
 		write([]any{
 			map[string]any{"type": "Warning", "reason": "BackOff", "message": "Back-off restarting failed container", "count": float64(4),

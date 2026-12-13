@@ -51,8 +51,10 @@ type App struct {
 	lastSelKey string
 	sort       ui.SortOrder
 
-	detail   *detailState
-	forwards []PortForward
+	detail      *detailState
+	dlg         *actionDialog
+	actionsOpen bool
+	forwards    []PortForward
 
 	toast  string
 	notice string
@@ -87,6 +89,7 @@ type detailState struct {
 	logs  *logView
 	shell *shellSession
 	ports *portsView
+	edit  *editState
 }
 
 func (d *detailState) key() string {
