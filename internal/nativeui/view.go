@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
@@ -69,7 +68,7 @@ func (a *App) header(c *ui.Context, tk *theme.Tokens) {
 		ns := a.namespace
 		ui.Box(c.Key("namespace")).Width(220).Children(func() {
 			if field.Select(c, &ns, field.SelectProps{
-				Options: nsOpts, Size: theme.Small, Disabled: kindItem(a.kind).Cluster,
+				Options: nsOpts, Size: theme.Small, Disabled: a.item.Cluster,
 			}).Changed() && ns != a.namespace {
 				a.setNamespace(ns)
 			}
@@ -78,24 +77,30 @@ func (a *App) header(c *ui.Context, tk *theme.Tokens) {
 		if action.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Title: "Refresh"}).Clicked() {
 			a.refreshCluster()
 			a.reloadList()
+			if a.detail != nil {
+				a.loadDetail()
+			}
 		}
 	})
 }
 
 func (a *App) sidebar(c *ui.Context) {
-	selected := a.kind
+	selected := a.item.ID()
 	if ui.Sidebar(c, &selected, func() {
-		for _, s := range Catalog {
+		for _, s := range a.catalog.Sections() {
 			icon := sectionIcons[s.Title]
-			ui.SidebarSection(c.Key(s.Title), s.Title, a.sectionsOpen[s.Title], func() {
+			if s.CRD {
+				icon = lucide.Layers
+			}
+			ui.SidebarSection(c.Key("section:"+s.Title), s.Title, a.sectionOpen(s), func() {
 				for _, it := range s.Items {
 					var svg *ui.SVG
 					if icon != nil {
 						svg = icon()
 					}
-					item := ui.SidebarItem(c, it.Kind, svg, it.Label)
-					if it.Kind == a.kind && !a.loading && a.listErr == nil {
-						item.Children(func() { ui.Badge(c, fmt.Sprint(len(a.list.Items))) })
+					row := ui.SidebarItem(c, it.ID(), svg, it.Label)
+					if it.ID() == a.item.ID() && !a.loading && a.listErr == nil {
+						row.Children(func() { ui.Badge(c, fmt.Sprint(len(a.list.Items))) })
 					}
 				}
 			})
@@ -106,19 +111,24 @@ func (a *App) sidebar(c *ui.Context) {
 }
 
 func (a *App) main(c *ui.Context, tk *theme.Tokens) {
-	if a.detailKey == "" {
+	if a.detail == nil {
 		a.listPane(c, tk)
 		return
 	}
 	ui.Split(c, &a.detailWidth, func() { a.listPane(c, tk) }, func() { a.detailPane(c, tk) }).
-		SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 320, SecondMin: 320}).Fill()
+		SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 320, SecondMin: 360}).Fill()
 }
 
 func (a *App) listPane(c *ui.Context, tk *theme.Tokens) {
-	item := kindItem(a.kind)
+	item := a.item
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, item.Label).FontSize(20).Bold()
+			ui.Column(c).Gap(2).Children(func() {
+				ui.Text(c, item.Label).FontSize(20).Bold()
+				if item.CRD {
+					ui.Text(c, item.Group).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
+				}
+			})
 			if a.loading {
 				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
 			}
@@ -166,7 +176,7 @@ func coverageNote(cov resourceapi.Coverage) string {
 
 func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 	extra := VisibleColumnNames(a.list.Columns)
-	rows := FilterRows(BuildRows(a.list), a.query)
+	rows := FilterRows(BuildRows(a.list, item.Kind), a.query)
 	SortRows(rows, a.sort.Column, a.sort.Descending, extra)
 
 	if len(rows) == 0 && !a.loading && a.listErr == nil {
@@ -191,6 +201,16 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 	}
 	cols = append(cols, ui.TableColumn{Title: "Age", Width: 70, Align: ui.End, Sortable: true})
 
+	// An object opened from Related has no row chosen yet: mark its row,
+	// without reopening it.
+	if d := a.detail; d != nil && a.selected < 0 && d.item.ID() == item.ID() {
+		for i, r := range rows {
+			if r.Namespace == d.namespace && r.Name == d.name {
+				a.selected, a.lastSelKey = i, d.key()
+				break
+			}
+		}
+	}
 	a.table.Key = func(i int) any { return rows[i].UID }
 	now := time.Now()
 	ui.Table(c, &a.table, cols, len(rows), func(row, col int) {
@@ -204,7 +224,7 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 		case col == 1:
 			ui.Text(c, r.Namespace).SingleLine().TextColor(tk.TextSecondary)
 		case col == 2:
-			statusTag(c, r)
+			statusTag(c, r.Status, r.Tone)
 		case col-3 < len(extra):
 			v := ""
 			if col-3 < len(r.Extra) {
@@ -216,65 +236,27 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 		}
 	}).Grow(1).Basis(0).MinHeight(0).Label(item.Label)
 	if a.selected >= 0 && a.selected < len(rows) {
-		a.openDetail(rows[a.selected])
+		a.selectRow(rows[a.selected])
 	}
 }
 
-func statusTag(c *ui.Context, r Row) {
-	if r.Status == "" {
+func toneColor(t Tone) display.TagColor {
+	switch t {
+	case ToneHealthy:
+		return display.TagSuccess
+	case ToneDegraded:
+		return display.TagWarning
+	case ToneUnhealthy:
+		return display.TagError
+	}
+	return ""
+}
+
+func statusTag(c *ui.Context, status string, tone Tone) {
+	if status == "" {
 		return
 	}
-	color := display.TagColor("")
-	switch r.Tone {
-	case ToneHealthy:
-		color = display.TagSuccess
-	case ToneDegraded:
-		color = display.TagWarning
-	case ToneUnhealthy:
-		color = display.TagError
-	}
-	display.Tag(c, r.Status, display.TagProps{Color: color, Size: theme.Small})
-}
-
-func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
-	ui.Column(c).Fill().Background(tk.BgContainer).Children(func() {
-		ui.Row(c).Shrink(0).Padding(12, 12, 12, 16).Gap(8).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
-			ui.Column(c).Grow(1).Gap(2).Children(func() {
-				name := str(a.detail, "metadata", "name")
-				ns := str(a.detail, "metadata", "namespace")
-				kind := str(a.detail, "kind")
-				if name == "" {
-					name = a.detailKey
-				}
-				ui.Text(c, name).Bold().SingleLine().TruncateMiddle()
-				sub := kind
-				if ns != "" {
-					sub += " · " + ns
-				}
-				ui.Text(c, sub).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-			})
-			if a.detailCode != nil {
-				action.CopyButton(c, a.detailCode.Buffer.String(), action.CopyButtonProps{})
-			}
-			if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Title: "Close"}).Clicked() {
-				a.selected = -1
-				a.closeDetail()
-			}
-		})
-		switch {
-		case a.detailErr != nil:
-			ui.Box(c).Padding(16).Children(func() {
-				feedback.Alert(c, "Could not read this resource", feedback.AlertProps{Type: feedback.Error, Description: a.detailErr.Error(), Selectable: true})
-			})
-		case a.detail == nil:
-			ui.Column(c).Grow(1).Center().Children(func() {
-				feedback.Spin(c, feedback.SpinProps{}, nil)
-			})
-		default:
-			editor.View(c, a.detailCode).Grow(1).Basis(0).MinHeight(0).FillWidth()
-		}
-	})
+	display.Tag(c, status, display.TagProps{Color: toneColor(tone), Size: theme.Small})
 }
 
 func (a *App) statusBar(c *ui.Context, tk *theme.Tokens) {
@@ -297,6 +279,11 @@ func (a *App) statusBar(c *ui.Context, tk *theme.Tokens) {
 			ui.Text(c, a.conn.Context).SingleLine()
 		}
 		ui.Box(c).Grow(1)
+		if a.live {
+			ui.Text(c, "Live updates").Tooltip("Following the cluster's changes as they happen")
+		} else {
+			ui.Text(c, "Refreshing every 30s").Tooltip("The live event stream is not open; Radar retries it")
+		}
 		ui.Text(c, "Radar "+a.version)
 	})
 }

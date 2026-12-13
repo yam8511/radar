@@ -15,63 +15,13 @@ import (
 
 const allNamespaces = "All namespaces"
 
-// KindItem is one entry of the sidebar: the URL kind segment the list route
-// takes, and the label shown.
-type KindItem struct {
-	Kind  string
-	Label string
-	// Cluster-scoped kinds ignore the namespace filter.
-	Cluster bool
-}
-
-type KindSection struct {
-	Title string
-	Items []KindItem
-}
-
-var Catalog = []KindSection{
-	{"Workloads", []KindItem{
-		{Kind: "pods", Label: "Pods"},
-		{Kind: "deployments", Label: "Deployments"},
-		{Kind: "statefulsets", Label: "StatefulSets"},
-		{Kind: "daemonsets", Label: "DaemonSets"},
-		{Kind: "replicasets", Label: "ReplicaSets"},
-		{Kind: "jobs", Label: "Jobs"},
-		{Kind: "cronjobs", Label: "CronJobs"},
-	}},
-	{"Networking", []KindItem{
-		{Kind: "services", Label: "Services"},
-		{Kind: "ingresses", Label: "Ingresses"},
-		{Kind: "networkpolicies", Label: "NetworkPolicies"},
-	}},
-	{"Configuration", []KindItem{
-		{Kind: "configmaps", Label: "ConfigMaps"},
-		{Kind: "secrets", Label: "Secrets"},
-		{Kind: "hpas", Label: "HPAs"},
-		{Kind: "serviceaccounts", Label: "ServiceAccounts"},
-	}},
-	{"Storage", []KindItem{
-		{Kind: "persistentvolumeclaims", Label: "PersistentVolumeClaims"},
-		{Kind: "persistentvolumes", Label: "PersistentVolumes", Cluster: true},
-		{Kind: "storageclasses", Label: "StorageClasses", Cluster: true},
-	}},
-	{"Cluster", []KindItem{
-		{Kind: "nodes", Label: "Nodes", Cluster: true},
-		{Kind: "namespaces", Label: "Namespaces", Cluster: true},
-		{Kind: "events", Label: "Events"},
-	}},
-}
-
-func kindItem(kind string) KindItem {
-	for _, s := range Catalog {
-		for _, it := range s.Items {
-			if it.Kind == kind {
-				return it
-			}
-		}
-	}
-	return KindItem{Kind: kind, Label: kind}
-}
+// Detail tabs.
+const (
+	tabOverview = iota
+	tabRelated
+	tabEvents
+	tabYAML
+)
 
 // App is the window's state. Everything here is read and written on the UI
 // thread; background loads hand their results back through post.
@@ -81,7 +31,8 @@ type App struct {
 	version string
 
 	// Navigation.
-	kind         string
+	catalog      Catalog
+	item         KindItem
 	sectionsOpen map[string]*bool
 	sidebarWidth float32
 	detailWidth  float32
@@ -94,25 +45,47 @@ type App struct {
 	namespaces []string
 	namespace  string
 	switching  bool
+	live       bool // the event stream is open
 
 	// Resource list.
-	list     ResourceList
-	listErr  error
-	loading  bool
-	listGen  int
-	query    string
-	table    ui.ListState
-	selected int
-	sort     ui.SortOrder
+	list       ResourceList
+	listErr    error
+	loading    bool
+	listGen    int
+	query      string
+	table      ui.ListState
+	selected   int
+	lastSelKey string
+	sort       ui.SortOrder
 
-	// Detail pane.
-	detailKey  string // kind/namespace/name
-	detail     map[string]any
-	detailErr  error
-	detailGen  int
-	detailCode *editor.State
+	detail *detailState
 
 	toast string
+}
+
+// detailState is the open object. It names its own kind, so a reference
+// followed from Related opens even when the list shows another kind.
+type detailState struct {
+	item      KindItem
+	namespace string
+	name      string
+	tab       int
+
+	read    ResourceRead
+	err     error
+	loaded  bool
+	gen     int
+	code    *editor.State
+	related []RefGroup
+
+	events       []EventRow
+	eventsErr    error
+	eventsLoaded bool
+	eventsGen    int
+}
+
+func (d *detailState) key() string {
+	return d.item.ID() + "/" + d.namespace + "/" + d.name
 }
 
 // New builds the state. post must run fn on the UI thread and redraw.
@@ -121,32 +94,40 @@ func New(client *Client, version string, post func(func())) *App {
 		client:       client,
 		post:         post,
 		version:      version,
-		kind:         "pods",
+		catalog:      NewCatalog(nil),
 		sectionsOpen: map[string]*bool{},
-		sidebarWidth: 232,
-		detailWidth:  520,
+		sidebarWidth: 240,
+		detailWidth:  560,
 		namespace:    allNamespaces,
 		selected:     -1,
 		sort:         ui.SortOrder{Column: "Name"},
 	}
-	for _, s := range Catalog {
-		open := true
-		a.sectionsOpen[s.Title] = &open
-	}
+	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
 	a.table.Sort = &a.sort
 	return a
 }
 
-// Start loads the first data and keeps the list fresh until ctx ends. The
-// informer cache behind the API is live, so a short poll costs a cache read.
+func (a *App) sectionOpen(s KindSection) *bool {
+	if p, ok := a.sectionsOpen[s.Title]; ok {
+		return p
+	}
+	open := !s.CRD
+	a.sectionsOpen[s.Title] = &open
+	return &open
+}
+
+// Start loads the first data, then follows the server's event stream until
+// ctx ends. A slow poll stays as a fallback: a change the stream drops
+// becomes a delay, not a stale screen.
 func (a *App) Start(ctx context.Context) {
 	a.post(func() {
 		a.refreshCluster()
 		a.reloadList()
 	})
+	go a.watch(ctx)
 	go func() {
-		t := time.NewTicker(5 * time.Second)
+		t := time.NewTicker(30 * time.Second)
 		defer t.Stop()
 		for {
 			select {
@@ -155,9 +136,7 @@ func (a *App) Start(ctx context.Context) {
 			case <-t.C:
 				a.post(func() {
 					a.refreshConnection()
-					if !a.loading {
-						a.reloadList()
-					}
+					a.reloadList()
 				})
 			}
 		}
@@ -165,7 +144,7 @@ func (a *App) Start(ctx context.Context) {
 }
 
 func (a *App) selectedNamespaces() []string {
-	if a.namespace == "" || a.namespace == allNamespaces || kindItem(a.kind).Cluster {
+	if a.namespace == "" || a.namespace == allNamespaces || a.item.Cluster {
 		return nil
 	}
 	return []string{a.namespace}
@@ -185,7 +164,8 @@ func (a *App) refreshConnection() {
 	}()
 }
 
-// refreshCluster reloads the connection, contexts and namespaces.
+// refreshCluster reloads the connection, contexts, namespaces and the kinds
+// the API serves.
 func (a *App) refreshCluster() {
 	go func() {
 		ctx := context.Background()
@@ -197,6 +177,10 @@ func (a *App) refreshCluster() {
 		nss, nsErr := a.client.Namespaces(ctx)
 		if nsErr != nil && !IsUnavailable(nsErr) {
 			log.Printf("[nativeui] Failed to list namespaces: %v", nsErr)
+		}
+		resources, resErr := a.client.APIResources(ctx)
+		if resErr != nil && !IsUnavailable(resErr) {
+			log.Printf("[nativeui] Failed to list API resources: %v", resErr)
 		}
 		a.post(func() {
 			a.conn, a.connErr = st, connErr
@@ -213,6 +197,10 @@ func (a *App) refreshCluster() {
 			if a.namespace != allNamespaces && !slices.Contains(a.namespaces, a.namespace) && nsErr == nil {
 				a.namespace = allNamespaces
 			}
+			// Keep the CRDs already shown while discovery is not ready.
+			if resErr == nil {
+				a.catalog = NewCatalog(resources)
+			}
 		})
 	}()
 }
@@ -221,10 +209,10 @@ func (a *App) refreshCluster() {
 // one still in flight, so a slow answer never overwrites a later choice.
 func (a *App) reloadList() {
 	a.listGen++
-	gen, kind, nss := a.listGen, a.kind, a.selectedNamespaces()
+	gen, item, nss := a.listGen, a.item, a.selectedNamespaces()
 	a.loading = true
 	go func() {
-		list, err := a.client.ListResources(context.Background(), kind, "", nss)
+		list, err := a.client.ListResources(context.Background(), item.Resource, item.groupParam(), nss)
 		a.post(func() {
 			if gen != a.listGen {
 				return
@@ -235,22 +223,29 @@ func (a *App) reloadList() {
 	}()
 }
 
-func (a *App) setKind(kind string) {
-	if kind == a.kind {
+func (a *App) setKind(id string) {
+	item, ok := a.catalog.ByID(id)
+	if !ok || item.ID() == a.item.ID() {
 		return
 	}
-	a.kind = kind
+	a.showKind(item)
+	a.closeDetail()
+}
+
+func (a *App) showKind(item KindItem) {
+	a.item = item
 	a.list = ResourceList{}
 	a.listErr = nil
 	a.selected = -1
+	a.lastSelKey = ""
 	a.query = ""
-	a.closeDetail()
 	a.reloadList()
 }
 
 func (a *App) setNamespace(ns string) {
 	a.namespace = ns
 	a.selected = -1
+	a.lastSelKey = ""
 	a.reloadList()
 }
 
@@ -275,34 +270,125 @@ func (a *App) switchContext(name string) {
 	}()
 }
 
-func (a *App) openDetail(r Row) {
-	key := a.kind + "/" + r.Namespace + "/" + r.Name
-	if key == a.detailKey {
+// selectRow opens the row the table chose, once per new choice.
+func (a *App) selectRow(r Row) {
+	key := a.item.ID() + "/" + r.Namespace + "/" + r.Name
+	if key == a.lastSelKey {
 		return
 	}
-	a.detailKey = key
-	a.detail, a.detailErr = nil, nil
-	a.detailGen++
-	gen, kind := a.detailGen, a.kind
-	a.detailCode = &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true}
-	a.detailCode.Buffer.SetLanguage(editor.LanguageFor("resource.yaml"))
+	a.lastSelKey = key
+	a.openDetail(a.item, r.Namespace, r.Name)
+}
+
+// followRef opens a related object, and lists its kind beside it when the
+// sidebar has that kind.
+func (a *App) followRef(r Ref) {
+	item, ok := a.catalog.ForRef(r.Kind, r.Group)
+	if !ok {
+		a.toast = "Radar can't open " + r.Kind + " objects here"
+		return
+	}
+	if _, listed := a.catalog.ByID(item.ID()); listed && item.ID() != a.item.ID() {
+		a.showKind(item)
+	}
+	ns := r.Namespace
+	if item.Cluster {
+		ns = ""
+	}
+	a.openDetail(item, ns, r.Name)
+}
+
+func (a *App) openDetail(item KindItem, namespace, name string) {
+	tab := tabOverview
+	if a.detail != nil {
+		tab = a.detail.tab
+	}
+	d := &detailState{item: item, namespace: namespace, name: name, tab: tab}
+	if a.detail != nil && a.detail.key() == d.key() {
+		return
+	}
+	d.code = &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true}
+	d.code.Buffer.SetLanguage(editor.LanguageFor("resource.yaml"))
+	a.detail = d
+	a.loadDetail()
+	if d.tab == tabEvents {
+		a.loadEvents()
+	}
+}
+
+// loadDetail reads the open object. A reload keeps what is shown until the
+// new answer comes, so a live update does not blank the pane.
+func (a *App) loadDetail() {
+	d := a.detail
+	if d == nil {
+		return
+	}
+	d.gen++
+	gen := d.gen
 	go func() {
-		obj, err := a.client.GetResource(context.Background(), kind, "", r.Namespace, r.Name)
+		read, err := a.client.GetResource(context.Background(), d.item.Resource, d.item.groupParam(), d.namespace, d.name)
 		a.post(func() {
-			if gen != a.detailGen {
+			if a.detail != d || gen != d.gen {
 				return
 			}
-			a.detail, a.detailErr = obj, err
-			if err == nil {
-				a.detailCode.Buffer.Set(ToYAML(obj, kindForList(kind)))
+			d.loaded = true
+			d.err = err
+			if err != nil {
+				return
+			}
+			d.read = read
+			d.related = RelatedGroups(read.Relationships)
+			if text := ToYAML(read.Resource, d.item.Kind); text != d.code.Buffer.String() {
+				d.code.Buffer.Set(text)
 			}
 		})
 	}()
 }
 
+// loadEvents reads the events about the open object. Cluster-scoped objects
+// record theirs in whichever namespace the reporter chose, so all are read.
+func (a *App) loadEvents() {
+	d := a.detail
+	if d == nil {
+		return
+	}
+	d.eventsGen++
+	gen := d.eventsGen
+	var nss []string
+	if d.namespace != "" {
+		nss = []string{d.namespace}
+	}
+	uid := str(d.read.Resource, "metadata", "uid")
+	go func() {
+		events, err := a.client.Events(context.Background(), nss)
+		a.post(func() {
+			if a.detail != d || gen != d.eventsGen {
+				return
+			}
+			d.eventsLoaded = true
+			d.eventsErr = err
+			if err == nil {
+				if uid == "" {
+					uid = str(d.read.Resource, "metadata", "uid")
+				}
+				d.events = EventsFor(events, d.item.Kind, d.namespace, d.name, uid)
+			}
+		})
+	}()
+}
+
+func (a *App) setTab(tab int) {
+	if a.detail == nil || a.detail.tab == tab {
+		return
+	}
+	a.detail.tab = tab
+	if tab == tabEvents && !a.detail.eventsLoaded {
+		a.loadEvents()
+	}
+}
+
 func (a *App) closeDetail() {
-	a.detailKey = ""
-	a.detail, a.detailErr = nil, nil
-	a.detailCode = nil
-	a.detailGen++
+	a.detail = nil
+	a.selected = -1
+	a.lastSelKey = ""
 }

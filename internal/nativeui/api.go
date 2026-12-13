@@ -1,6 +1,8 @@
 package nativeui
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -164,11 +166,15 @@ func (c *Client) ListResources(ctx context.Context, kind, group string, namespac
 	return out, err
 }
 
+// ResourceRead is GET /api/resources/{kind}/{ns}/{name}. Relationships stay
+// raw: the server adds families over time, and Related shows every family
+// that holds references, by its JSON name.
 type ResourceRead struct {
-	Resource map[string]any `json:"resource"`
+	Resource      map[string]any             `json:"resource"`
+	Relationships map[string]json.RawMessage `json:"relationships"`
 }
 
-func (c *Client) GetResource(ctx context.Context, kind, group, namespace, name string) (map[string]any, error) {
+func (c *Client) GetResource(ctx context.Context, kind, group, namespace, name string) (ResourceRead, error) {
 	if namespace == "" {
 		namespace = "_" // the route's placeholder for cluster-scoped objects
 	}
@@ -178,5 +184,133 @@ func (c *Client) GetResource(ctx context.Context, kind, group, namespace, name s
 	}
 	var out ResourceRead
 	err := c.do(ctx, http.MethodGet, "/resources/"+url.PathEscape(kind)+"/"+url.PathEscape(namespace)+"/"+url.PathEscape(name), q, &out)
-	return out.Resource, err
+	return out, err
 }
+
+// Events lists core Events in the namespaces given, or every namespace the
+// caller can read when none are.
+func (c *Client) Events(ctx context.Context, namespaces []string) ([]map[string]any, error) {
+	q := url.Values{}
+	if len(namespaces) > 0 {
+		q.Set("namespaces", strings.Join(namespaces, ","))
+	}
+	var out []map[string]any
+	err := c.do(ctx, http.MethodGet, "/events", q, &out)
+	return out, err
+}
+
+type APIResource struct {
+	Group      string   `json:"group"`
+	Version    string   `json:"version"`
+	Kind       string   `json:"kind"`
+	Name       string   `json:"name"`
+	Namespaced bool     `json:"namespaced"`
+	IsCRD      bool     `json:"isCrd"`
+	Verbs      []string `json:"verbs"`
+}
+
+func (c *Client) APIResources(ctx context.Context) ([]APIResource, error) {
+	var out []APIResource
+	err := c.do(ctx, http.MethodGet, "/api-resources", nil, &out)
+	return out, err
+}
+
+// StreamEvent is one server-sent event.
+type StreamEvent struct {
+	Name string
+	Data []byte
+}
+
+// Stream opens GET /api{path} as server-sent events through the handler in
+// this process and calls fn for each event, on the stream's goroutine, until
+// ctx ends or the handler returns. The handler stops when ctx does: it watches
+// the request's context, as it does for a browser that went away.
+func (c *Client) Stream(ctx context.Context, path string, query url.Values, fn func(StreamEvent)) error {
+	target := "/api" + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req.Host = c.host
+	req.RemoteAddr = "127.0.0.1:0"
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	pr, pw := io.Pipe()
+	w := &streamWriter{header: http.Header{}, pw: pw}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.handler.ServeHTTP(w, req)
+		_ = pw.Close()
+	}()
+	err := readSSE(pr, fn)
+	// The handler blocks writing to the pipe once nobody reads it; closing the
+	// reader unblocks it so it can see the cancelled context and return.
+	cancel()
+	_ = pr.Close()
+	<-done
+	if w.status >= 300 {
+		return &APIError{Status: w.status, Message: "event stream refused"}
+	}
+	return err
+}
+
+// readSSE parses the text/event-stream framing the server writes: "event:"
+// and "data:" lines, one event per blank-line-terminated block.
+func readSSE(r io.Reader, fn func(StreamEvent)) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	var ev StreamEvent
+	var data bytes.Buffer
+	for sc.Scan() {
+		line := sc.Text()
+		switch {
+		case line == "":
+			if ev.Name != "" || data.Len() > 0 {
+				ev.Data = bytes.Clone(data.Bytes())
+				fn(ev)
+			}
+			ev, data = StreamEvent{}, bytes.Buffer{}
+		case strings.HasPrefix(line, "event:"):
+			ev.Name = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+		case strings.HasPrefix(line, "data:"):
+			if data.Len() > 0 {
+				data.WriteByte('\n')
+			}
+			data.WriteString(strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
+		}
+	}
+	if err := sc.Err(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+		return err
+	}
+	return nil
+}
+
+// streamWriter is the ResponseWriter of a streamed request: what the handler
+// writes goes to a pipe as it writes it, and Flush is a no-op because the
+// pipe has no buffer.
+type streamWriter struct {
+	header http.Header
+	status int
+	pw     *io.PipeWriter
+}
+
+func (w *streamWriter) Header() http.Header { return w.header }
+
+func (w *streamWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+}
+
+func (w *streamWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.pw.Write(b)
+}
+
+func (w *streamWriter) Flush() {}

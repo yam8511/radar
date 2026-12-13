@@ -59,16 +59,16 @@ func TestBuildRowsKeepsPrinterColumnsInOrderAndSkipsWideOnes(t *testing.T) {
 	if got := VisibleColumnNames(list.Columns); strings.Join(got, ",") != "Ready,Restarts" {
 		t.Fatalf("visible columns %v", got)
 	}
-	rows := BuildRows(list)
+	rows := BuildRows(list, "Pod")
 	if len(rows) != 1 || strings.Join(rows[0].Extra, ",") != "1/1,2" {
 		t.Fatalf("rows %+v", rows)
 	}
 }
 
 func TestFilterAndSortAreStable(t *testing.T) {
-	rows := BuildRows(ResourceList{Kind: "pods", Items: []map[string]any{
+	rows := BuildRows(ResourceList{Items: []map[string]any{
 		pod("b", "ns2", "Running", ""), pod("a", "ns2", "Running", ""), pod("a", "ns1", "Failed", ""),
-	}})
+	}}, "Pod")
 	SortRows(rows, "Status", false, nil)
 	got := []string{}
 	for _, r := range rows {
@@ -122,7 +122,7 @@ func TestToYAMLRedactsSecretValues(t *testing.T) {
 // from still marks it as a Secret.
 func TestToYAMLRedactsAKindlessSecretByItsList(t *testing.T) {
 	obj := map[string]any{"metadata": map[string]any{"name": "db"}, "data": map[string]any{"password": "aHVudGVyMg=="}}
-	if out := ToYAML(obj, kindForList("secrets")); strings.Contains(out, "aHVudGVyMg==") {
+	if out := ToYAML(obj, "Secret"); strings.Contains(out, "aHVudGVyMg==") {
 		t.Fatalf("secret value leaked:\n%s", out)
 	}
 }

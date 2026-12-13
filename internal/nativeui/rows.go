@@ -69,7 +69,7 @@ func dig(m map[string]any, path ...string) any {
 
 // BuildRows flattens a list's items, keeping printer-column cells when the
 // server sent them.
-func BuildRows(list ResourceList) []Row {
+func BuildRows(list ResourceList, kind string) []Row {
 	visible := visibleColumns(list.Columns)
 	rows := make([]Row, 0, len(list.Items))
 	for _, it := range list.Items {
@@ -81,7 +81,7 @@ func BuildRows(list ResourceList) []Row {
 		if ts := str(it, "metadata", "creationTimestamp"); ts != "" {
 			r.Created, _ = time.Parse(time.RFC3339, ts)
 		}
-		r.Status, r.Tone = statusOf(it, kindForList(list.Kind))
+		r.Status, r.Tone = statusOf(it, kind)
 		if cells, ok := list.Cells[r.UID]; ok {
 			for _, i := range visible {
 				if i < len(cells) && cells[i] != nil {
@@ -343,14 +343,3 @@ func redactSecret(obj map[string]any) map[string]any {
 	}
 	return out
 }
-
-var listKinds = map[string]string{
-	"pods": "Pod", "deployments": "Deployment", "statefulsets": "StatefulSet",
-	"replicasets": "ReplicaSet", "daemonsets": "DaemonSet", "jobs": "Job",
-	"nodes": "Node", "persistentvolumeclaims": "PersistentVolumeClaim",
-	"persistentvolumes": "PersistentVolume", "namespaces": "Namespace",
-	"events": "Event", "secrets": "Secret",
-}
-
-// kindForList maps the list route's kind segment to the Kind its objects have.
-func kindForList(plural string) string { return listKinds[plural] }

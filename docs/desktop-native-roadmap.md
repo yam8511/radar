@@ -17,13 +17,28 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 資源詳情：唯讀 YAML（Secret 值遮蔽）、複製
 - 連線狀態列
 
-## 第二階段：即時性與詳情
+## 第二階段（已完成）
 
-- 改用 `/api/events/stream`（SSE）取代每 5 秒輪詢
-- 資源詳情分頁：概要、關聯資源（owner / children / managers）、事件、YAML
-- 依種類的概要畫面（Pod 容器狀態、Deployment rollout、Node 條件等），
-  對照 `packages/k8s-ui` 的 renderers 逐一移植
-- 自訂資源（CRD）瀏覽：由 `/api/api-resources` 動態產生側邊欄
+- 即時更新：同一行程內訂閱 `/api/events/stream`（SSE），變更每 0.5 秒合併
+  一次後只重新讀取受影響的列表、詳情與事件；串流斷線以 1～30 秒退避重連，
+  另保留 30 秒的慢速輪詢當後備（漏掉通知只會變成延遲）。狀態列顯示目前是
+  「Live updates」還是「Refreshing every 30s」
+- 資源詳情分頁：概要、關聯資源、事件、YAML
+  - 概要：Pod（容器狀態／重啟／映像）、Deployment／StatefulSet／DaemonSet／
+    ReplicaSet、Service（ports）、Node（容量／可分配、taints）、ConfigMap／
+    Secret（只列 key，不顯示值）、Job、CronJob、PVC、Ingress（規則）、Event，
+    所有種類都有 metadata 與 conditions（依條件極性上色）
+  - 關聯資源：來自 REST 讀取的 `relationships`，可點擊跳到該物件（並切換
+    列表到該種類）；只知道名字、無權讀取的參照標示「no access」
+  - 事件：依 involvedObject 比對（有 UID 時以 UID 為準），新到舊
+- CRD 瀏覽：由 `/api/api-resources` 動態產生側邊欄（每個 API group 一個區塊，
+  預設收合），列表帶 `group` 參數
+
+### 第二階段未涵蓋（留待後續）
+
+- 概要尚未移植：HPA、NetworkPolicy、PV、StorageClass、CRD 專屬畫面
+  （Argo CD、Flux、cert-manager 等 integrations 的 renderers）
+- 列表與詳情的即時更新是「收到通知就重新讀取」，尚未就地套用 diff
 
 ## 第三階段：日誌與終端機
 
