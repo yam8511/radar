@@ -14,6 +14,9 @@ const (
 	pageHome     = "page:home"
 	pageTopology = "page:topology"
 	pageTimeline = "page:timeline"
+	pageHelm     = "page:helm"
+	pageAudit    = "page:audit"
+	pageUpgrade  = "page:upgrade"
 )
 
 type pageItem struct {
@@ -25,6 +28,9 @@ var pageItems = []pageItem{
 	{pageHome, "Home", lucide.LayoutDashboard},
 	{pageTopology, "Topology", lucide.Network},
 	{pageTimeline, "Timeline", lucide.ChartGantt},
+	{pageHelm, "Helm", lucide.Ship},
+	{pageAudit, "Audit", lucide.ShieldCheck},
+	{pageUpgrade, "Upgrade impact", lucide.CircleArrowUp},
 }
 
 func isPage(id string) bool { return strings.HasPrefix(id, "page:") }
@@ -48,6 +54,12 @@ func (a *App) loadPage() {
 		a.loadTopology()
 	case pageTimeline:
 		a.loadTimeline()
+	case pageHelm:
+		a.loadHelm()
+	case pageAudit:
+		a.loadAudit()
+	case pageUpgrade:
+		a.loadUpgrade(false)
 	}
 }
 

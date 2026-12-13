@@ -20,6 +20,12 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.topologyPage(c, tk)
 	case pageTimeline:
 		a.timelinePage(c, tk)
+	case pageHelm:
+		a.helmPage(c, tk)
+	case pageAudit:
+		a.auditPage(c, tk)
+	case pageUpgrade:
+		a.upgradePage(c, tk)
 	}
 }
 

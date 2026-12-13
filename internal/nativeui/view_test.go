@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,18 +18,19 @@ import (
 
 // fakeAPI answers the routes the window reads, as Radar's server would.
 type fakeAPI struct {
-	mu          sync.Mutex
-	switched    []string
-	listHits    map[string]int
-	gets        map[string]int
-	push        chan string // frames written to open event streams
-	forwards    []map[string]any
-	writeConn   []string // X-Radar-Connection of each write
-	logQuery    []string
-	writes      []recordedWrite
-	restartCode string
-	depRV       string
-	topoViews   []string
+	mu             sync.Mutex
+	switched       []string
+	listHits       map[string]int
+	gets           map[string]int
+	push           chan string // frames written to open event streams
+	forwards       []map[string]any
+	writeConn      []string // X-Radar-Connection of each write
+	logQuery       []string
+	writes         []recordedWrite
+	restartCode    string
+	depRV          string
+	topoViews      []string
+	upgradeTargets []string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -165,6 +167,42 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"name": "app", "dataPoints": []any{map[string]any{"timestamp": "2026-12-01T00:00:00Z", "cpu": 2e6, "memory": 1 << 20}, map[string]any{"timestamp": "2026-12-01T00:01:00Z", "cpu": 4e6, "memory": 2 << 20}}},
 			map[string]any{"name": "sidecar", "dataPoints": []any{map[string]any{"timestamp": "2026-12-01T00:00:00Z", "cpu": 1e6, "memory": 1 << 20}}},
 		}})
+	case p == "/api/helm/inventory":
+		write(map[string]any{
+			"releases": []any{map[string]any{"name": "web", "namespace": "default", "chart": "web", "chartVersion": "1.2.0", "appVersion": "2.0", "status": "deployed", "revision": 3, "updated": "2026-12-01T00:00:00Z", "resourceHealth": "healthy"},
+				map[string]any{"name": "traefik", "namespace": "kube-system", "chart": "traefik", "chartVersion": "30.0.0", "status": "deployed", "revision": 1, "updated": "2026-12-01T00:00:00Z",
+					"controller": map[string]any{"tool": "k3s", "kind": "HelmChart", "group": "helm.cattle.io", "namespace": "kube-system", "name": "traefik"}}},
+			"observed":      []any{map[string]any{"name": "secret-app", "namespace": "team-b", "chart": "app", "chartVersion": "0.1.0", "resourceCount": 2, "resourceHealth": "unknown"}},
+			"storageDenied": map[string]any{"count": 1, "names": []string{"team-b"}},
+		})
+	case p == "/api/helm/releases/default/web" && r.Method == http.MethodGet:
+		write(map[string]any{"name": "web", "namespace": "default", "chart": "web", "chartVersion": "1.2.0", "status": "deployed", "revision": 3, "description": "Upgrade complete",
+			"history": []any{
+				map[string]any{"revision": 2, "status": "superseded", "chart": "web-1.1.0", "updated": "2026-11-30T00:00:00Z", "description": "Upgrade complete"},
+				map[string]any{"revision": 3, "status": "deployed", "chart": "web-1.2.0", "updated": "2026-12-01T00:00:00Z", "description": "Upgrade complete"},
+			},
+			"resources": []any{map[string]any{"kind": "Deployment", "apiVersion": "apps/v1", "name": "web", "namespace": "default", "status": "Running", "ready": "1/1"}}})
+	case p == "/api/helm/releases/default/web/values":
+		write(map[string]any{"userSupplied": map[string]any{"replicaCount": 2}})
+	case p == "/api/helm/releases/default/web/rollback":
+		write(map[string]any{"status": "success"})
+	case p == "/api/audit":
+		write(map[string]any{
+			"summary":  map[string]any{"passing": 5, "warning": 1, "danger": 1, "categories": map[string]any{"Security": map[string]any{"passing": 2, "warning": 0, "danger": 1}, "Reliability": map[string]any{"passing": 3, "warning": 1, "danger": 0}}},
+			"findings": []any{map[string]any{"kind": "Deployment", "group": "apps", "namespace": "default", "name": "web", "checkID": "privileged", "category": "Security", "severity": "danger", "message": "Container app runs privileged"}, map[string]any{"kind": "Deployment", "group": "apps", "namespace": "default", "name": "web", "checkID": "probes", "category": "Reliability", "severity": "warning", "message": "No readiness probe"}},
+			"checks":   map[string]any{"privileged": map[string]any{"id": "privileged", "title": "Privileged containers", "category": "Security", "description": "Privileged containers can reach the host.", "remediation": "Remove securityContext.privileged."}, "probes": map[string]any{"id": "probes", "title": "Readiness probe", "category": "Reliability"}},
+		})
+	case p == "/api/upgrade-readiness":
+		target := cmp.Or(r.URL.Query().Get("target"), "1.32")
+		f.upgradeTargets = append(f.upgradeTargets, target)
+		write(map[string]any{"currentVersion": "1.31", "targetVersion": target, "reviewedThrough": "1.32", "verdict": "blocked",
+			"summary": map[string]any{"blocked": 1, "passed": 1, "findings": 1},
+			"checks": []any{
+				map[string]any{"id": "path", "category": "Upgrade path", "title": "Control plane version sequence", "status": "passed", "summary": "The target is the next minor version.", "findings": []any{}},
+				map[string]any{"id": "apis", "category": "API compatibility", "title": "Removed API usage", "status": "blocked", "summary": "1 manifest uses a removed API.", "findings": []any{
+					map[string]any{"ruleID": "r1", "title": "flowcontrol v1beta3 is removed", "level": "blocker", "resource": map[string]any{"group": "apps", "kind": "Deployment", "namespace": "default", "name": "web"}, "impact": "Applying it fails after the upgrade.", "remediation": "Use flowcontrol.apiserver.k8s.io/v1."}}},
+			},
+			"coverage": map[string]any{"state": "complete"}})
 	case p == "/api/resources/preview":
 		write(map[string]any{"context": "kind-demo", "documents": []any{map[string]any{"index": 0, "status": "accepted", "kind": "Pod", "namespace": "default", "name": "web-1", "action": "update", "reviewedResourceVersion": "42", "baselineYaml": "a: 1\n", "predictedYaml": "a: 2\n"}}})
 	case p == "/api/resources/apply":

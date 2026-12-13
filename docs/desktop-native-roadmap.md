@@ -112,13 +112,30 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 拓樸圖的拖曳、收合群組、只看某物件的鄰近關係
 - Timeline 的分組方式切換（依 owner／app）與 diff 檢視
 
-## 第六階段：整合與工作區
+## 第六階段（進行中）
 
-- Helm releases（列表、revisions、rollback）
+已完成（側欄 Overview 群組新增三頁）：
+
+- Helm：所有 releases 的列表（chart、版本、狀態、健康、revision），可搜尋。
+  讀不到 Helm 紀錄的命名空間會說明，那些 release 改從部署出去的物件推得、
+  狀態與 revision 標為未知。點一個 release 在原處打開：概覽與 notes、歷史、
+  資源（點了開啟該物件）、values（可含 chart 預設值）與 manifest。
+  由 k3s HelmChart 或 Flux 安裝的 release 會標明，且不提供 rollback（會被蓋回去）；
+  其餘可從歷史選一個 revision 確認後 rollback
+- 稽核：三個類別的通過數與高／中風險數，依檢查分組（最嚴重的在前），
+  展開看說明、修正方式與受影響的物件（點了開啟）；讀不到的輸入會說明
+- 升級影響：預設下一個 minor 版本，可切到之後三個版本，結論、每項檢查的
+  狀態與發現（受影響物件、證據、影響、修正方式），「Scan again」略過快取重掃。
+  目標版本超出 Radar 規則涵蓋的範圍時會明說
+- 每個檢查的發現先列 10 筆，其餘按「Show N more」展開
+
+尚未做：
+
 - GitOps（Argo CD / Flux）
-- 稽核、升級影響分析、RBAC 檢視
+- RBAC 檢視
 - 各整合工作區（CNPG、Velero、Karpenter 容量、kagent 等）
 - AI 診斷 / MCP 設定
+- Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 
 ## 第七階段：桌面版功能對齊
 

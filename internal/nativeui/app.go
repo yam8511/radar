@@ -35,6 +35,9 @@ type App struct {
 	home              *homeView
 	topo              *topoView
 	tl                *timelineView
+	helm              *helmView
+	audit             *auditView
+	upgrade           *upgradeView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -121,6 +124,9 @@ func New(client *Client, version string, post func(func())) *App {
 		overviewOpen: true,
 		topo:         newTopoView(),
 		tl:           newTimelineView(),
+		helm:         newHelmView(),
+		audit:        newAuditView(),
+		upgrade:      newUpgradeView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
