@@ -89,12 +89,28 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 容器沒有 shell 時改用 debug container
 - Set image、批次操作、多文件 YAML 的新增（目前從物件的 YAML 編輯出發）
 
-## 第五階段：視覺化
+## 第五階段（已完成）
 
-- 拓樸圖（traffic / resources 兩種模式），需用 MyGo 繪圖 API 自製
-- 事件時間軸
-- 指標圖表（MyGo `ui/chart`：CPU、記憶體、HTTP 速率與延遲）
-- Home 總覽（容量、工作負載、Issues）
+側欄最上方新增「Overview」群組，桌面版啟動後直接進入 Home：
+
+- Home：叢集名稱與版本、Nodes／Pods／Deployments／Problems 四個數字卡（可點進
+  對應清單；Problems 開啟只看問題的 Timeline）、CPU 與記憶體的使用量與 requests
+  對容量、Pod 狀態環圈圖、Problems 與最近變更（點了開啟該物件）、各類工作負載數量。
+  沒有權限或仍在載入而沒算進去的種類會明白寫出，不會顯示成 0
+- Topology：Resources／Traffic 兩種模式，依命名空間分區、每區內以分層方式由左至右
+  排列（減少交叉的重心排序），連線依關係著色，可縮放、以名稱標示，點物件開啟詳情。
+  超過 1500 個物件或伺服器要求先選命名空間時，請使用者選命名空間
+- Timeline：15 分鐘到 24 小時，每個物件一條泳道（有問題的排前面，最多 12 條），
+  滑過標記看內容，下方列出所有事件，可只看問題、可搜尋，點一列開啟該物件
+- Pod 與 Node 的 Overview 加上 CPU 與記憶體折線圖（Radar 從 metrics-server 收集的
+  取樣），Pod 疊上 request 與 limit、Node 疊上 allocatable，可滑過看每個時間點
+- 叢集有變動時，開著的頁面最多每 3 秒重新讀一次
+
+### 第五階段未涵蓋（留待後續）
+
+- 工作負載的 HTTP 速率、錯誤與延遲（需要 Prometheus 等來源，見 docs/workload-metrics.md）
+- 拓樸圖的拖曳、收合群組、只看某物件的鄰近關係
+- Timeline 的分組方式切換（依 owner／app）與 diff 檢視
 
 ## 第六階段：整合與工作區
 

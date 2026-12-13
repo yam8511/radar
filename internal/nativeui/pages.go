@@ -1,0 +1,116 @@
+package nativeui
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
+)
+
+// Pages are the views of the whole cluster, beside the lists of one kind.
+const (
+	pageHome     = "page:home"
+	pageTopology = "page:topology"
+	pageTimeline = "page:timeline"
+)
+
+type pageItem struct {
+	ID, Label string
+	Icon      func() *ui.SVG
+}
+
+var pageItems = []pageItem{
+	{pageHome, "Home", lucide.LayoutDashboard},
+	{pageTopology, "Topology", lucide.Network},
+	{pageTimeline, "Timeline", lucide.ChartGantt},
+}
+
+func isPage(id string) bool { return strings.HasPrefix(id, "page:") }
+
+func (a *App) showPage(id string) {
+	if a.page == id {
+		return
+	}
+	a.page = id
+	a.closeDetail()
+	a.loadPage()
+}
+
+// loadPage reads what the open page shows. Each page keeps its own state, so
+// returning to one shows what it had while it reloads.
+func (a *App) loadPage() {
+	switch a.page {
+	case pageHome:
+		a.loadHome()
+	case pageTopology:
+		a.loadTopology()
+	case pageTimeline:
+		a.loadTimeline()
+	}
+}
+
+// pageChanged reloads the open page after a change in the cluster, at most
+// once every few seconds: a rollout sends dozens of changes, and each page
+// reads a summary of everything, not the one object that changed.
+func (a *App) pageChanged() {
+	if a.page == "" || a.pageReloadPending {
+		return
+	}
+	a.pageReloadPending = true
+	page := a.page
+	time.AfterFunc(pageReloadDelay, func() {
+		a.post(func() {
+			a.pageReloadPending = false
+			if a.page == page {
+				a.loadPage()
+			}
+		})
+	})
+}
+
+var pageReloadDelay = 3 * time.Second
+
+// openRef opens an object named by kind, group, namespace and name, as the
+// pages name them.
+func (a *App) openRef(kind, group, namespace, name string) {
+	item, ok := a.catalog.ForRef(kind, group)
+	if !ok {
+		a.toast = "Radar cannot open " + kind + " objects here yet"
+		return
+	}
+	a.openDetail(item, namespace, name)
+}
+
+// homeView is the Home page: the cluster at a glance.
+type homeView struct {
+	scroll  ui.ScrollState
+	data    Dashboard
+	err     error
+	loaded  bool
+	loading bool
+	gen     int
+	at      time.Time
+}
+
+func (a *App) loadHome() {
+	h := a.home
+	h.gen++
+	gen, nss := h.gen, a.selectedNamespaces()
+	h.loading = true
+	go func() {
+		d, err := a.client.Dashboard(context.Background(), nss)
+		a.post(func() {
+			if gen != h.gen {
+				return
+			}
+			h.loading, h.loaded = false, true
+			if err != nil {
+				h.err = err
+				return
+			}
+			h.data, h.err, h.at = d, nil, time.Now()
+		})
+	}()
+}

@@ -124,6 +124,10 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 		}
 		return &APIError{Status: res.StatusCode, Message: msg, Code: payload.ErrorCode}
 	}
+	if raw, ok := out.(*rawOut); ok {
+		raw.data = respBody
+		return nil
+	}
 	if out == nil || len(respBody) == 0 {
 		return nil
 	}

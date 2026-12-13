@@ -73,7 +73,7 @@ func (a *App) header(c *ui.Context, tk *theme.Tokens) {
 		ns := a.namespace
 		ui.Box(c.Key("namespace")).Width(220).Children(func() {
 			if field.Select(c, &ns, field.SelectProps{
-				Options: nsOpts, Size: theme.Small, Disabled: a.item.Cluster,
+				Options: nsOpts, Size: theme.Small, Disabled: a.item.Cluster && a.page == "",
 			}).Changed() && ns != a.namespace {
 				a.setNamespace(ns)
 			}
@@ -91,7 +91,15 @@ func (a *App) header(c *ui.Context, tk *theme.Tokens) {
 
 func (a *App) sidebar(c *ui.Context) {
 	selected := a.item.ID()
+	if a.page != "" {
+		selected = a.page
+	}
 	if ui.Sidebar(c, &selected, func() {
+		ui.SidebarSection(c.Key("section:Overview"), "Overview", &a.overviewOpen, func() {
+			for _, p := range pageItems {
+				ui.SidebarItem(c, p.ID, p.Icon(), p.Label)
+			}
+		})
 		for _, s := range a.catalog.Sections() {
 			icon := sectionIcons[s.Title]
 			if s.CRD {
@@ -116,11 +124,15 @@ func (a *App) sidebar(c *ui.Context) {
 }
 
 func (a *App) main(c *ui.Context, tk *theme.Tokens) {
+	first := func() { a.listPane(c, tk) }
+	if a.page != "" {
+		first = func() { a.pagePane(c, tk) }
+	}
 	if a.detail == nil {
-		a.listPane(c, tk)
+		first()
 		return
 	}
-	ui.Split(c, &a.detailWidth, func() { a.listPane(c, tk) }, func() { a.detailPane(c, tk) }).
+	ui.Split(c, &a.detailWidth, first, func() { a.detailPane(c, tk) }).
 		SplitSecond().SplitLimits(ui.SplitLimits{FirstMin: 320, SecondMin: 360}).Fill()
 }
 

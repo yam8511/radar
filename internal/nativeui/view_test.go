@@ -28,6 +28,7 @@ type fakeAPI struct {
 	writes      []recordedWrite
 	restartCode string
 	depRV       string
+	topoViews   []string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -135,6 +136,35 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/portforwards/") && r.Method == http.MethodDelete:
 		f.forwards = nil
 		write(map[string]any{"status": "stopped"})
+	case p == "/api/dashboard":
+		write(map[string]any{
+			"cluster":        map[string]any{"name": "kind-demo", "platform": "kind", "version": "v1.31"},
+			"health":         map[string]any{"warningEvents": 2},
+			"problems":       []any{map[string]any{"kind": "Pod", "namespace": "default", "name": "web-1", "severity": "critical", "reason": "CrashLoopBackOff", "message": "back-off restarting"}},
+			"resourceCounts": map[string]any{"pods": map[string]any{"total": 3, "running": 2, "failed": 1}, "nodes": map[string]any{"total": 1, "ready": 1}, "restricted": []string{"secrets"}},
+			"recentChanges":  []any{map[string]any{"kind": "Deployment", "namespace": "default", "name": "web", "changeType": "update", "timestamp": "2026-12-01T00:00:00Z"}},
+			"metrics":        map[string]any{"usageAvailable": true, "cpu": map[string]any{"usageMillis": 500, "requestsMillis": 1000, "capacityMillis": 4000, "usagePercent": 12, "requestPercent": 25}},
+		})
+	case p == "/api/topology":
+		f.topoViews = append(f.topoViews, r.URL.Query().Get("view"))
+		write(map[string]any{
+			"nodes": []any{
+				map[string]any{"id": "deployment/default/web", "kind": "Deployment", "name": "web", "status": "healthy", "data": map[string]any{"namespace": "default", "apiVersion": "apps/v1"}},
+				map[string]any{"id": "pod/default/web-1", "kind": "Pod", "name": "web-1", "status": "unhealthy", "data": map[string]any{"namespace": "default"}},
+			},
+			"edges": []any{map[string]any{"id": "e1", "source": "deployment/default/web", "target": "pod/default/web-1", "type": "manages"}},
+		})
+	case p == "/api/timeline/events":
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		now := time.Now().UTC().Format(time.RFC3339)
+		fmt.Fprintf(w, `{"id":"1","timestamp":"%s","kind":"Pod","namespace":"default","name":"web-1","eventType":"Warning","reason":"BackOff","message":"back-off restarting"}`+"\n", now)
+		fmt.Fprintf(w, `{"id":"2","timestamp":"%s","kind":"Deployment","apiVersion":"apps/v1","namespace":"default","name":"web","eventType":"update","reason":"scaled"}`+"\n", now)
+		fmt.Fprint(w, `{"type":"end","cursor":"1:2","truncated":false}`+"\n")
+	case p == "/api/metrics/pods/default/web-1/history":
+		write(map[string]any{"metricsAPIReachable": true, "containers": []any{
+			map[string]any{"name": "app", "dataPoints": []any{map[string]any{"timestamp": "2026-12-01T00:00:00Z", "cpu": 2e6, "memory": 1 << 20}, map[string]any{"timestamp": "2026-12-01T00:01:00Z", "cpu": 4e6, "memory": 2 << 20}}},
+			map[string]any{"name": "sidecar", "dataPoints": []any{map[string]any{"timestamp": "2026-12-01T00:00:00Z", "cpu": 1e6, "memory": 1 << 20}}},
+		}})
 	case p == "/api/resources/preview":
 		write(map[string]any{"context": "kind-demo", "documents": []any{map[string]any{"index": 0, "status": "accepted", "kind": "Pod", "namespace": "default", "name": "web-1", "action": "update", "reviewedResourceVersion": "42", "baselineYaml": "a: 1\n", "predictedYaml": "a: 2\n"}}})
 	case p == "/api/resources/apply":

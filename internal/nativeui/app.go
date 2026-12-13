@@ -24,11 +24,17 @@ type App struct {
 	version string
 
 	// Navigation.
-	catalog      Catalog
-	item         KindItem
-	sectionsOpen map[string]*bool
-	sidebarWidth float32
-	detailWidth  float32
+	catalog           Catalog
+	item              KindItem
+	sectionsOpen      map[string]*bool
+	sidebarWidth      float32
+	detailWidth       float32
+	page              string // a page of the whole cluster, or "" for the list of item
+	pageReloadPending bool
+	overviewOpen      bool
+	home              *homeView
+	topo              *topoView
+	tl                *timelineView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -86,10 +92,11 @@ type detailState struct {
 	eventsLoaded bool
 	eventsGen    int
 
-	logs  *logView
-	shell *shellSession
-	ports *portsView
-	edit  *editState
+	logs    *logView
+	shell   *shellSession
+	ports   *portsView
+	metrics *metricsView
+	edit    *editState
 }
 
 func (d *detailState) key() string {
@@ -110,6 +117,10 @@ func New(client *Client, version string, post func(func())) *App {
 		selected:     -1,
 		sort:         ui.SortOrder{Column: "Name"},
 		newTerminal:  defaultNewTerminal,
+		home:         &homeView{},
+		overviewOpen: true,
+		topo:         newTopoView(),
+		tl:           newTimelineView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
@@ -133,6 +144,10 @@ func (a *App) Start(ctx context.Context) {
 	a.post(func() {
 		a.refreshCluster()
 		a.reloadList()
+		if a.page == "" {
+			a.page = pageHome
+		}
+		a.loadPage()
 	})
 	go a.watch(ctx)
 	go func() {
@@ -153,7 +168,7 @@ func (a *App) Start(ctx context.Context) {
 }
 
 func (a *App) selectedNamespaces() []string {
-	if a.namespace == "" || a.namespace == allNamespaces || a.item.Cluster {
+	if a.namespace == "" || a.namespace == allNamespaces || (a.item.Cluster && a.page == "") {
 		return nil
 	}
 	return []string{a.namespace}
@@ -233,10 +248,15 @@ func (a *App) reloadList() {
 }
 
 func (a *App) setKind(id string) {
-	item, ok := a.catalog.ByID(id)
-	if !ok || item.ID() == a.item.ID() {
+	if isPage(id) {
+		a.showPage(id)
 		return
 	}
+	item, ok := a.catalog.ByID(id)
+	if !ok || (a.page == "" && item.ID() == a.item.ID()) {
+		return
+	}
+	a.page = ""
 	a.showKind(item)
 	a.closeDetail()
 }
@@ -256,6 +276,7 @@ func (a *App) setNamespace(ns string) {
 	a.selected = -1
 	a.lastSelKey = ""
 	a.reloadList()
+	a.loadPage()
 }
 
 func (a *App) switchContext(name string) {

@@ -108,6 +108,7 @@ func (a *App) watch(ctx context.Context) {
 
 // applyChanges reloads what a batch of changes touched.
 func (a *App) applyChanges(b changeBatch) {
+	a.pageChanged()
 	if b.cluster {
 		a.refreshCluster()
 		a.reloadList()

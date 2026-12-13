@@ -72,6 +72,9 @@ func (d *detailState) release() {
 	if d == nil {
 		return
 	}
+	if d.metrics != nil {
+		d.metrics.stopped = true
+	}
 	if d.logs != nil {
 		d.logs.stop()
 	}
