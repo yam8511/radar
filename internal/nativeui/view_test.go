@@ -38,6 +38,8 @@ type fakeAPI struct {
 	cnpg           bool
 	cnpgSuspended  bool
 	capacity       string
+	kagent         string // "" none, "on" installed, "denied" Agents unreadable
+	kagentSessions string // "" not configured, "on" connected
 }
 
 func newFakeAPI() *fakeAPI {
@@ -89,6 +91,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.cnpg {
 			for _, k := range [][2]string{{"Cluster", "clusters"}, {"Backup", "backups"}, {"ScheduledBackup", "scheduledbackups"}, {"Pooler", "poolers"}} {
 				res = append(res, map[string]any{"group": "postgresql.cnpg.io", "version": "v1", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
+			}
+		}
+		if f.kagent != "" {
+			for _, k := range [][2]string{{"Agent", "agents"}, {"ModelConfig", "modelconfigs"}, {"RemoteMCPServer", "remotemcpservers"}, {"ModelProviderConfig", "modelproviderconfigs"}} {
+				res = append(res, map[string]any{"group": "api.kagent.dev", "version": "v1alpha3", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
 			}
 		}
 		if f.velero {
@@ -318,6 +325,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case strings.HasPrefix(p, "/api/capacity"):
 		f.serveCapacity(w, r)
+	case strings.HasPrefix(p, "/api/kagent/"), strings.HasPrefix(p, "/api/substrate/kagent/"):
+		f.serveKagent(w, r)
 	case strings.HasPrefix(p, "/api/cnpg/"), strings.HasPrefix(p, "/api/resources/clusters/pg/"), strings.HasPrefix(p, "/api/resources/scheduledbackups/pg/"):
 		f.serveCNPG(w, r)
 	case strings.HasPrefix(p, "/api/velero/"), strings.HasPrefix(p, "/api/resources/schedules/velero/"), strings.HasPrefix(p, "/api/resources/backups/velero/"):

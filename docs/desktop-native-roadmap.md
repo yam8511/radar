@@ -159,6 +159,7 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
   「Delete object」只刪物件並說明檔案還在、會被同步回來
 - 尚未做：Coverage（沒有排程涵蓋的 namespace）、run 的錯誤訊息／Contents／Log／Volumes、
   排程的最近 10 次 run
+- 測試資料：kiri 上的 `velero` namespace（`scripts/velero-demo` 的 fixtures，控制器縮到 0）
 
 已完成：CNPG 工作區（側欄「Databases」，只在叢集有 CloudNativePG 時出現）：
 
@@ -191,12 +192,26 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - Activity：依種類篩選的事件段落（「ended」和「failed」分開），選一段看證據，可載入更多
 - 尚未做：Kueue 準入卡、NodePool 的節點／claim 成員清單、Activity 的時間窗與 NodePool 篩選、
   Demand 依 workload 篩選；Karpenter 部分只用假資料測過（測試叢集都沒有 Karpenter）
-- 測試資料：kiri 上的 `velero` namespace（`scripts/velero-demo` 的 fixtures，控制器縮到 0）
+
+已完成：kagent 工作區（側欄「kagent」，只在叢集有 api.kagent.dev 時出現；套 namespace 篩選）：
+
+- Overview：Agents（prepared／blocked／failed／processing）、Failing MCP servers、
+  Models with credential problems、Attributed sessions 四張卡。sessions 來自 Agent Substrate，
+  沒連上時寫「Unknown」並說原因，不當成 0；讀不完整的種類列出缺的權限，數字標 ≥
+- Needs attention：與網頁版同一套分組與折疊（共用 Secret 的模型合成一組、同一原因被
+  其他物件再報一次時折進領頭那筆，受影響的 Agent 旁註明效果），沒人用的項目收在
+  「may be staged」底下
+- Agents／MCP servers／Models 三個清單，有 All／Problems 分段與搜尋；Models 下面另列 ModelProviderConfig
+- 點一列開該物件的頁面（只用 workspace 已讀到的資料）：Agent 的最新變更與新 session 跑的版本、
+  模型、最新變更宣告的每個參照與狀態、要了卻沒提供的工具；MCP server 的探索狀態、提供的工具、
+  header 來源與被哪些 Agent 用；Model 的憑證參照（只寫 Secret 與 key 名稱）與用途
+- 尚未做：每個 Agent 的 session 分頁與 placement、對 workspace 讀不到的參照直接讀單一物件、
+  WorkerPool 狀態、conditions 區塊；只用 `pkg/kagent` 的測試向量測過（測試叢集都沒有 kagent）
 
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- 其餘整合工作區（kagent、Agent Sandbox、Agent Substrate）
+- 其餘整合工作區（Agent Sandbox、Agent Substrate）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 

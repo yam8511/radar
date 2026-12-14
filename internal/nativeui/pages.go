@@ -34,6 +34,7 @@ var pageItems = []pageItem{
 	{pageCapacity, "Capacity", lucide.Gauge},
 	{pageCNPG, "Databases", lucide.Database},
 	{pageVelero, "Backup & restore", lucide.ArchiveRestore},
+	{pageKagent, "kagent", lucide.Bot},
 	{pageGitea, "Gitea Actions", lucide.Workflow},
 }
 
@@ -70,6 +71,8 @@ func (a *App) loadPage() {
 		a.loadCNPG()
 	case pageVelero:
 		a.loadVelero()
+	case pageKagent:
+		a.loadKagent()
 	case pageGitea:
 		a.loadGitea()
 	}

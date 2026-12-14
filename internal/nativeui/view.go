@@ -104,6 +104,9 @@ func (a *App) sidebar(c *ui.Context) {
 				if p.ID == pageCNPG && !a.cnpgInstalled() {
 					continue
 				}
+				if p.ID == pageKagent && !a.kagentInstalled() {
+					continue
+				}
 				ui.SidebarItem(c, p.ID, p.Icon(), p.Label)
 			}
 		})

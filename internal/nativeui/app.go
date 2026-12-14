@@ -41,6 +41,7 @@ type App struct {
 	velero            *veleroView
 	cnpg              *cnpgView
 	capacity          *capacityView
+	kagent            *kagentView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -138,6 +139,7 @@ func New(client *Client, version string, post func(func())) *App {
 		velero:       newVeleroView(),
 		cnpg:         newCNPGView(),
 		capacity:     newCapacityView(),
+		kagent:       newKagentView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
