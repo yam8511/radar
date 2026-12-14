@@ -20,6 +20,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.issuesPage(c, tk)
 	case pageApplications:
 		a.applicationsPage(c, tk)
+	case pageTraffic:
+		a.trafficPage(c, tk)
 	case pageTopology:
 		a.topologyPage(c, tk)
 	case pageTimeline:
@@ -241,8 +243,9 @@ var pageIcons = map[string]func() *ui.SVG{
 	"Timeline":          lucide.Clock,
 	"Best practices":    lucide.ClipboardCheck,
 	"Upgrade impact":    lucide.CircleArrowUp,
-	"Issues": lucide.TriangleAlert,
-	"Applications": lucide.Boxes,
+	"Issues":            lucide.TriangleAlert,
+	"Applications":      lucide.Boxes,
+	"Live Traffic":      lucide.Activity,
 	"Capacity":          lucide.Gauge,
 	"Capacity overview": lucide.Server,
 	"Databases":         lucide.Database,

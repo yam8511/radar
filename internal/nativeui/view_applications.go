@@ -120,7 +120,7 @@ func appsDistribution(c *ui.Context, p *palette, all []appEntry) {
 	ui.Row(c).Height(4).Shrink(0).Gap(2).Children(func() {
 		for _, h := range appHealthOrder {
 			if n := counts[h]; n > 0 {
-				ui.Box(c.Key("dist-"+h)).Height(4).Grow(float32(n)).Basis(0).Radius(2).Background(appHealthColor(p, h))
+				ui.Box(c.Key("dist-" + h)).Height(4).Grow(float32(n)).Basis(0).Radius(2).Background(appHealthColor(p, h))
 			}
 		}
 	})
@@ -649,7 +649,7 @@ func (a *App) appEntrypoints(c *ui.Context, p *palette, rel *appRelationships) {
 				label string
 				n     int
 			}{{"Services", len(rel.ServiceRefs)}, {"Ingresses", len(rel.IngressRefs)}, {"Routes", len(rel.RouteRefs)}} {
-				ui.Column(c.Key("ep-"+f.label)).Gap(4).Grow(1).Basis(0).Children(func() {
+				ui.Column(c.Key("ep-" + f.label)).Gap(4).Grow(1).Basis(0).Children(func() {
 					ui.Text(c, strings.ToUpper(f.label)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text3)
 					ui.Text(c, fmt.Sprint(f.n)).FontSize(14).FontWeight(600).TextColor(p.Text)
 				})
@@ -853,7 +853,9 @@ func (a *App) appWorkloads(c *ui.Context, p *palette, r *appRow) {
 	}
 	ui.Row(c).PaddingY(6).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		for i, h := range head {
-			cell(i, func() { ui.Text(c, strings.ToUpper(h)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text3) })
+			cell(i, func() {
+				ui.Text(c, strings.ToUpper(h)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text3)
+			})
 		}
 	})
 	for i, w := range r.Workloads {

@@ -14,11 +14,13 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/skyhook-io/radar/pkg/traffic"
 )
 
 // fakeAPI answers the routes the window reads, as Radar's server would.
 type fakeAPI struct {
 	mu             sync.Mutex
+	trafficSources *traffic.SourcesResponse
 	switched       []string
 	listHits       map[string]int
 	gets           map[string]int
@@ -209,6 +211,16 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(appsFixture())
 	case p == "/api/applications/history":
 		write(map[string]any{"summary": map[string]any{"state": "change", "title": "Upgraded to 1.4.2"}, "anchors": []any{map[string]any{"type": "helm", "title": "Helm upgrade", "status": "deployed", "revision": "7", "timestamp": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}}})
+	case p == "/api/traffic/sources":
+		if f.trafficSources != nil {
+			write(f.trafficSources)
+		} else {
+			write(trafficSourcesFixture())
+		}
+	case p == "/api/traffic/connect":
+		write(map[string]any{"connected": true})
+	case p == "/api/traffic/flows":
+		write(trafficFlowsFixture())
 	case p == "/api/issues":
 		write(issuesFixture())
 	case strings.HasPrefix(p, "/api/issues/resource/"):

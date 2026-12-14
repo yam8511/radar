@@ -28,6 +28,7 @@ var pageItems = []pageItem{
 	{pageHome, "Home", lucide.LayoutDashboard},
 	{pageIssues, "Issues", lucide.TriangleAlert},
 	{pageApplications, "Applications", lucide.Boxes},
+	{pageTraffic, "Live Traffic", lucide.Activity},
 	{pageTopology, "Topology", lucide.Network},
 	{pageTimeline, "Timeline", lucide.ChartGantt},
 	{pageHelm, "Helm", lucide.Ship},
@@ -64,6 +65,8 @@ func (a *App) loadPage() {
 		a.loadIssues()
 	case pageApplications:
 		a.loadApplications()
+	case pageTraffic:
+		a.loadTraffic()
 	case pageTopology:
 		a.loadTopology()
 	case pageTimeline:

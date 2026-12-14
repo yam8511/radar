@@ -40,6 +40,7 @@ const (
 	viewResources = "resources"
 	viewIssues    = "issues"
 	viewApps      = "applications"
+	viewTraffic   = "traffic"
 	viewTopology  = "topology"
 	viewTimeline  = "timeline"
 	viewHelm      = "helm"
@@ -59,6 +60,7 @@ var railItems = []railItem{
 	{viewTopology, "Topology", lucide.Network},
 	{viewApps, "Applications", lucide.Boxes},
 	{viewTimeline, "Timeline", lucide.Clock},
+	{viewTraffic, "Live Traffic", lucide.Activity},
 	{viewHelm, "Helm", lucide.Package},
 	{viewChecks, "Checks", lucide.ShieldCheck},
 	{viewCapacity, "Capacity", lucide.Gauge},
@@ -76,6 +78,8 @@ func (a *App) railView() string {
 		return viewIssues
 	case pageApplications:
 		return viewApps
+	case pageTraffic:
+		return viewTraffic
 	case pageTopology:
 		return viewTopology
 	case pageTimeline:
@@ -106,6 +110,8 @@ func (a *App) openView(view string) {
 		a.setKind(pageTopology)
 	case viewApps:
 		a.setKind(pageApplications)
+	case viewTraffic:
+		a.setKind(pageTraffic)
 	case viewTimeline:
 		a.setKind(pageTimeline)
 	case viewHelm:

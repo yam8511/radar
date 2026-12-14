@@ -46,6 +46,7 @@ type App struct {
 	substrate         *substrateView
 	issues            *issuesView
 	apps              *appsView
+	traffic           *trafficView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -156,6 +157,7 @@ func New(client *Client, version string, post func(func())) *App {
 		substrate:    newSubstrateView(),
 		issues:       newIssuesView(),
 		apps:         newAppsView(),
+		traffic:      newTrafficView(),
 		ai:           newAIView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")

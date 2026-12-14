@@ -829,7 +829,9 @@ func changeVerb(ch issuesapi.RecentChange) string {
 			}
 		}
 	}
-	if all(func(s string) bool { return (configKind && configDataPath.MatchString(s)) || workloadConfPath.MatchString(s) }) {
+	if all(func(s string) bool {
+		return (configKind && configDataPath.MatchString(s)) || workloadConfPath.MatchString(s)
+	}) {
 		return "Config changed"
 	}
 	if all(func(s string) bool { return s == "spec.replicas" }) {
