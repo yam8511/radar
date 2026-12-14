@@ -42,6 +42,7 @@ type App struct {
 	cnpg              *cnpgView
 	capacity          *capacityView
 	kagent            *kagentView
+	sandbox           *sandboxView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -140,6 +141,7 @@ func New(client *Client, version string, post func(func())) *App {
 		cnpg:         newCNPGView(),
 		capacity:     newCapacityView(),
 		kagent:       newKagentView(),
+		sandbox:      newSandboxView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected

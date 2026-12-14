@@ -107,6 +107,9 @@ func (a *App) sidebar(c *ui.Context) {
 				if p.ID == pageKagent && !a.kagentInstalled() {
 					continue
 				}
+				if p.ID == pageSandbox && !a.sandboxInstalled() {
+					continue
+				}
 				ui.SidebarItem(c, p.ID, p.Icon(), p.Label)
 			}
 		})

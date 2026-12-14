@@ -208,10 +208,24 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 尚未做：每個 Agent 的 session 分頁與 placement、對 workspace 讀不到的參照直接讀單一物件、
   WorkerPool 狀態、conditions 區塊；只用 `pkg/kagent` 的測試向量測過（測試叢集都沒有 kagent）
 
+已完成：Agent Sandbox 工作區（側欄「Agent Sandbox」，只在叢集有 agents.x-k8s.io 時出現；套 namespace 篩選）：
+
+- Needs attention：伺服器排好的順序，依嚴重度上色，前 8 筆其餘折疊（附各嚴重度筆數）；
+  年齡依網頁版的上限規則（「up to 1d 18h」，控制器那筆是精確時間），標出也會出現在 Issues 的；
+  每筆有 Radar 的解讀、下一步（指令另起一行可複製）、影響、相關物件與「not found／not read」、
+  控制器或排程器的原文
+- At a glance：Controller（讀不到時寫原因與缺的權限，不當成停了）、Sandboxes、Claims、
+  Warm reserve，數字依讀取完整度標 ≥，整個種類讀不到時寫 Unknown；最近 7 天到期的列在下方
+- Warm pools 分頁：狀態、ready/desired、template 與存在狀態、引用與已綁定的 claim 數；
+  Sandboxes 與 Claims 連到既有的種類清單
+- 讀不完整時頂端列出缺哪些種類與權限；全部讀完才寫「Nothing needs attention.」
+- 尚未做：各物件的專屬頁（目前開的是通用的資源頁）；測試叢集都沒裝 Agent Sandbox，
+  用 `pkg/agentsandbox` 的實測資料以 `Summarize` 組出 fixture 測過
+
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- 其餘整合工作區（Agent Sandbox、Agent Substrate）
+- 其餘整合工作區（Agent Substrate）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 

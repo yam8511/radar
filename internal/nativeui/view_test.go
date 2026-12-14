@@ -40,6 +40,7 @@ type fakeAPI struct {
 	capacity       string
 	kagent         string // "" none, "on" installed, "denied" Agents unreadable
 	kagentSessions string // "" not configured, "on" connected
+	sandbox        string // "" none, "on", "controllerDown", "sandboxesDenied"
 }
 
 func newFakeAPI() *fakeAPI {
@@ -96,6 +97,12 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.kagent != "" {
 			for _, k := range [][2]string{{"Agent", "agents"}, {"ModelConfig", "modelconfigs"}, {"RemoteMCPServer", "remotemcpservers"}, {"ModelProviderConfig", "modelproviderconfigs"}} {
 				res = append(res, map[string]any{"group": "api.kagent.dev", "version": "v1alpha3", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
+			}
+		}
+		if f.sandbox != "" {
+			res = append(res, map[string]any{"group": "agents.x-k8s.io", "version": "v1beta1", "kind": "Sandbox", "name": "sandboxes", "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
+			for _, k := range [][2]string{{"SandboxClaim", "sandboxclaims"}, {"SandboxWarmPool", "sandboxwarmpools"}, {"SandboxTemplate", "sandboxtemplates"}} {
+				res = append(res, map[string]any{"group": "extensions.agents.x-k8s.io", "version": "v1beta1", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
 			}
 		}
 		if f.velero {
@@ -325,6 +332,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case strings.HasPrefix(p, "/api/capacity"):
 		f.serveCapacity(w, r)
+	case strings.HasPrefix(p, "/api/agentsandbox/"):
+		f.serveSandbox(w, r)
 	case strings.HasPrefix(p, "/api/kagent/"), strings.HasPrefix(p, "/api/substrate/kagent/"):
 		f.serveKagent(w, r)
 	case strings.HasPrefix(p, "/api/cnpg/"), strings.HasPrefix(p, "/api/resources/clusters/pg/"), strings.HasPrefix(p, "/api/resources/scheduledbackups/pg/"):
