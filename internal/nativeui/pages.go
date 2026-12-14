@@ -29,6 +29,7 @@ var pageItems = []pageItem{
 	{pageIssues, "Issues", lucide.TriangleAlert},
 	{pageApplications, "Applications", lucide.Boxes},
 	{pageTraffic, "Live Traffic", lucide.Activity},
+	{pageCost, "Cost", lucide.Coins},
 	{pageTopology, "Topology", lucide.Network},
 	{pageTimeline, "Timeline", lucide.ChartGantt},
 	{pageHelm, "Helm", lucide.Ship},
@@ -67,6 +68,12 @@ func (a *App) loadPage() {
 		a.loadApplications()
 	case pageTraffic:
 		a.loadTraffic()
+	case pageCost:
+		if a.costTab == 1 {
+			a.loadRightsizing()
+		} else {
+			a.loadCost()
+		}
 	case pageTopology:
 		a.loadTopology()
 	case pageTimeline:

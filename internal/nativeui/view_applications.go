@@ -419,7 +419,7 @@ func readyBar(c *ui.Context, p *palette, ready, desired int, width float32) {
 	})
 }
 
-var appDetailTabs = []string{"overview", "timeline"}
+var appDetailTabs = []string{"overview", "timeline", "cost"}
 
 // applicationDetail is the web UI's ApplicationDetail: the header with its
 // facts, then the Overview or the application's history.
@@ -482,20 +482,34 @@ func (a *App) applicationDetail(c *ui.Context, tk *theme.Tokens, r *appRow) {
 				contextFact("Version", func() { ui.Text(c, appVersionLabel(r, e.versions)).Font(fontMono).FontSize(12).TextColor(p.Text) })
 			}
 		})
+		tabs := []webTab{{label: "Overview"}, {label: "Timeline"}}
+		// Cost is offered only when a workload of the app is cost-attributed, as the web UI does.
+		if len(appCostRefs(r)) > 0 {
+			tabs = append(tabs, webTab{label: "Cost"})
+		}
 		tab := max(slices.Index(appDetailTabs, v.tab), 0)
+		if tab >= len(tabs) {
+			tab = 0
+		}
 		ui.Box(c).Shrink(0).PaddingX(24).Children(func() {
-			if a.webTabs(c, []webTab{{label: "Overview"}, {label: "Timeline"}}, &tab) {
+			if a.webTabs(c, tabs, &tab) {
 				v.tab = appDetailTabs[tab]
-				if v.tab == "timeline" {
+				switch v.tab {
+				case "timeline":
 					a.loadAppHistory()
+				case "cost":
+					a.loadAppCost(r)
 				}
 			}
 		})
 		ui.Scroll(c.Key("app-detail-scroll")).TrackScroll(&v.detail).Grow(1).Basis(0).MinHeight(0).Children(func() {
 			ui.Box(c).Padding(16, 24).Children(func() {
-				if tab == 1 {
+				switch tab {
+				case 1:
 					a.appTimeline(c, tk, r)
-				} else {
+				case 2:
+					a.appCostTab(c, tk, r)
+				default:
 					a.appOverview(c, tk, r, e)
 				}
 			})

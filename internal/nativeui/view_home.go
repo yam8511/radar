@@ -22,6 +22,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.applicationsPage(c, tk)
 	case pageTraffic:
 		a.trafficPage(c, tk)
+	case pageCost:
+		a.costPage(c, tk)
 	case pageTopology:
 		a.topologyPage(c, tk)
 	case pageTimeline:
@@ -255,4 +257,6 @@ var pageIcons = map[string]func() *ui.SVG{
 	"Agent Substrate":   lucide.Bot,
 	"Gitea Actions":     lucide.Workflow,
 	"AI investigations": lucide.Sparkles,
+	"Cost":              lucide.Coins,
+	"Cost Insights":     lucide.Coins,
 }

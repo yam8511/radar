@@ -209,6 +209,7 @@ type appsView struct {
 
 	open       string // the open application's key
 	tab        string
+	cost       *appCostView // the open application's Cost tab
 	detail     ui.ScrollState
 	history    *appHistory
 	historyErr error

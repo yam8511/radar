@@ -46,6 +46,7 @@ const (
 	viewHelm      = "helm"
 	viewChecks    = "checks"
 	viewCapacity  = "capacity"
+	viewCost      = "cost"
 )
 
 type railItem struct {
@@ -64,6 +65,7 @@ var railItems = []railItem{
 	{viewHelm, "Helm", lucide.Package},
 	{viewChecks, "Checks", lucide.ShieldCheck},
 	{viewCapacity, "Capacity", lucide.Gauge},
+	{viewCost, "Cost", lucide.Coins},
 }
 
 // railView is the rail item the open page belongs to: the integration
@@ -80,6 +82,8 @@ func (a *App) railView() string {
 		return viewApps
 	case pageTraffic:
 		return viewTraffic
+	case pageCost:
+		return viewCost
 	case pageTopology:
 		return viewTopology
 	case pageTimeline:
@@ -112,6 +116,8 @@ func (a *App) openView(view string) {
 		a.setKind(pageApplications)
 	case viewTraffic:
 		a.setKind(pageTraffic)
+	case viewCost:
+		a.setKind(pageCost)
 	case viewTimeline:
 		a.setKind(pageTimeline)
 	case viewHelm:

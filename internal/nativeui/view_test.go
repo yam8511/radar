@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/skyhook-io/radar/internal/prometheus"
+	"github.com/skyhook-io/radar/pkg/opencost"
 	"github.com/skyhook-io/radar/pkg/traffic"
 )
 
@@ -21,6 +23,9 @@ import (
 type fakeAPI struct {
 	mu             sync.Mutex
 	trafficSources *traffic.SourcesResponse
+	costSummary    *opencost.CostSummary
+	rsScan         *prometheus.RightsizingScanResponse // the scope's last scan; POST stores rightsizingFixture
+	promMissing    bool
 	switched       []string
 	listHits       map[string]int
 	gets           map[string]int
@@ -211,6 +216,30 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(appsFixture())
 	case p == "/api/applications/history":
 		write(map[string]any{"summary": map[string]any{"state": "change", "title": "Upgraded to 1.4.2"}, "anchors": []any{map[string]any{"type": "helm", "title": "Helm upgrade", "status": "deployed", "revision": "7", "timestamp": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}}})
+	case p == "/api/opencost/summary":
+		if f.costSummary != nil {
+			write(f.costSummary)
+		} else {
+			write(costSummaryFixture())
+		}
+	case p == "/api/prometheus/status":
+		write(promStatus{Available: !f.promMissing, Connected: !f.promMissing})
+	case p == "/api/prometheus/rightsizing/scan" && r.Method == http.MethodPost:
+		scan := rightsizingFixture()
+		f.rsScan = &scan
+		write(f.rsScan)
+	case p == "/api/prometheus/rightsizing/scan":
+		write(f.rsScan)
+	case p == "/api/opencost/application":
+		write(appCostFixture())
+	case p == "/api/opencost/application/trend":
+		write(appCostTrendFixture())
+	case p == "/api/opencost/nodes":
+		write(costNodesFixture())
+	case p == "/api/opencost/trend":
+		write(costTrendFixture())
+	case p == "/api/opencost/workloads":
+		write(costWorkloadsFixture(r.URL.Query().Get("namespace")))
 	case p == "/api/traffic/sources":
 		if f.trafficSources != nil {
 			write(f.trafficSources)

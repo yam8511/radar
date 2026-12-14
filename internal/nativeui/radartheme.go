@@ -222,3 +222,33 @@ func webBadge(c *ui.Context, label string, tone Tone) ui.Element {
 	return ui.Text(c, label).FontSize(12).FontWeight(500).LineHeight(20.0/12).Padding(2, 8).Radius(6).
 		Background(colors.bg).TextColor(colors.fg).Border(0.5, colors.border).SingleLine().Shrink(0)
 }
+
+// kindBadges are the web UI's kind colors (Badge.tsx KIND) for the workload
+// kinds native pages badge; any other kind falls back to the neutral badge.
+var kindBadges = map[string][2]badgeColors{
+	"Deployment":  tailwindBadge(0xd1fae5, 0x047857, 0x6ee7b7, 0x022c22, 0x34d399, 0x047857),
+	"Rollout":     tailwindBadge(0xd1fae5, 0x047857, 0x6ee7b7, 0x022c22, 0x34d399, 0x047857),
+	"StatefulSet": tailwindBadge(0xcffafe, 0x155e75, 0x67e8f9, 0x083344, 0x22d3ee, 0x0e7490),
+	"DaemonSet":   tailwindBadge(0xccfbf1, 0x115e59, 0x5eead4, 0x042f2e, 0x2dd4bf, 0x0f766e),
+}
+
+// tailwindBadge is "bg-X-100 text-X-7/800 border-X-300 dark:bg-X-950/50
+// dark:text-X-400 dark:border-X-700/40".
+func tailwindBadge(bg, fg, border, darkBg, darkFg, darkBorder uint32) [2]badgeColors {
+	return [2]badgeColors{
+		{rgbHex(bg), rgbHex(fg), rgbHex(border)},
+		{rgbHex(darkBg).Alpha(0.5), rgbHex(darkFg), rgbHex(darkBorder).Alpha(0.4)},
+	}
+}
+
+// kindBadge is the web UI's <Badge kind={kind} size="sm">.
+func kindBadge(c *ui.Context, kind string) ui.Element {
+	dark := theme.TokensOf(c).Dark
+	p := paletteFor(dark)
+	colors := badgeColors{p.Hover.Alpha(0.5), p.Text2, p.Border}
+	if b, ok := kindBadges[kind]; ok {
+		colors = b[cond(dark, 1, 0)]
+	}
+	return ui.Text(c, kind).FontSize(12).FontWeight(500).LineHeight(20.0/12).Padding(0, 6).Radius(6).
+		Background(colors.bg).TextColor(colors.fg).Border(0.5, colors.border).SingleLine().Shrink(0)
+}
