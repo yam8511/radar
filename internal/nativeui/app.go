@@ -39,6 +39,7 @@ type App struct {
 	audit             *auditView
 	upgrade           *upgradeView
 	velero            *veleroView
+	cnpg              *cnpgView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -134,6 +135,7 @@ func New(client *Client, version string, post func(func())) *App {
 		audit:        newAuditView(),
 		upgrade:      newUpgradeView(),
 		velero:       newVeleroView(),
+		cnpg:         newCNPGView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
@@ -392,6 +394,9 @@ func (a *App) loadDetail() {
 			}
 			if d.item.Group == veleroGroup && !a.velero.loaded && !a.velero.loading {
 				a.loadVelero()
+			}
+			if d.item.Group == cnpgGroup && !a.cnpg.loaded && !a.cnpg.loading {
+				a.loadCNPG()
 			}
 		})
 	}()

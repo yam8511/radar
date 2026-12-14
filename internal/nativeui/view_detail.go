@@ -135,6 +135,7 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(12, 16, 24, 16).Gap(20).Children(func() {
 			a.veleroDetailSection(c, tk, d)
+			a.cnpgDetailSection(c, tk, d)
 			for i, s := range sections {
 				if i == 1 && hasMetrics(d.item.Kind) {
 					a.metricsSection(c, tk, d)

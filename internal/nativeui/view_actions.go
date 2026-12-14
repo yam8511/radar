@@ -79,6 +79,9 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 	if dl.velero != nil {
 		return veleroDialogText(dl)
 	}
+	if dl.cnpg != nil {
+		return cnpgDialogText(dl)
+	}
 	t := dl.target()
 	switch dl.verb {
 	case actDelete:
@@ -113,6 +116,9 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 	if dl.velero != nil {
 		return veleroDialogReady(dl)
 	}
+	if dl.cnpg != nil {
+		return cnpgDialogReady(dl)
+	}
 	switch dl.verb {
 	case actScale:
 		return dl.replicas >= 0
@@ -127,6 +133,10 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 	if dl.velero != nil {
 		a.veleroDialogBody(c, tk, dl)
+		return
+	}
+	if dl.cnpg != nil {
+		a.cnpgDialogBody(c, tk, dl)
 		return
 	}
 	say := func(s string) { ui.Text(c, s).TextColor(tk.TextSecondary) }
@@ -328,7 +338,7 @@ func reviewSummary(c *ui.Context, tk *theme.Tokens, p *Preview) {
 					}
 					ui.Text(c, label).Bold()
 					if doc.Action != "" {
-						ui.Text(c, "Â· "+doc.Action).TextColor(tk.TextSecondary)
+						ui.Text(c, "· "+doc.Action).TextColor(tk.TextSecondary)
 					}
 				})
 				if doc.Error != "" {

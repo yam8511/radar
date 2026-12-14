@@ -77,6 +77,7 @@ func actionsFor(d *detailState) []actionItem {
 		out = append(out, actionItem{Verb: actDrain, Label: "Drain", Danger: true})
 	}
 	out = append(out, veleroActions(d)...)
+	out = append(out, cnpgActions(d)...)
 	del := actionItem{Verb: actDelete, Label: "Delete", Danger: true}
 	if d.item.Kind == "Backup" && d.item.Group == veleroGroup {
 		del.Label = "Delete object"
@@ -107,6 +108,7 @@ type actionDialog struct {
 	revision  int64
 
 	velero *veleroDialog
+	cnpg   *cnpgDialog
 
 	drainOpts   DrainOptions
 	plan        *DrainPlan
@@ -147,6 +149,8 @@ func (a *App) chooseAction(verb string) {
 		a.loadDrainPlan(dl)
 	case actVeleroBackup, actVeleroPause, actVeleroResume, actVeleroDelete:
 		a.startVeleroAction(dl)
+	case actCNPGBackup, actCNPGRestart, actCNPGReload, actCNPGHibernate, actCNPGRehydrate, actCNPGRun, actCNPGSuspend, actCNPGResume:
+		a.startCNPGAction(dl)
 	}
 	a.dlg = dl
 }
@@ -209,6 +213,9 @@ func (a *App) runAction(dl *actionDialog) {
 			if dl.velero != nil && a.velero.loaded {
 				a.loadVelero()
 			}
+			if dl.cnpg != nil && a.cnpg.loaded {
+				a.loadCNPG()
+			}
 			if d := a.detail; d != nil && d.item.ID() == dl.item.ID() && d.namespace == dl.namespace && d.name == dl.name {
 				if dl.verb == actDelete && !strings.Contains(msg, "finalizers") {
 					a.closeDetail()
@@ -224,6 +231,9 @@ func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 	c := a.client
 	if dl.velero != nil {
 		return a.performVelero(ctx, dl)
+	}
+	if dl.cnpg != nil {
+		return a.performCNPG(ctx, dl)
 	}
 	switch dl.verb {
 	case actDelete:

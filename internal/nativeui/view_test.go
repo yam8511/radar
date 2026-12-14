@@ -35,6 +35,8 @@ type fakeAPI struct {
 	giteaRunning   bool
 	velero         bool
 	veleroPaused   bool
+	cnpg           bool
+	cnpgSuspended  bool
 }
 
 func newFakeAPI() *fakeAPI {
@@ -82,6 +84,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/api-resources":
 		res := []map[string]any{
 			{"group": "cert-manager.io", "version": "v1", "kind": "Certificate", "name": "certificates", "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}},
+		}
+		if f.cnpg {
+			for _, k := range [][2]string{{"Cluster", "clusters"}, {"Backup", "backups"}, {"ScheduledBackup", "scheduledbackups"}, {"Pooler", "poolers"}} {
+				res = append(res, map[string]any{"group": "postgresql.cnpg.io", "version": "v1", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
+			}
 		}
 		if f.velero {
 			for _, k := range [][2]string{{"Schedule", "schedules"}, {"Backup", "backups"}, {"Restore", "restores"}, {"BackupStorageLocation", "backupstoragelocations"}} {
@@ -308,6 +315,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"type": "Normal", "reason": "Pulled", "message": "elsewhere",
 				"involvedObject": map[string]any{"kind": "Pod", "namespace": "default", "name": "api-1"}},
 		})
+	case strings.HasPrefix(p, "/api/cnpg/"), strings.HasPrefix(p, "/api/resources/clusters/pg/"), strings.HasPrefix(p, "/api/resources/scheduledbackups/pg/"):
+		f.serveCNPG(w, r)
 	case strings.HasPrefix(p, "/api/velero/"), strings.HasPrefix(p, "/api/resources/schedules/velero/"), strings.HasPrefix(p, "/api/resources/backups/velero/"):
 		f.serveVelero(w, r)
 	default:

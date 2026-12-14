@@ -159,12 +159,28 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
   「Delete object」只刪物件並說明檔案還在、會被同步回來
 - 尚未做：Coverage（沒有排程涵蓋的 namespace）、run 的錯誤訊息／Contents／Log／Volumes、
   排程的最近 10 次 run
+
+已完成：CNPG 工作區（側欄「Databases」，只在叢集有 CloudNativePG 時出現）：
+
+- Clusters：每個 Cluster 一列，狀態徽章、Ready（operator 與 Pod 讀數不一致時兩者都說）、Primary、
+  Replication（沒有 Prometheus 時明說 lag 不知道）、Backups、PG 版本與最嚴重的問題；
+  排序與網頁版同一套（最嚴重的問題 → 緊急數 → 總數）。篩選：Needs attention 與四種保護姿態
+  （無備份目的地、無 WAL 封存、單一實例、in-tree 備份），讀不完整時顯示 ≥N 或 –
+- Backups／Schedules／Poolers 三個清單；讀不到的種類寫出原因，不當成 0
+- Cluster 詳情 Overview 開頭是判讀：問題（同原因的失敗備份合成一列並點名每一個）與
+  Instances、WAL 封存、最後一次備份、排程、目的地、可還原範圍、宣告物件、Pooler 等事實
+- 動作（都經過 Radar 的 capabilities，送出時綁定看過的事實，有變就 409）：
+  Back up now（選方法，預設非 deprecated 的）、Restart（列出重啟順序，要輸入名稱）、
+  Reload configuration、Hibernate（列出會受影響的 Pooler 與排程，要輸入名稱）／Rehydrate；
+  ScheduledBackup 的 Run now、Suspend／Resume schedule。operator 沒在 reconcile 時對話框會說
+- 尚未做：Switchover、單一實例的重啟／fence／destroy、連線與鎖、還原、Pooler 動作、
+  operator 狀態頁、報告下載
 - 測試資料：kiri 上的 `velero` namespace（`scripts/velero-demo` 的 fixtures，控制器縮到 0）
 
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- 其餘整合工作區（CNPG、Karpenter 容量、kagent、Agent Sandbox、Agent Substrate）
+- 其餘整合工作區（Karpenter 容量、kagent、Agent Sandbox、Agent Substrate）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 
