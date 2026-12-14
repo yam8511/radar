@@ -81,19 +81,23 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// A port saved from the MCP dialog keeps the MCP address stable. Taken, it
+	// is only a preference: the window reads the server in-process.
 	cfg := app.AppConfig{
 		Kubeconfig:                resolvedKubeconfig,
 		KubeconfigDirs:            resolvedDirs,
 		RestoreLastDesktopContext: fileCfg.RestoreLastDesktopContextOr(true),
 		Namespace:                 resolvedNamespace,
 		Namespaces:                resolvedNamespaces,
-		Port:                      0,
+		Port:                      fileCfg.PortOr(0),
+		PortFallback:              true,
 		ListenAddress:             "127.0.0.1",
 		HistoryLimit:              fileCfg.HistoryLimitOr(10000),
 		TimelineStorage:           "memory",
 		Version:                   version,
 		MCPEnabled:                true,
-		AIHistory:                 false,
+		AIHistory:                 fileCfg.AIHistoryOr(true),
+		AIHistoryDBPath:           fileCfg.AIHistoryDBPath,
 	}
 	app.SetGlobals(cfg)
 	versionpkg.SetDesktop(true)
@@ -146,6 +150,11 @@ func main() {
 	}
 	state := nativeui.New(client, version, post)
 	state.OpenURL = mygo.Shell.OpenExternal
+	state.PinnedPort = fileCfg.PortOr(0)
+	state.PinPort = func(port int) error {
+		_, err := config.Update(func(c *config.Config) { c.Port = port })
+		return err
+	}
 	state.SaveText = func(name, text string) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
 		if err != nil || path == "" {

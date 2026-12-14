@@ -44,6 +44,8 @@ type fakeAPI struct {
 	substrate      string // "" none, "on", "notConfigured"
 	substrateQuery string
 	helmUntracked  bool // the web release has no recorded chart source until one is put
+	aiConsented    map[string]bool
+	aiStatus       string // the run's status once its stream has been read
 }
 
 func newFakeAPI() *fakeAPI {
@@ -69,6 +71,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.stream(w, r)
 		return
 	}
+	if p == "/api/diagnose/runs/run-1/stream" {
+		f.aiStream(w, r)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gets[p]++
@@ -77,6 +83,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		f.writes = append(f.writes, recordedWrite{method: r.Method, path: p, query: r.URL.Query(), body: string(body)})
+	}
+	if p == "/mcp" || p == "/api/agents" || strings.HasPrefix(p, "/api/diagnose/") {
+		f.serveAI(w, r, p)
+		return
 	}
 	switch {
 	case p == "/api/connection":

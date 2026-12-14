@@ -40,6 +40,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.veleroPage(c, tk)
 	case pageGitea:
 		a.giteaPage(c, tk)
+	case pageAI:
+		a.aiPage(c, tk)
 	}
 }
 

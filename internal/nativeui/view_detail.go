@@ -122,6 +122,7 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			status, tone := statusOf(d.read.Resource, d.item.Kind)
 			statusTag(c, status, tone)
 		}
+		a.investigateButton(c, d)
 		a.actionsMenu(c, d)
 		action.CopyButton(c, d.name, action.CopyButtonProps{})
 		if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Title: "Close"}).Clicked() {

@@ -261,6 +261,7 @@ func (c *Client) APIResources(ctx context.Context) ([]APIResource, error) {
 
 // StreamEvent is one server-sent event.
 type StreamEvent struct {
+	ID   string
 	Name string
 	Data []byte
 }
@@ -318,6 +319,8 @@ func readSSE(r io.Reader, fn func(StreamEvent)) error {
 				fn(ev)
 			}
 			ev, data = StreamEvent{}, bytes.Buffer{}
+		case strings.HasPrefix(line, "id:"):
+			ev.ID = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
 		case strings.HasPrefix(line, "event:"):
 			ev.Name = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		case strings.HasPrefix(line, "data:"):

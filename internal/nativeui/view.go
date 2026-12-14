@@ -41,6 +41,8 @@ func (a *App) View(c *ui.Context) {
 		a.statusBar(c, tk)
 		a.actionDialogView(c, tk)
 		a.rerunDialog(c, tk)
+		a.aiConsentDialog(c, tk)
+		a.mcpDialogView(c, tk)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

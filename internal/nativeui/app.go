@@ -72,6 +72,7 @@ type App struct {
 	forwards    []PortForward
 
 	gitea *giteaState
+	ai    *aiView
 	rerun *rerunState
 
 	toast  string
@@ -80,6 +81,10 @@ type App struct {
 	// Set by the program that shows the window; nil in tests.
 	OpenURL  func(url string) error
 	SaveText func(name, text string) (string, error)
+	// PinPort saves the port the server listens on, so the MCP address stays
+	// the same across launches; PinnedPort is the one saved when it started.
+	PinPort    func(port int) error
+	PinnedPort int
 
 	newTerminal func(*ExecConn) (*terminal.Terminal, error)
 }
@@ -144,6 +149,7 @@ func New(client *Client, version string, post func(func())) *App {
 		kagent:       newKagentView(),
 		sandbox:      newSandboxView(),
 		substrate:    newSubstrateView(),
+		ai:           newAIView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
@@ -166,6 +172,7 @@ func (a *App) sectionOpen(s KindSection) *bool {
 func (a *App) Start(ctx context.Context) {
 	a.post(func() {
 		a.loadGitea()
+		a.loadAIAgents(false)
 		a.refreshCluster()
 		a.reloadList()
 		if a.page == "" {

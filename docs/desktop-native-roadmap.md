@@ -249,10 +249,28 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 尚未做：Settings → Agent Substrate 連線設定（目前請到網頁版設定）、actor 與 template 的專屬頁
   （Snapshots、Logs、Egress、Spec）、WorkerPool 專屬頁；測試叢集都沒裝 Substrate，用依 wire 型別手寫的 fixture 測過
 
+AI 調查與 MCP 設定（`ai.go`、`view_ai.go`）：
+
+- 側邊欄「AI investigations」：偵測本機的 agent CLI（Claude Code、Codex、Cursor CLI、OpenCode），
+  選 agent 與模式（Radar safeguards／My agent setup），「Check again」重新偵測；沒裝時說明要裝什麼
+- 問一個問題開始調查（範圍跟著目前選的 namespace），或在任何物件頁按「Investigate with AI」調查那個物件
+- 第一次用某個 agent 與模式時先顯示同意視窗（說明送出什麼、送到哪裡，My agent setup 另有警告），
+  同意由伺服器記錄（`~/.radar`），與網頁版共用
+- 調查頁即時顯示：agent 的文字與工具呼叫依時間順序交錯（「Reading logs for shop/api」這類說明）、
+  結論卡（摘要、把握程度、未解決的問題、下一步、排除的假設、可展開的完整報告）；可追問、可停止；
+  串流中斷時從最後一個事件編號接續
+- 調查紀錄：清單、開啟舊的調查會重播整段、清除已完成的紀錄。紀錄存在磁碟，與 Wails 版相同
+  （`aiHistory` 設定，預設開）
+- MCP 視窗：端點位址與各 AI 工具的設定（Claude Code、Codex、Cursor、VS Code、Copilot CLI、
+  OpenCode、Claude Desktop、Gemini CLI、Zed），工具清單直接向程序內的 MCP 端點 `tools/list`
+  取得並標出寫入工具；「Keep port」把目前的 port 存進設定檔，之後啟動沿用（被占用時改用別的，視窗會說明）
+- 不做：Apply（讓 agent 修改叢集）與修改後的驗證、證據卡與引用、原本的 Issue 對照，請用網頁版
+- 已用 google@leda-on-prem 驗證（唯讀）：偵測到 Claude Code、重播既有的調查、MCP 視窗列出 38 個工具。
+  沒有在實機上發起新的調查（會用使用者的 agent 帳號並記錄同意），那一段由測試涵蓋
+
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- AI 診斷 / MCP 設定
 
 ## 第七階段：桌面版功能對齊
 

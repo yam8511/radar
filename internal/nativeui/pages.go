@@ -38,6 +38,7 @@ var pageItems = []pageItem{
 	{pageSandbox, "Agent Sandbox", lucide.Boxes},
 	{pageSubstrate, "Agent Substrate", lucide.Bot},
 	{pageGitea, "Gitea Actions", lucide.Workflow},
+	{pageAI, "AI investigations", lucide.Sparkles},
 }
 
 func isPage(id string) bool { return strings.HasPrefix(id, "page:") }
@@ -81,6 +82,8 @@ func (a *App) loadPage() {
 		a.loadSubstrate()
 	case pageGitea:
 		a.loadGitea()
+	case pageAI:
+		a.loadAI()
 	}
 }
 
