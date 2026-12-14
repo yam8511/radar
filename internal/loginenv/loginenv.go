@@ -1,4 +1,8 @@
-package main
+// Package loginenv gives a desktop app launched from Finder, the Dock or a
+// desktop entry the environment the user's terminal has: the login shell's
+// PATH, kubeconfig and cloud credential settings, which auth plugins and agent
+// CLIs need.
+package loginenv
 
 import (
 	"context"
@@ -41,14 +45,14 @@ var shellEnvPrefixes = []string{
 	"CLAUDE_CODE_",
 }
 
-// enrichEnv captures key environment variables from the user's login
+// Enrich captures key environment variables from the user's login
 // shell so the desktop app can find CLI tools and config files that are
 // set in .zshrc/.bashrc but not available to macOS .app bundles or
 // Linux desktop applications.
 //
 // On Windows only the common tool folders are added: there is no login shell
 // to ask, and apps already get the user's PATH.
-func enrichEnv() {
+func Enrich() {
 	if runtime.GOOS == "windows" {
 		// No login shell to ask, and Windows already gives apps the user's
 		// PATH. The common tool folders still fill gaps, as elsewhere.

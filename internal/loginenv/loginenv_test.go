@@ -1,4 +1,4 @@
-package main
+package loginenv
 
 import (
 	"os"
@@ -129,7 +129,7 @@ func TestEnrichEnvPrecedenceAndDiagnostics(t *testing.T) {
 			errorlog.Reset()
 			t.Cleanup(errorlog.Reset)
 			t.Cleanup(func() { k8s.SetEnrichedKubeconfigFromShell(false) })
-			enrichEnv()
+			Enrich()
 			wantConfig := tc.original
 			if wantConfig == "" {
 				wantConfig = tc.shellValue

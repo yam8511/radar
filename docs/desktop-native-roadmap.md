@@ -297,13 +297,19 @@ AI 調查與 MCP 設定（`ai.go`、`view_ai.go`）：
 - 沒有設定更新金鑰的建置不會檢查，手動檢查時視窗說明原因（已實機看過：「Development builds do not
   update themselves.」）
 
+登入 shell 的環境（`internal/loginenv`，從 `cmd/desktop/env.go` 搬出來，兩個桌面版共用）：
+
+- 啟動時、載入 kubeconfig 之前，從 Finder、Dock 或桌面捷徑開的 app 向使用者的登入 shell（`-l -i`）
+  取 PATH、KUBECONFIG、AWS/GCP/Azure 設定與 Hub 覆寫，exec 認證外掛（gke-gcloud-auth-plugin、aws）
+  和 agent CLI 才找得到；再補上常見的工具資料夾（Homebrew、`~/.local/bin`、krew…）
+- Windows 沒有登入 shell，只補常見資料夾；已實機確認啟動正常。macOS、Linux 的行為由搬過來的測試涵蓋
+
 尚未做：
 
 - 自動更新的發布設定：用 `mygo keygen` 產生簽章金鑰（私鑰放 CI secret，不進 repo），
   `mygo.json` 加 `updates.publicKey` 與發布位置（`github` 加上自己的 `tagPrefix`，例如 `desktop-native-v`，
   避免跟 CLI 的 release 混在一起；或 `url`），發布時 `mygo build -upload` 上傳到草稿 release。
   要用哪個 repo、誰保管金鑰、何時發布，等維護者決定
-- macOS 從登入 shell 補 PATH（gcloud、aws 等認證外掛）
 - 與 `cmd/desktop` 相同的完整旗標與設定檔支援（timeline 儲存、Prometheus、
   成本、MCP 模式等）
 - 簽章（Windows 憑證、macOS signingIdentity 與公證）與安裝程式；`mygo.json`、圖示與 `make desktop-native-package` 已完成

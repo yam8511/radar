@@ -16,7 +16,7 @@ import (
 // so no fixed list can reach it. Fixed npm prefixes (pnpm, bun, ~/.npm-global)
 // are left out too: their scripts need a node that isn't beside them, so Radar
 // would offer an agent that can't start. Asking the
-// login shell is the only thing that can, which is what cmd/desktop/env.go does
+// login shell is the only thing that can, which is what internal/loginenv does
 // for the desktop app.
 func agentBinDirs() []string {
 	var dirs []string

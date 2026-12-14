@@ -22,6 +22,7 @@ import (
 	"github.com/skyhook-io/radar/internal/app"
 	"github.com/skyhook-io/radar/internal/config"
 	"github.com/skyhook-io/radar/internal/k8s"
+	"github.com/skyhook-io/radar/internal/loginenv"
 	"github.com/skyhook-io/radar/internal/nativeui"
 	versionpkg "github.com/skyhook-io/radar/internal/version"
 
@@ -66,6 +67,11 @@ func main() {
 	// the update window says why.
 	versionpkg.SetDisabled(fileCfg.NoVersionCheck)
 	mygo.Use(updaternative.New(updater.Options{DisableAutomaticChecks: versionpkg.IsDisabled()}))
+
+	// Before kubeconfig loads: launched from Finder, the Dock or a desktop entry,
+	// the app lacks the shell's PATH, so exec auth plugins (gke-gcloud-auth-plugin,
+	// aws) and agent CLIs would not be found.
+	loginenv.Enrich()
 
 	klog.InitFlags(nil)
 	_ = flag.Set("v", "0")

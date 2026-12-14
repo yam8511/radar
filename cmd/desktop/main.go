@@ -16,6 +16,7 @@ import (
 	"github.com/skyhook-io/radar/internal/config"
 	"github.com/skyhook-io/radar/internal/desktopenv"
 	"github.com/skyhook-io/radar/internal/k8s"
+	"github.com/skyhook-io/radar/internal/loginenv"
 	"github.com/skyhook-io/radar/internal/updater"
 	versionpkg "github.com/skyhook-io/radar/internal/version"
 	"github.com/wailsapp/wails/v2"
@@ -119,7 +120,7 @@ func main() {
 	// GUI apps (macOS .app, Linux .desktop) get a minimal PATH that
 	// doesn't include user-installed tools like gke-gcloud-auth-plugin,
 	// gcloud, aws CLI, etc. Enrich PATH from the user's login shell.
-	enrichEnv()
+	loginenv.Enrich()
 
 	// On Linux, detect system dark mode via xdg-desktop-portal D-Bus and
 	// set GTK_THEME so WebKitGTK's prefers-color-scheme media query works.

@@ -101,7 +101,7 @@ var (
 	// GetKubeconfigSummary() to produce present/missing lists against the
 	// current process PATH.
 	execPluginCommands []string
-	// enrichedKubeconfigFromShell is set by the desktop app's enrichEnv() when
+	// enrichedKubeconfigFromShell is set by the desktop apps' loginenv.Enrich() when
 	// it successfully captured KUBECONFIG from the user's login shell. Surfaced
 	// in diagnostics so we can tell whether the GUI app's env was enriched or
 	// whether we fell back to whatever the parent process handed us. All access
@@ -124,7 +124,7 @@ var (
 	remoteServer string
 )
 
-// SetEnrichedKubeconfigFromShell records that the desktop app's enrichEnv()
+// SetEnrichedKubeconfigFromShell records that the desktop apps' loginenv.Enrich()
 // successfully captured KUBECONFIG from the user's login shell. Used only for
 // diagnostic reporting — does not affect K8s client behavior. Takes clientMu
 // like every other write to the package-level state.
