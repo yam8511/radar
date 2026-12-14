@@ -48,6 +48,7 @@ type App struct {
 	// Cluster.
 	conn       ConnectionStatus
 	connErr    error
+	caps       map[string]*capsEntry // by namespace; see capsFor
 	contexts   []ContextInfo
 	context    string
 	namespaces []string
@@ -240,6 +241,7 @@ func (a *App) refreshCluster() {
 		a.post(func() {
 			a.conn, a.connErr = st, connErr
 			a.contexts = ctxs
+			a.caps = nil // another cluster, or access that changed while away
 			for _, c := range ctxs {
 				if c.IsCurrent {
 					a.context = c.Name
@@ -361,7 +363,7 @@ func (a *App) followRef(r Ref) {
 
 func (a *App) openDetail(item KindItem, namespace, name string) {
 	tab := tabOverview
-	if a.detail != nil && slices.Contains(tabsFor(item), a.detail.tab) && a.detail.tab != tabTerminal {
+	if a.detail != nil && slices.Contains(a.tabs(item, namespace), a.detail.tab) && a.detail.tab != tabTerminal {
 		tab = a.detail.tab
 	}
 	d := &detailState{item: item, namespace: namespace, name: name, tab: tab}

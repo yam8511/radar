@@ -1,4 +1,4 @@
-package main
+package desktopcfg
 
 import (
 	"errors"
@@ -8,12 +8,12 @@ import (
 	"github.com/skyhook-io/radar/internal/k8s"
 )
 
-// withNamespaceCountCheck adds the CLI's list-length check to the result of
+// WithNamespaceCountCheck adds the CLI's list-length check to the result of
 // app.InitializeK8s. The CLI runs it before reading the kubeconfig, so a
 // kubeconfig failure must not hide it, or a later context switch would
 // connect around it. InitializeK8s's own count error wins: it also counts a
 // distinct context namespace.
-func withNamespaceCountCheck(initErr error, namespaces []string) error {
+func WithNamespaceCountCheck(initErr error, namespaces []string) error {
 	var fanout *app.NamespaceFanoutError
 	if errors.As(initErr, &fanout) {
 		return initErr
@@ -24,12 +24,12 @@ func withNamespaceCountCheck(initErr error, namespaces []string) error {
 	return initErr
 }
 
-// initFailureStatus is the connection status the window shows when
+// InitFailureStatus is the connection status the window shows when
 // Kubernetes initialization fails. A namespace list longer than the probe
 // cap is a settings problem, not a kubeconfig one: the CLI refuses to start
 // on it, so Desktop reports it with the setting to change and blocks
 // all cluster access (blockConnect) until Radar restarts with new settings.
-func initFailureStatus(err error, contextName string, namespacesFromFlag bool, configPath string) (status k8s.ConnectionStatus, blockConnect bool) {
+func InitFailureStatus(err error, contextName string, namespacesFromFlag bool, configPath string) (status k8s.ConnectionStatus, blockConnect bool) {
 	status = k8s.ConnectionStatus{
 		State:     k8s.StateDisconnected,
 		Context:   contextName,

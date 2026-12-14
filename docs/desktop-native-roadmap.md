@@ -304,14 +304,24 @@ AI 調查與 MCP 設定（`ai.go`、`view_ai.go`）：
   和 agent CLI 才找得到；再補上常見的工具資料夾（Homebrew、`~/.local/bin`、krew…）
 - Windows 沒有登入 shell，只補常見資料夾；已實機確認啟動正常。macOS、Linux 的行為由搬過來的測試涵蓋
 
+旗標與設定檔（`internal/desktopcfg`，兩個桌面版共用）：
+
+- 與 Wails 版相同的全部旗標，預設值一樣來自 `~/.radar/config.json`：kubeconfig 與 namespace（含
+  `--namespaces`）、timeline 儲存（memory/sqlite/postgres、保留期限、大小上限）、Prometheus、OpenCost 幣別與
+  Kubecost 設定、MCP 模式（`--no-mcp`、`--mcp-read-only`、exec/http 工具）、`--disable-exec`、
+  `--disable-helm-write`、`--disable-auto-port-forward`、`--pod-shell-default`、`--no-version-check`、pprof
+- namespace 清單超過檢查上限時，跟 Wails 版一樣說明要改哪個設定並擋住叢集存取；也會照設定忘記上次的
+  context、監看自訂關聯規則檔
+- 視窗依每個 namespace 的 `/api/capabilities`（與網頁版相同的合併規則）隱藏不允許的操作：不能 exec 就沒有
+  Terminal 分頁，不能寫 Helm 就沒有 Upgrade、Uninstall、values 編輯與 rollback。切換 context 或重新連線時重問
+- 已實機確認：`--disable-exec` 時 Pod 沒有 Terminal 分頁；`--timeline-storage=sqlite` 寫到指定的 `--timeline-db`
+
 尚未做：
 
 - 自動更新的發布設定：用 `mygo keygen` 產生簽章金鑰（私鑰放 CI secret，不進 repo），
   `mygo.json` 加 `updates.publicKey` 與發布位置（`github` 加上自己的 `tagPrefix`，例如 `desktop-native-v`，
   避免跟 CLI 的 release 混在一起；或 `url`），發布時 `mygo build -upload` 上傳到草稿 release。
   要用哪個 repo、誰保管金鑰、何時發布，等維護者決定
-- 與 `cmd/desktop` 相同的完整旗標與設定檔支援（timeline 儲存、Prometheus、
-  成本、MCP 模式等）
 - 簽章（Windows 憑證、macOS signingIdentity 與公證）與安裝程式；`mygo.json`、圖示與 `make desktop-native-package` 已完成
 - 決定是否以原生版取代 Wails 版
 

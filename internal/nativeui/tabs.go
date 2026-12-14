@@ -39,9 +39,19 @@ func tabsFor(item KindItem) []string {
 	return append(tabs, tabYAML)
 }
 
+// tabs are the tabs an object in namespace shows: tabsFor, less what Radar
+// does not allow there.
+func (a *App) tabs(item KindItem, namespace string) []string {
+	tabs := tabsFor(item)
+	if !a.execAllowed(namespace) {
+		tabs = slices.DeleteFunc(tabs, func(t string) bool { return t == tabTerminal })
+	}
+	return tabs
+}
+
 func (a *App) setTab(tab string) {
 	d := a.detail
-	if d == nil || d.tab == tab || !slices.Contains(tabsFor(d.item), tab) {
+	if d == nil || d.tab == tab || !slices.Contains(a.tabs(d.item, d.namespace), tab) {
 		return
 	}
 	d.tab = tab

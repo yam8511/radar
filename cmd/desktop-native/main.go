@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/skyhook-io/radar/internal/app"
 	"github.com/skyhook-io/radar/internal/config"
+	"github.com/skyhook-io/radar/internal/desktopcfg"
 	"github.com/skyhook-io/radar/internal/k8s"
 	"github.com/skyhook-io/radar/internal/loginenv"
 	"github.com/skyhook-io/radar/internal/nativeui"
@@ -37,11 +38,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	kubeconfig := flag.String("kubeconfig", fileCfg.Kubeconfig, "Path to primary kubeconfig file (default: ~/.kube/config)")
-	kubeconfigDir := flag.String("kubeconfig-dir", fileCfg.KubeconfigDirsFlag(), "Comma-separated directories containing additional kubeconfig files")
-	namespace := flag.String("namespace", fileCfg.Namespace, "Initial namespace filter (empty = all namespaces)")
+	flags := desktopcfg.Register(flag.CommandLine, fileCfg)
 	showVersion := flag.Bool("version", false, "Show version and exit")
 	flag.Parse()
+	flags.ApplyVersionCheck()
 
 	// `make desktop-native` stamps version with -ldflags; `mygo build -version`
 	// sets the app's version instead.
@@ -65,7 +65,6 @@ func main() {
 	// The same switch as the Wails desktop: no checks on its own, while Check
 	// for Updates… still works. A build without update keys never checks, and
 	// the update window says why.
-	versionpkg.SetDisabled(fileCfg.NoVersionCheck)
 	mygo.Use(updaternative.New(updater.Options{DisableAutomaticChecks: versionpkg.IsDisabled()}))
 
 	// Before kubeconfig loads: launched from Finder, the Dock or a desktop entry,
@@ -78,40 +77,17 @@ func main() {
 	_ = flag.Set("logtostderr", "false")
 	klog.SetOutput(os.Stderr)
 
-	kubeconfigSet, kubeconfigDirSet, namespaceSet := false, false, false
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "kubeconfig":
-			kubeconfigSet = true
-		case "kubeconfig-dir":
-			kubeconfigDirSet = true
-		case "namespace":
-			namespaceSet = true
-		}
-	})
-	resolvedKubeconfig, resolvedDirs := app.ResolveKubeconfigSelection(*kubeconfig, *kubeconfigDir, kubeconfigSet, kubeconfigDirSet)
-	resolvedNamespace, resolvedNamespaces, err := app.ResolveNamespaceSelection(*namespace, "", namespaceSet, false)
+	resolved, err := flags.Resolve(version, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
-
 	// A port saved from the MCP dialog keeps the MCP address stable. Taken, it
 	// is only a preference: the window reads the server in-process.
-	cfg := app.AppConfig{
-		Kubeconfig:                resolvedKubeconfig,
-		KubeconfigDirs:            resolvedDirs,
-		RestoreLastDesktopContext: fileCfg.RestoreLastDesktopContextOr(true),
-		Namespace:                 resolvedNamespace,
-		Namespaces:                resolvedNamespaces,
-		Port:                      fileCfg.PortOr(0),
-		PortFallback:              true,
-		ListenAddress:             "127.0.0.1",
-		HistoryLimit:              fileCfg.HistoryLimitOr(10000),
-		TimelineStorage:           "memory",
-		Version:                   version,
-		MCPEnabled:                true,
-		AIHistory:                 fileCfg.AIHistoryOr(true),
-		AIHistoryDBPath:           fileCfg.AIHistoryDBPath,
+	cfg := resolved.Config
+	cfg.Port = fileCfg.PortOr(0)
+	cfg.PortFallback = true
+	if !cfg.RestoreLastDesktopContext {
+		app.ForgetLastContext()
 	}
 	app.SetGlobals(cfg)
 	versionpkg.SetDesktop(true)
@@ -121,14 +97,14 @@ func main() {
 	app.LoadCustomRelations()
 
 	// A failed start still opens the window, which shows the error.
-	k8sInitErr := app.InitializeK8s(cfg)
+	k8sInitErr := desktopcfg.WithNamespaceCountCheck(app.InitializeK8s(cfg), cfg.Namespaces)
 	if k8sInitErr != nil {
 		log.Printf("K8s init failed (will show in the window): %v", k8sInitErr)
-		k8s.SetConnectionStatus(k8s.ConnectionStatus{
-			State:   k8s.StateDisconnected,
-			Context: k8s.GetContextName(),
-			Error:   k8sInitErr.Error(),
-		})
+		status, blockConnect := desktopcfg.InitFailureStatus(k8sInitErr, k8s.GetContextName(), resolved.NamespacesFromFlag, config.Path())
+		if blockConnect {
+			k8s.BlockClusterAccess(errors.New(status.Error))
+		}
+		k8s.SetConnectionStatus(status)
 	}
 
 	timelineCfg, err := app.BuildTimelineStoreConfig(cfg)
@@ -137,6 +113,7 @@ func main() {
 	}
 	cfg = app.RegisterCallbacks(cfg, timelineCfg)
 	srv := app.CreateServer(cfg)
+	app.WatchCustomRelations(srv)
 
 	ready := make(chan struct{})
 	go func() {

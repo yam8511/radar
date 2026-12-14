@@ -46,6 +46,8 @@ type fakeAPI struct {
 	helmUntracked  bool // the web release has no recorded chart source until one is put
 	aiConsented    map[string]bool
 	aiStatus       string // the run's status once its stream has been read
+	denied         map[string]bool // "exec/<namespace>" or "helmWrite/<namespace>" the capabilities refuse
+	capsAsked      []string        // the namespace of each capabilities read
 }
 
 func newFakeAPI() *fakeAPI {
@@ -91,6 +93,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/api/connection":
 		write(map[string]any{"state": "connected", "context": "kind-demo", "connectionId": "conn-1"})
+	case p == "/api/capabilities":
+		ns := r.URL.Query().Get("namespace")
+		f.capsAsked = append(f.capsAsked, ns)
+		write(map[string]any{"exec": !f.denied["exec/"+ns], "helmWrite": !f.denied["helmWrite/"+ns]})
 	case p == "/api/contexts":
 		write([]map[string]any{{"name": "kind-demo", "isCurrent": true}, {"name": "prod"}})
 	case strings.HasPrefix(p, "/api/contexts/") && r.Method == http.MethodPost:

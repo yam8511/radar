@@ -9,11 +9,10 @@ import (
 	"os"
 	goruntime "runtime"
 	"strconv"
-	"time"
 
 	"github.com/skyhook-io/radar/internal/app"
-	"github.com/skyhook-io/radar/internal/cloud"
 	"github.com/skyhook-io/radar/internal/config"
+	"github.com/skyhook-io/radar/internal/desktopcfg"
 	"github.com/skyhook-io/radar/internal/desktopenv"
 	"github.com/skyhook-io/radar/internal/k8s"
 	"github.com/skyhook-io/radar/internal/loginenv"
@@ -57,32 +56,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	// Parse flags (defaults come from config file, falling back to hardcoded values)
-	kubeconfig := flag.String("kubeconfig", fileCfg.Kubeconfig, "Path to primary kubeconfig file (default: ~/.kube/config)")
-	kubeconfigDir := flag.String("kubeconfig-dir", fileCfg.KubeconfigDirsFlag(), "Comma-separated directories containing additional kubeconfig files")
-	namespace := flag.String("namespace", fileCfg.Namespace, "Initial namespace filter (empty = all namespaces)")
-	namespaces := flag.String("namespaces", fileCfg.NamespacesFlag(), "Initial namespace filters as a comma-separated list (e.g. ns1,ns2,ns3). Use this when you can list resources in specific namespaces but cannot list namespaces cluster-wide.")
+	// Flag defaults come from the config file, falling back to built-in values.
+	flags := desktopcfg.Register(flag.CommandLine, fileCfg)
 	showVersion := flag.Bool("version", false, "Show version and exit")
-	historyLimit := flag.Int("history-limit", fileCfg.HistoryLimitOr(10000), "Maximum number of events to retain in timeline")
-	debugEvents := flag.Bool("debug-events", false, "Enable verbose event debugging")
-	fakeInCluster := flag.Bool("fake-in-cluster", false, "Simulate in-cluster mode for testing")
-	disableHelmWrite := flag.Bool("disable-helm-write", false, "Disable Helm release writes, per-release source updates, values previews and manage_helm; also global repository/OCI changes without auth. Signed-in global source management and Cloud install/upgrade continue")
-	disableExec := flag.Bool("disable-exec", false, "Disable pod exec: terminal, debug shells, pod file browsing, CloudNativePG sessions and MCP exec_pod")
-	disableAutoPortForward := flag.Bool("disable-auto-port-forward", fileCfg.DisableAutoPortForward, "Never open port-forwards on Radar's own initiative (metrics, traffic, cost, Argo CD and Agent Substrate); port-forwards you start still work")
-	podShellDefault := flag.String("pod-shell-default", "", "Override the default pod exec shell command (runs as 'sh -c <value>'; empty = built-in bash -il → ash → sh cascade)")
-	timelineStorage := flag.String("timeline-storage", fileCfg.TimelineStorageOr("memory"), "Timeline storage backend: memory, sqlite, or postgres")
-	timelineDBPath := flag.String("timeline-db", fileCfg.TimelineDBPath, "Path to timeline database file (default: ~/.radar/timeline.db)")
-	timelineRetention := flag.Duration("timeline-retention", fileCfg.TimelineRetentionOr(7*24*time.Hour), "How long to retain timeline events when --timeline-storage=sqlite or postgres (e.g. 168h, 720h). 0 disables age-based cleanup.")
-	timelineMaxSize := flag.String("timeline-max-size", fileCfg.TimelineMaxSizeOr("1Gi"), "Maximum SQLite timeline storage size before pruning oldest events (e.g. 800Mi, 8Gi). 0 disables size-based pruning.")
-	prometheusURL := flag.String("prometheus-url", fileCfg.PrometheusURL, "Manual Prometheus/VictoriaMetrics URL (skips auto-discovery)")
-	openCostCurrency := flag.String("opencost-currency", fileCfg.OpenCostCurrency, "Override the ISO 4217 currency label for OpenCost values (empty: auto-detect, then USD)")
-	mcpFlags := config.RegisterMCPFlags(flag.CommandLine, fileCfg)
-	noVersionCheck := flag.Bool("no-version-check", fileCfg.NoVersionCheck, "Disable automatic checks for newer Radar versions and releases; manual Desktop checks remain available (also enabled via RADAR_DISABLE_VERSION_CHECK=1)")
 	flag.Parse()
-
-	if *noVersionCheck {
-		versionpkg.SetDisabled(true)
-	}
+	flags.ApplyVersionCheck()
 
 	if *showVersion {
 		fmt.Printf("radar-desktop %s\n", version)
@@ -91,11 +69,6 @@ func main() {
 
 	if handOffToRunningInstance() {
 		return
-	}
-
-	mcpMode, err := mcpFlags.Resolve()
-	if err != nil {
-		log.Fatal(err)
 	}
 
 	// Suppress verbose client-go logs
@@ -133,59 +106,7 @@ func main() {
 	desktopenv.ResolveLaunchEnv()
 	separateChildEnv()
 
-	kubeconfigFlagSet := false
-	kubeconfigDirsFlagSet := false
-	namespaceFlagSet := false
-	namespacesFlagSet := false
-	openCostCurrencyFlagSet := false
-	prometheusURLFlagSet := false
-	flag.Visit(func(f *flag.Flag) {
-		switch f.Name {
-		case "kubeconfig":
-			kubeconfigFlagSet = true
-		case "kubeconfig-dir":
-			kubeconfigDirsFlagSet = true
-		case "namespace":
-			namespaceFlagSet = true
-		case "namespaces":
-			namespacesFlagSet = true
-		case "opencost-currency":
-			openCostCurrencyFlagSet = true
-		case "prometheus-url":
-			prometheusURLFlagSet = true
-		}
-	})
-	timelineMaxSizeBytes, err := config.ParseByteSize(*timelineMaxSize)
-	if err != nil {
-		log.Printf("ERROR: invalid --timeline-max-size %q: %v", *timelineMaxSize, err)
-		os.Exit(1)
-	}
-	normalizedOpenCostCurrency, err := config.NormalizeOpenCostCurrency(*openCostCurrency)
-	if err != nil {
-		log.Printf("ERROR: invalid --opencost-currency %q: %v", *openCostCurrency, err)
-		os.Exit(1)
-	}
-	enablePprof, err := config.PprofOverrideFromEnv()
-	if err != nil {
-		log.Fatal(err)
-	}
-	resolvedNamespace, resolvedNamespaces, err := app.ResolveNamespaceSelection(*namespace, *namespaces, namespaceFlagSet, namespacesFlagSet)
-	if err != nil {
-		log.Printf("ERROR: %v", err)
-		os.Exit(1)
-	}
-	resolvedKubeconfig, resolvedKubeconfigDirs := app.ResolveKubeconfigSelection(
-		*kubeconfig, *kubeconfigDir, kubeconfigFlagSet, kubeconfigDirsFlagSet,
-	)
-	resolvedKubeconfig = desktopenv.ResolveLaunchPath(resolvedKubeconfig)
-	for i, dir := range resolvedKubeconfigDirs {
-		resolvedKubeconfigDirs[i] = desktopenv.ResolveLaunchPath(dir)
-	}
-
-	// The device flow and consent page must identify this build and target the
-	// same control plane the CLI would — Desktop starts the same shared server.
-	cloud.Version = version
-	hubAPIURL, hubAppURL, err := cloud.ResolveHubOriginsFromEnv()
+	resolved, err := flags.Resolve(version, desktopenv.ResolveLaunchPath)
 	if err != nil {
 		log.Printf("ERROR: %v", err)
 		os.Exit(1)
@@ -199,52 +120,9 @@ func main() {
 		desktopPort = lastDesktopPort(desktopPortPath())
 	}
 
-	cfg := app.AppConfig{
-		Kubeconfig:                resolvedKubeconfig,
-		KubeconfigDirs:            resolvedKubeconfigDirs,
-		RestoreLastDesktopContext: fileCfg.RestoreLastDesktopContextOr(true),
-		Namespace:                 resolvedNamespace,
-		Namespaces:                resolvedNamespaces,
-		Port:                      desktopPort,
-		PortFallback:              desktopPortRemembered,
-		ListenAddress:             "127.0.0.1",
-		DevMode:                   false,
-		EnablePprof:               enablePprof,
-		HistoryLimit:              *historyLimit,
-		DebugEvents:               *debugEvents,
-		FakeInCluster:             *fakeInCluster,
-		DisableHelmWrite:          *disableHelmWrite,
-		DisableExec:               *disableExec,
-		DisableAutoPortForward:    *disableAutoPortForward,
-		PodShellDefault:           *podShellDefault,
-		TimelineStorage:           *timelineStorage,
-		TimelineDBPath:            desktopenv.ResolveLaunchPath(*timelineDBPath),
-		TimelinePostgresDSN:       os.Getenv("RADAR_TIMELINE_POSTGRES_DSN"),
-		TimelineRetention:         *timelineRetention,
-		TimelineMaxSizeBytes:      timelineMaxSizeBytes,
-		PrometheusURL:             *prometheusURL,
-		PrometheusURLFlag:         prometheusURLFlagSet,
-		OpenCostCurrency:          normalizedOpenCostCurrency,
-		CostSource:                fileCfg.CostSource,
-		KubecostURL:               fileCfg.KubecostURL,
-		KubecostAPIKey:            fileCfg.KubecostAPIKey,
-		KubecostAPIKeyContext:     fileCfg.KubecostAPIKeyContext,
-		KubecostClusterID:         fileCfg.KubecostClusterID,
-		KubecostClusterIDContext:  fileCfg.KubecostClusterIDContext,
-		OpenCostFlagSet:           openCostCurrencyFlagSet,
-		PrometheusHeaders:         fileCfg.PrometheusHeaders,
-		PrometheusSavedURL:        fileCfg.PrometheusURL,
-		PrometheusHeadersFromEnv:  fileCfg.PrometheusHeadersFromEnv,
-		Version:                   version,
-		HubAPIURL:                 hubAPIURL,
-		HubAppURL:                 hubAppURL,
-		MCPEnabled:                mcpMode.Enabled,
-		MCPReadOnly:               mcpMode.ReadOnly,
-		MCPExecTools:              mcpFlags.ExecToolsEnabled(),
-		MCPHTTPTools:              mcpFlags.HTTPToolsEnabled(),
-		AIHistory:                 fileCfg.AIHistoryOr(true),
-		AIHistoryDBPath:           desktopenv.ResolveLaunchPath(fileCfg.AIHistoryDBPath),
-	}
+	cfg := resolved.Config
+	cfg.Port = desktopPort
+	cfg.PortFallback = desktopPortRemembered
 
 	if !cfg.RestoreLastDesktopContext {
 		app.ForgetLastContext()
@@ -276,10 +154,10 @@ func main() {
 	app.LoadCustomRelations()
 
 	k8sInitErr := app.InitializeK8s(cfg)
-	k8sInitErr = withNamespaceCountCheck(k8sInitErr, cfg.Namespaces)
+	k8sInitErr = desktopcfg.WithNamespaceCountCheck(k8sInitErr, cfg.Namespaces)
 	if k8sInitErr != nil {
 		log.Printf("K8s init failed (will show in UI): %v", k8sInitErr)
-		status, blockConnect := initFailureStatus(k8sInitErr, k8s.GetContextName(), namespacesFlagSet, config.Path())
+		status, blockConnect := desktopcfg.InitFailureStatus(k8sInitErr, k8s.GetContextName(), resolved.NamespacesFromFlag, config.Path())
 		if blockConnect {
 			k8s.BlockClusterAccess(errors.New(status.Error))
 		}

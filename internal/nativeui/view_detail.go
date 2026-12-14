@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -21,7 +22,12 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return // closed from the header
 		}
 
-		tabs := tabsFor(d.item)
+		tabs := a.tabs(d.item, d.namespace)
+		if !slices.Contains(tabs, d.tab) {
+			// Opened before Radar said it is not allowed here.
+			d.tab = tabs[0]
+			a.enterTab()
+		}
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
 		for i, t := range tabs {

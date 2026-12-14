@@ -432,3 +432,22 @@ func (c *Client) StartPortForward(ctx context.Context, namespace, pod, service s
 func (c *Client) StopPortForward(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/portforwards/"+url.PathEscape(id), nil, nil)
 }
+
+// Capabilities is the part of GET /api/capabilities the window acts on.
+type Capabilities struct {
+	Exec      bool `json:"exec"`
+	HelmWrite bool `json:"helmWrite"`
+}
+
+// Capabilities reads what Radar's settings and the cluster's RBAC allow in
+// namespace ("" for cluster-wide). Before Radar connects the server answers
+// with everything off, so ask only once connected.
+func (c *Client) Capabilities(ctx context.Context, namespace string) (Capabilities, error) {
+	var q url.Values
+	if namespace != "" {
+		q = url.Values{"namespace": {namespace}}
+	}
+	var out Capabilities
+	err := c.do(ctx, http.MethodGet, "/capabilities", q, &out)
+	return out, err
+}

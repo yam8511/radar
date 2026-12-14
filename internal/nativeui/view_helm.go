@@ -178,7 +178,7 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 	row := r.row
 	// A release a controller installs is changed through the controller:
 	// Helm writes from here would be undone on its next run.
-	canWrite := !row.Observed && row.Controller == nil
+	canWrite := !row.Observed && row.Controller == nil && a.helmWriteAllowed(row.Namespace)
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
 		ui.Row(c).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
 			if action.Button(c.Key("helm-back"), "← Releases", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -307,7 +307,7 @@ func helmFacts(c *ui.Context, tk *theme.Tokens, row helmRow, d HelmReleaseDetail
 
 func (a *App) helmHistory(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 	history := r.data.History
-	canRollback := r.row.Controller == nil
+	canRollback := r.row.Controller == nil && a.helmWriteAllowed(r.row.Namespace)
 	if len(history) >= 2 {
 		if action.Button(c.Key("compare"), "Compare revisions", action.ButtonProps{Size: theme.Small}).AlignSelf(ui.Start).Clicked() {
 			a.openCompare(r, 0, 0)
