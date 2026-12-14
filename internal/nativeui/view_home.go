@@ -40,6 +40,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.substratePage(c, tk)
 	case pageCapacity:
 		a.capacityPage(c, tk)
+	case pageGPUs:
+		a.gpusPage(c, tk)
 	case pageCNPG:
 		a.cnpgPage(c, tk)
 	case pageVelero:
@@ -258,5 +260,6 @@ var pageIcons = map[string]func() *ui.SVG{
 	"Gitea Actions":     lucide.Workflow,
 	"AI investigations": lucide.Sparkles,
 	"Cost":              lucide.Coins,
+	"GPUs":              lucide.Cpu,
 	"Cost Insights":     lucide.Coins,
 }

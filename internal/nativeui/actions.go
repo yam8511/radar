@@ -107,8 +107,9 @@ type actionDialog struct {
 	revErr    error
 	revision  int64
 
-	velero *veleroDialog
-	cnpg   *cnpgDialog
+	reviewed *reviewedDialog
+	velero   *veleroDialog
+	cnpg     *cnpgDialog
 
 	drainOpts   DrainOptions
 	plan        *DrainPlan
@@ -216,6 +217,9 @@ func (a *App) runAction(dl *actionDialog) {
 			if dl.cnpg != nil && a.cnpg.loaded {
 				a.loadCNPG()
 			}
+			if dl.reviewed != nil && a.page == pageGPUs {
+				a.loadGPUs()
+			}
 			if d := a.detail; d != nil && d.item.ID() == dl.item.ID() && d.namespace == dl.namespace && d.name == dl.name {
 				if dl.verb == actDelete && !strings.Contains(msg, "finalizers") {
 					a.closeDetail()
@@ -229,6 +233,9 @@ func (a *App) runAction(dl *actionDialog) {
 
 func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 	c := a.client
+	if dl.reviewed != nil {
+		return a.performReviewed(ctx, dl)
+	}
 	if dl.velero != nil {
 		return a.performVelero(ctx, dl)
 	}

@@ -46,6 +46,7 @@ const (
 	viewHelm      = "helm"
 	viewChecks    = "checks"
 	viewCapacity  = "capacity"
+	viewGPUs      = "gpus"
 	viewCost      = "cost"
 )
 
@@ -65,6 +66,7 @@ var railItems = []railItem{
 	{viewHelm, "Helm", lucide.Package},
 	{viewChecks, "Checks", lucide.ShieldCheck},
 	{viewCapacity, "Capacity", lucide.Gauge},
+	{viewGPUs, "GPUs", lucide.Cpu},
 	{viewCost, "Cost", lucide.Coins},
 }
 
@@ -94,6 +96,8 @@ func (a *App) railView() string {
 		return viewChecks
 	case pageCapacity:
 		return viewCapacity
+	case pageGPUs:
+		return viewGPUs
 	case pageAI, pageGitea:
 		return ""
 	}
@@ -128,6 +132,8 @@ func (a *App) openView(view string) {
 		}
 	case viewCapacity:
 		a.setKind(pageCapacity)
+	case viewGPUs:
+		a.setKind(pageGPUs)
 	}
 }
 
@@ -153,6 +159,9 @@ func (a *App) navRail(c *ui.Context, tk *theme.Tokens) {
 		current := a.railView()
 		ui.Column(c).Gap(2).PaddingTop(12).PaddingX(8).Grow(1).MinHeight(0).Children(func() {
 			for _, it := range railItems {
+				if it.view == viewGPUs && !a.gpuDiscovered && a.page != pageGPUs {
+					continue
+				}
 				if a.railRow(c.Key("rail:"+it.view), p, it.icon(), it.label, it.view == current) {
 					a.openView(it.view)
 				}

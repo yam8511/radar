@@ -36,6 +36,7 @@ var pageItems = []pageItem{
 	{pageAudit, "Audit", lucide.ShieldCheck},
 	{pageUpgrade, "Upgrade impact", lucide.CircleArrowUp},
 	{pageCapacity, "Capacity", lucide.Gauge},
+	{pageGPUs, "GPUs", lucide.Cpu},
 	{pageCNPG, "Databases", lucide.Database},
 	{pageVelero, "Backup & restore", lucide.ArchiveRestore},
 	{pageKagent, "kagent", lucide.Bot},
@@ -86,6 +87,8 @@ func (a *App) loadPage() {
 		a.loadUpgrade(false)
 	case pageCapacity:
 		a.loadCapacity()
+	case pageGPUs:
+		a.loadGPUs()
 	case pageCNPG:
 		a.loadCNPG()
 	case pageVelero:

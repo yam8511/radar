@@ -49,6 +49,8 @@ type App struct {
 	traffic           *trafficView
 	cost              *costView
 	rs                *rightsizingView
+	gpu               *gpusView
+	gpuDiscovered     bool
 	costTab           int
 
 	// Cluster.
@@ -163,6 +165,7 @@ func New(client *Client, version string, post func(func())) *App {
 		traffic:      newTrafficView(),
 		cost:         newCostView(),
 		rs:           newRightsizingView(),
+		gpu:          newGPUsView(),
 		ai:           newAIView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
@@ -273,6 +276,7 @@ func (a *App) refreshCluster() {
 				a.catalog = NewCatalog(resources)
 			}
 			a.loadCounts()
+			a.loadGPUDiscovery()
 		})
 	}()
 }

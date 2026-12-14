@@ -76,6 +76,14 @@ func (a *App) actionDialogView(c *ui.Context, tk *theme.Tokens) {
 // dialogText is the dialog's title and its confirm button: the button says
 // what happens, so a glance at it is enough.
 func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) {
+	if r := dl.reviewed; r != nil {
+		if r.scale {
+			if _, _, ok := r.params(); ok {
+				return r.title, fmt.Sprintf("Scale to %d", r.replicas()), r.replicas() == 0
+			}
+		}
+		return r.title, r.confirm, r.danger
+	}
 	if dl.velero != nil {
 		return veleroDialogText(dl)
 	}
@@ -113,6 +121,9 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 }
 
 func (a *App) dialogReady(dl *actionDialog) bool {
+	if dl.reviewed != nil {
+		return reviewedReady(dl)
+	}
 	if dl.velero != nil {
 		return veleroDialogReady(dl)
 	}
@@ -131,6 +142,10 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 }
 
 func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
+	if dl.reviewed != nil {
+		a.reviewedBody(c, tk, dl)
+		return
+	}
 	if dl.velero != nil {
 		a.veleroDialogBody(c, tk, dl)
 		return

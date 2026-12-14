@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -57,6 +58,8 @@ type fakeAPI struct {
 	capsAsked      []string        // the namespace of each capabilities read
 	theme          string          // the theme saved in /api/settings
 	themePuts      []string
+	gpu            bool       // the cluster has GPUs
+	gpuDevQuery    url.Values // the last devices read
 }
 
 func newFakeAPI() *fakeAPI {
@@ -446,6 +449,9 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.serveKagent(w, r)
 	case strings.HasPrefix(p, "/api/substrate/"):
 		f.serveSubstrate(w, r)
+	case strings.HasPrefix(p, "/api/gpus/"), strings.HasPrefix(p, "/api/resource-actions/"),
+		p == "/api/resources/deployments/ml/llm-serve", p == "/api/resources/workloads/ml/job-trainer-abc":
+		f.serveGPUs(w, r, p)
 	case strings.HasPrefix(p, "/api/cnpg/"), strings.HasPrefix(p, "/api/resources/clusters/pg/"), strings.HasPrefix(p, "/api/resources/scheduledbackups/pg/"):
 		f.serveCNPG(w, r)
 	case strings.HasPrefix(p, "/api/velero/"), strings.HasPrefix(p, "/api/resources/schedules/velero/"), strings.HasPrefix(p, "/api/resources/backups/velero/"):

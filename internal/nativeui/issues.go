@@ -27,6 +27,7 @@ type issuesView struct {
 	severity map[issuesapi.Severity]bool // only these, when any
 	open     string                      // issueKey of the open issue
 	corr     *issueCorrelation
+	focusID  string // an issue another page opened, by id, until the list has it
 }
 
 func newIssuesView() *issuesView {
@@ -98,6 +99,15 @@ func (a *App) loadIssues() {
 				return
 			}
 			v.data, v.err, v.loaded, v.at = d, nil, true, time.Now()
+			if v.focusID != "" {
+				for _, is := range v.data.Issues {
+					if is.ID == v.focusID {
+						v.open = issueKey(is)
+						break
+					}
+				}
+				v.focusID = ""
+			}
 			if o := v.openIssue(); o != nil {
 				a.correlateIssue(*o)
 			}
