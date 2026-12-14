@@ -81,3 +81,29 @@ func TestAboutOptions(t *testing.T) {
 		t.Errorf("about = %+v", o)
 	}
 }
+
+func TestCheckForUpdatesInTheMenu(t *testing.T) {
+	updates := &mygo.MenuItem{Label: "Check for Updates…"}
+	for _, goos := range []string{"darwin", "windows", "linux"} {
+		items := menuTemplate(goos, menuActions{updates: updates})
+		var under string
+		for _, top := range items {
+			if findItem(top.Submenu, func(it *mygo.MenuItem) bool { return it == updates }) != nil {
+				under = top.Label
+			}
+		}
+		want := "Help"
+		if goos == "darwin" {
+			want = "Radar"
+			if findItem(items, func(it *mygo.MenuItem) bool { return it.Role == mygo.RoleQuit }) == nil {
+				t.Errorf("darwin: the application menu lost Quit")
+			}
+		}
+		if under != want {
+			t.Errorf("%s: Check for Updates… under %q, want %q", goos, under, want)
+		}
+	}
+	if findItem(menuTemplate("darwin", menuActions{}), func(it *mygo.MenuItem) bool { return it.Role == mygo.RoleAppMenu }) == nil {
+		t.Error("darwin without the updater: the application menu is not the system's")
+	}
+}

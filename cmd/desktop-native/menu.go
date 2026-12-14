@@ -17,6 +17,9 @@ type menuActions struct {
 	showPage func(id string)
 	open     func(url string)
 	about    func()
+	// updates is the updater's "Check for Updates…" item, nil where the
+	// updater is not used.
+	updates *mygo.MenuItem
 }
 
 // refreshAccelerator keeps Ctrl+R off macOS: a menu accelerator fires before
@@ -50,10 +53,31 @@ func menuTemplate(goos string, act menuActions) []*mygo.MenuItem {
 		{Label: "GitHub Repository", Click: func(*mygo.MenuItem, *mygo.Window) { act.open("https://github.com/skyhook-io/radar") }},
 	}
 	if !mac {
-		help = append(help, mygo.Separator(), &mygo.MenuItem{Label: "About Radar", Click: func(*mygo.MenuItem, *mygo.Window) { act.about() }})
+		help = append(help, mygo.Separator())
+		if act.updates != nil {
+			help = append(help, act.updates)
+		}
+		help = append(help, &mygo.MenuItem{Label: "About Radar", Click: func(*mygo.MenuItem, *mygo.Window) { act.about() }})
+	}
+	appMenu := &mygo.MenuItem{Role: mygo.RoleAppMenu}
+	if mac && act.updates != nil {
+		// RoleAppMenu has no place for another item, so this is its macOS
+		// layout with Check for Updates… after About, where Mac apps keep it.
+		appMenu = &mygo.MenuItem{Label: "Radar", Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout},
+			act.updates,
+			mygo.Separator(),
+			{Role: mygo.RoleServices},
+			mygo.Separator(),
+			{Role: mygo.RoleHide},
+			{Role: mygo.RoleHideOthers},
+			{Role: mygo.RoleUnhide},
+			mygo.Separator(),
+			{Role: mygo.RoleQuit},
+		}}
 	}
 	return []*mygo.MenuItem{
-		{Role: mygo.RoleAppMenu},
+		appMenu,
 		{Label: "File", Submenu: file},
 		{Role: mygo.RoleEditMenu},
 		{Label: "View", Submenu: []*mygo.MenuItem{

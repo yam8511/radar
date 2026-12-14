@@ -287,9 +287,22 @@ AI 調查與 MCP 設定（`ai.go`、`view_ai.go`）：
 - 已在 kiri 用 automation 驗收：第二份 0 秒交接結束、About 內容、View → Topology、
   File → Refresh、File → Exit 結束碼 0
 
+自動更新的程式已接上（MyGo 的 `plugins/updater/native`，原生 UI 的更新視窗）：
+
+- 啟動 10 秒後與每天在背景檢查；有新版時視窗顯示版本說明，可安裝、稍後提醒或略過此版，
+  下載後重新啟動進新版
+- 選單「Check for Updates…」：macOS 在應用程式選單的 About 之後，其他平台在 Help 裡
+- 與 Wails 版同一個開關：設定檔 `noVersionCheck` 或 `RADAR_DISABLE_VERSION_CHECK` 關掉背景檢查，
+  手動檢查仍可用（也讓伺服器的版本檢查跟著這個設定）
+- 沒有設定更新金鑰的建置不會檢查，手動檢查時視窗說明原因（已實機看過：「Development builds do not
+  update themselves.」）
+
 尚未做：
 
-- 自動更新（MyGo updater 外掛）
+- 自動更新的發布設定：用 `mygo keygen` 產生簽章金鑰（私鑰放 CI secret，不進 repo），
+  `mygo.json` 加 `updates.publicKey` 與發布位置（`github` 加上自己的 `tagPrefix`，例如 `desktop-native-v`，
+  避免跟 CLI 的 release 混在一起；或 `url`），發布時 `mygo build -upload` 上傳到草稿 release。
+  要用哪個 repo、誰保管金鑰、何時發布，等維護者決定
 - macOS 從登入 shell 補 PATH（gcloud、aws 等認證外掛）
 - 與 `cmd/desktop` 相同的完整旗標與設定檔支援（timeline 儲存、Prometheus、
   成本、MCP 模式等）

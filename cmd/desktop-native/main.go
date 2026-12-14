@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
+	updaternative "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 	"github.com/skyhook-io/radar/internal/app"
 	"github.com/skyhook-io/radar/internal/config"
@@ -58,6 +60,12 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+
+	// The same switch as the Wails desktop: no checks on its own, while Check
+	// for Updates… still works. A build without update keys never checks, and
+	// the update window says why.
+	versionpkg.SetDisabled(fileCfg.NoVersionCheck)
+	mygo.Use(updaternative.New(updater.Options{DisableAutomaticChecks: versionpkg.IsDisabled()}))
 
 	klog.InitFlags(nil)
 	_ = flag.Set("v", "0")
@@ -171,7 +179,8 @@ func main() {
 				log.Printf("Failed to open %s: %v", url, err)
 			}
 		},
-		about: func() { mygo.App.ShowAboutPanel(aboutOptions(version)) },
+		about:   func() { mygo.App.ShowAboutPanel(aboutOptions(version)) },
+		updates: updater.MenuItem(),
 	})))
 	mygo.App.OnSecondInstance(func([]string, string) {
 		if w := win.Load(); w != nil {
