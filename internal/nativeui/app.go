@@ -448,3 +448,25 @@ func (a *App) closeDetail() {
 	a.selected = -1
 	a.lastSelKey = ""
 }
+
+// Refresh reloads what the window shows, as the header's refresh button does.
+func (a *App) Refresh() {
+	a.refreshCluster()
+	a.reloadList()
+	if a.page != "" {
+		a.loadPage()
+	}
+	if a.detail != nil {
+		a.loadDetail()
+	}
+}
+
+// Pages the desktop's menu can open.
+const (
+	PageHome     = pageHome
+	PageTopology = pageTopology
+	PageTimeline = pageTimeline
+)
+
+// ShowPage opens one of the overview pages.
+func (a *App) ShowPage(id string) { a.showPage(id) }

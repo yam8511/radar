@@ -10,7 +10,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
+	"runtime"
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
@@ -48,6 +50,12 @@ func main() {
 
 	if *showVersion {
 		fmt.Printf("radar-desktop-native %s\n", version)
+		return
+	}
+
+	// Before anything starts: a second Radar would load kubeconfig, serve on
+	// another port and point MCP clients at itself.
+	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 
@@ -114,7 +122,9 @@ func main() {
 
 	ready := make(chan struct{})
 	go func() {
-		if err := srv.StartWithReady(ready); err != nil && !errors.Is(err, context.Canceled) {
+		// Shutdown closes the listener, so a quit ends Serve with net.ErrClosed;
+		// exiting on it would cut the rest of the shutdown short.
+		if err := srv.StartWithReady(ready); err != nil && !errors.Is(err, net.ErrClosed) {
 			log.Printf("Server error: %v", err)
 			os.Exit(1)
 		}
@@ -144,6 +154,22 @@ func main() {
 		return path, os.WriteFile(path, []byte(text), 0o600)
 	}
 
+	mygo.App.SetMenu(mygo.NewMenu(menuTemplate(runtime.GOOS, menuActions{
+		refresh:  func() { post(state.Refresh) },
+		showPage: func(id string) { post(func() { state.ShowPage(id) }) },
+		open: func(url string) {
+			if err := mygo.Shell.OpenExternal(url); err != nil {
+				log.Printf("Failed to open %s: %v", url, err)
+			}
+		},
+		about: func() { mygo.App.ShowAboutPanel(aboutOptions(version)) },
+	})))
+	mygo.App.OnSecondInstance(func([]string, string) {
+		if w := win.Load(); w != nil {
+			w.Restore()
+			w.Focus()
+		}
+	})
 	mygo.App.WhenReady(func() {
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Radar",

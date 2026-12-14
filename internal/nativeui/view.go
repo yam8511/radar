@@ -81,11 +81,7 @@ func (a *App) header(c *ui.Context, tk *theme.Tokens) {
 		})
 
 		if action.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Title: "Refresh"}).Clicked() {
-			a.refreshCluster()
-			a.reloadList()
-			if a.detail != nil {
-				a.loadDetail()
-			}
+			a.Refresh()
 		}
 	})
 }

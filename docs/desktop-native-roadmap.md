@@ -247,7 +247,21 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 
 ## 第七階段：桌面版功能對齊
 
-- 應用程式選單、關於視窗、單一實例
+已完成：應用程式選單、關於視窗、單一實例（`cmd/desktop-native/menu.go`）：
+
+- 選單列：File（Refresh、Close、Quit）、Edit（系統編輯角色）、View（Home、Topology、Timeline、
+  全螢幕）、Window、Help（文件、GitHub、About）。macOS 的 About 與 Quit 在應用程式選單裡，
+  File 與 Help 就不再重複。Refresh 在 macOS 是 Cmd+R，其他平台是 Ctrl+Shift+R：選單快捷鍵會
+  先於焦點元素收到按鍵，Ctrl+R 是終端機的反向搜尋
+- About：Radar、版本、標語、平台、radarhq.io（MyGo 的標準關於面板；Windows 是訊息方塊）
+- 單一實例：第二次啟動在載入 kubeconfig、啟動伺服器之前就把參數交給執行中的那一份並結束，
+  執行中的視窗會還原並帶到前面。MyGo 的鎖會等到前一份完全結束（含更新後重啟）
+- 修正：結束時伺服器回傳 `net.ErrClosed` 被當成錯誤而 `os.Exit(1)`，把關閉流程砍到一半
+- 已在 kiri 用 automation 驗收：第二份 0 秒交接結束、About 內容、View → Topology、
+  File → Refresh、File → Exit 結束碼 0
+
+尚未做：
+
 - 自動更新（MyGo updater 外掛）
 - macOS 從登入 shell 補 PATH（gcloud、aws 等認證外掛）
 - 與 `cmd/desktop` 相同的完整旗標與設定檔支援（timeline 儲存、Prometheus、
