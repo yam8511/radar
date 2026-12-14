@@ -288,6 +288,8 @@ type auditView struct {
 	gen      int
 	scroll   ui.ScrollState
 	category int
+	severity string // danger or warning: only checks of that severity
+	query    string
 	expanded map[string]bool
 	showAll  map[string]bool // checks whose findings are all shown, past findingsShown
 }

@@ -352,3 +352,44 @@ func (a *App) underlineTabs(c *ui.Context, tabs []tabLink) {
 		}
 	})
 }
+
+// webTab is one of a page's own tabs: its label, an optional icon, and a
+// count shown in a pill beside it when not empty.
+type webTab struct {
+	label string
+	icon  func() *ui.SVG
+	count string
+}
+
+// webTabs draws a page's own tabs as the web UI does, underlined in the
+// brand color, and reports whether the user picked another one.
+func (a *App) webTabs(c *ui.Context, tabs []webTab, sel *int) bool {
+	p := a.pal()
+	changed := false
+	ui.Row(c).Shrink(0).Gap(4).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		for i, t := range tabs {
+			current := *sel == i
+			b := ui.ButtonBase(c.Key(t.label)).Label(t.label).Column().AlignItems(ui.Stretch).Padding(8, 12, 0, 12).Cursor(ui.CursorPointer)
+			color := p.Text2
+			if current || b.Hovered() {
+				color = p.Text
+			}
+			b.Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).PaddingBottom(8).Children(func() {
+					if t.icon != nil {
+						ui.Icon(c, t.icon()).FontSize(15).TextColor(color)
+					}
+					ui.Text(c, t.label).FontSize(14).FontWeight(500).TextColor(color)
+					if t.count != "" {
+						countPill(c, p, t.count, false, false)
+					}
+				})
+				ui.Box(c).Height(2).Radius(1).Background(cond(current, p.Accent, ui.Transparent))
+			})
+			if b.Clicked() && !current {
+				*sel, changed = i, true
+			}
+		}
+	})
+	return changed
+}

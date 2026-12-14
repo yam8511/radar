@@ -11,7 +11,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	velerosvc "github.com/skyhook-io/radar/internal/velero"
 	vel "github.com/skyhook-io/radar/pkg/velero"
@@ -23,12 +22,12 @@ const veleroAttentionShown = 8
 
 func (a *App) veleroPage(c *ui.Context, tk *theme.Tokens) {
 	v := a.velero
-	sub := "Velero"
-	if v.installation != "" {
-		sub += " · namespace " + v.installation
+	sub := ""
+	if v.installation != "" && len(v.data.Installations) <= 1 {
+		sub = "Installation in namespace " + v.installation
 	}
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Backup & restore", sub, v.loading, nil)
+		a.workspaceHeader(c, lucide.ArchiveRestore(), "Velero", veleroTabs[v.tab], sub, v.loading, nil)
 		if v.err != nil {
 			feedback.Alert(c, "Could not read Velero", feedback.AlertProps{Type: feedback.Error, Description: v.err.Error(), Selectable: true})
 		}
@@ -46,15 +45,15 @@ func (a *App) veleroPage(c *ui.Context, tk *theme.Tokens) {
 			return
 		}
 		if len(v.data.Installations) > 1 {
-			items := make([]nav.TabItem, len(v.data.Installations))
+			labels := make([]string, len(v.data.Installations))
 			sel := 0
 			for i, in := range v.data.Installations {
-				items[i] = nav.TabItem{Label: in.Namespace}
+				labels[i] = in.Namespace
 				if in.Namespace == v.installation {
 					sel = i
 				}
 			}
-			nav.Tabs(c.Key("velero-inst"), &sel, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
+			a.segments(c.Key("velero-inst"), labels, nil, &sel)
 			if ns := v.data.Installations[sel].Namespace; ns != v.installation {
 				v.installation = ns
 				a.loadVeleroRuns()
@@ -62,16 +61,6 @@ func (a *App) veleroPage(c *ui.Context, tk *theme.Tokens) {
 		}
 		if v.data.ForcedNamespace != "" {
 			ui.Text(c, "Radar is limited to namespace "+v.data.ForcedNamespace+".").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-		}
-		items := make([]nav.TabItem, len(veleroTabs))
-		for i, t := range veleroTabs {
-			items[i] = nav.TabItem{Label: t}
-		}
-		tab := v.tab
-		nav.Tabs(c.Key("velero-tab"), &tab, nav.TabsProps{Items: items}, nil)
-		if tab != v.tab {
-			v.tab = tab
-			a.loadVeleroRuns()
 		}
 		if note := veleroCoverageNote(v); note != "" {
 			feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
@@ -171,26 +160,24 @@ func (a *App) veleroStatusLine(c *ui.Context, tk *theme.Tokens) {
 	in, _ := v.server()
 	scheds := v.schedules()
 	locs := v.locations()
+	p := a.pal()
+	// figure is one fact of the summary strip: a dot, the label (a link to
+	// where it is listed), and the value.
 	figure := func(key, label string, body func(), onClick func()) {
-		b := ui.ButtonBase(c.Key(key)).Label(label).Column().Gap(4).Padding(12).Grow(1).Basis(0).MinWidth(0).
-			Radius(tk.BorderRadiusLG).Background(tk.BgContainer).Border(1, tk.BorderSecondary)
+		b := ui.ButtonBase(c.Key(key)).Label(label).Row().Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 		b.Children(func() {
-			ui.Text(c, label).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
+			ui.Box(c).Size(6, 6).Radius(3).Background(p.Text3)
+			ui.Text(c, label+":").FontSize(14).TextColor(cond(b.Hovered(), p.AccentText, p.Text3))
 			body()
 		})
 		if onClick != nil && b.Clicked() {
 			onClick()
 		}
 	}
-	ui.Row(c).Gap(12).Shrink(0).Children(func() {
-		figure("server", "Server", func() {
+	ui.Row(c).Gap(28).Wrap().Shrink(0).AlignItems(ui.Center).Children(func() {
+		figure("server", "Velero server", func() {
 			text, tone := serverText(in)
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				statusTag(c, text, tone)
-				if in.Server.Deployment != "" {
-					ui.Text(c, in.Server.Deployment).SingleLine().TextColor(tk.TextTertiary)
-				}
-			})
+			ui.Text(c, text).FontSize(14).FontWeight(500).TextColor(toneText(tk, tone))
 		}, func() {
 			a.openRef("Deployment", "apps", in.Namespace, orDefault(in.Server.Deployment, "velero"))
 		})
@@ -489,12 +476,12 @@ func (a *App) veleroRunList(c *ui.Context, tk *theme.Tokens, r *veleroRunList) {
 	}
 	ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
 		failed := r.failedCount()
-		items := []nav.TabItem{{Label: "All"}, {Label: fmt.Sprintf("Failed %d", failed)}}
-		sel := 0
-		if r.failedOnly {
-			sel = 1
+		sel := cond(r.failedOnly, 1, 0)
+		all := ""
+		if r.loaded {
+			all = fmt.Sprint(r.data.Total)
 		}
-		nav.Tabs(c.Key("seg-"+r.plural), &sel, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
+		a.segments(c.Key("seg-"+r.plural), []string{"All", "Failed"}, []string{all, fmt.Sprint(failed)}, &sel)
 		r.failedOnly = sel == 1
 		if r.loaded {
 			total := fmt.Sprint(r.data.Total)

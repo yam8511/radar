@@ -239,7 +239,7 @@ func TestCNPGPageAndClusterOverview(t *testing.T) {
 	}
 	h.app.showPage(pageCNPG)
 	h.settle()
-	for _, want := range []string{"Databases", "Needs attention 2", "No backup destination 1", "pg-wal", "WAL Archiving Failing", "WAL archiving failing"} {
+	for _, want := range []string{"CloudNativePG", "Needs attention 2", "No backup destination 1", "pg-wal", "WAL Archiving Failing", "WAL archiving failing"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("fleet missing %q; texts %q", want, h.tt.Texts())
 		}

@@ -10,7 +10,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/skyhook-io/radar/pkg/agentsandbox"
 )
@@ -25,7 +24,7 @@ func (a *App) sandboxPage(c *ui.Context, tk *theme.Tokens) {
 		sub = "Namespace " + strings.Join(ns, ", ")
 	}
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Agent Sandbox", sub, ws.loading, nil)
+		a.workspaceHeader(c, lucide.Boxes(), "Agent Sandbox", v.tab, sub, ws.loading, nil)
 		if ws.err != nil {
 			feedback.Alert(c, "Could not read Agent Sandbox", feedback.AlertProps{Type: feedback.Error, Description: ws.err.Error(), Selectable: true})
 		}
@@ -43,16 +42,6 @@ func (a *App) sandboxPage(c *ui.Context, tk *theme.Tokens) {
 			})
 			return
 		}
-		items := make([]nav.TabItem, len(sandboxTabs))
-		sel := 0
-		for i, t := range sandboxTabs {
-			items[i] = nav.TabItem{Label: t}
-			if t == v.tab {
-				sel = i
-			}
-		}
-		nav.Tabs(c.Key("sandbox-tab"), &sel, nav.TabsProps{Items: items}, nil)
-		v.tab = sandboxTabs[sel]
 		gaps := sandboxCoverageGaps(w)
 		if len(gaps) > 0 || w.ForcedNamespace != "" {
 			msg := ""

@@ -11,7 +11,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/skyhook-io/radar/pkg/substrate"
 )
@@ -20,7 +19,7 @@ func (a *App) substratePage(c *ui.Context, tk *theme.Tokens) {
 	v := a.substrate
 	ws := v.ws
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Agent Substrate", "All atespaces · the namespace filter does not apply", ws.loading, nil)
+		a.workspaceHeader(c, lucide.Bot(), "Agent Substrate", v.tab, substrateSubtitles[v.tab], ws.loading, nil)
 		if ws.err != nil {
 			feedback.Alert(c, "Could not read Agent Substrate", feedback.AlertProps{Type: feedback.Error, Description: ws.err.Error(), Selectable: true})
 		}
@@ -31,23 +30,6 @@ func (a *App) substratePage(c *ui.Context, tk *theme.Tokens) {
 			return
 		}
 		w := ws.data
-		items := make([]nav.TabItem, len(substrateTabs))
-		sel := 0
-		for i, t := range substrateTabs {
-			items[i] = nav.TabItem{Label: t}
-			if t == v.tab {
-				sel = i
-			}
-		}
-		nav.Tabs(c.Key("substrate-tab"), &sel, nav.TabsProps{Items: items}, nil)
-		if substrateTabs[sel] != v.tab {
-			v.tab = substrateTabs[sel]
-			if v.tab == substrateTabActors {
-				v.filter, v.attention = nil, false
-			}
-			v.query = ""
-			a.loadSubstrate()
-		}
 		if msg := substrateTierNotice(w.APITier); msg != "" {
 			kind := feedback.Warning
 			if w.APITier.State == "connecting" {
@@ -259,12 +241,12 @@ func (a *App) substrateNotRead(c *ui.Context, err error) bool {
 func (a *App) substrateToolbar(c *ui.Context, tk *theme.Tokens, extra func()) {
 	v := a.substrate
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Box(c.Key("search")).Width(240).Children(func() {
-			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Filter by name"})
-		})
 		if extra != nil {
 			extra()
 		}
+		ui.Box(c.Key("search")).Width(240).Children(func() {
+			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Search by name…"})
+		})
 	})
 }
 
@@ -280,16 +262,17 @@ func (a *App) substrateActors(c *ui.Context, tk *theme.Tokens, w substrateWorksp
 	}
 	d := l.data
 	a.substrateToolbar(c, tk, func() {
-		label := "Needs attention"
+		n := ""
 		if d.AttentionCount != nil {
-			label += fmt.Sprintf(" · %d", *d.AttentionCount)
+			n = fmt.Sprint(*d.AttentionCount)
 		}
-		props := action.ButtonProps{Size: theme.Small}
-		if v.attention {
-			props.Variant = action.Primary
+		all := ""
+		if d.Total != nil {
+			all = fmt.Sprint(*d.Total)
 		}
-		if action.Button(c.Key("attn"), label, props).Clicked() {
-			a.substrateShowActors(v.filter, !v.attention)
+		sel := cond(v.attention, 1, 0)
+		if a.segments(c.Key("attn"), []string{"All", "Needs attention"}, []string{all, n}, &sel) {
+			a.substrateShowActors(v.filter, sel == 1)
 		}
 		if len(v.filter) > 0 {
 			ui.Text(c, substrateFilterText(v.filter)).TextColor(tk.TextSecondary)
@@ -575,4 +558,11 @@ func (a *App) substrateTemplates(c *ui.Context, tk *theme.Tokens, w substrateWor
 		v.templateSel = -1
 		a.substrateShowActors(map[string]string{"template": r.Atespace + "/" + r.Name}, false)
 	}
+}
+
+var substrateSubtitles = map[string]string{
+	substrateTabOverview:  "Cluster-wide",
+	substrateTabActors:    "Cluster-wide · all atespaces",
+	substrateTabWorkers:   "Cluster-wide",
+	substrateTabTemplates: "Cluster-wide · all atespaces",
 }

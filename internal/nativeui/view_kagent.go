@@ -12,7 +12,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/skyhook-io/radar/pkg/kagent"
 )
@@ -20,16 +19,20 @@ import (
 func (a *App) kagentPage(c *ui.Context, tk *theme.Tokens) {
 	v := a.kagent
 	ws := v.ws
-	sub := "AI agents"
+	sub := ""
 	if ns := a.selectedNamespaces(); len(ns) > 0 {
-		sub += " · " + strings.Join(ns, ", ")
+		sub = "Namespace " + strings.Join(ns, ", ")
 	}
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
 		if v.open != nil && ws.ok {
 			a.kagentObjectPage(c, tk)
 			return
 		}
-		pageHeader(c, tk, "kagent", sub, ws.loading || v.sessions.loading, nil)
+		a.workspaceHeader(c, lucide.Bot(), "kagent", v.tab, sub, ws.loading || v.sessions.loading, func() {
+			if a.secondaryButton(c.Key("kagent-refresh"), "Refresh") {
+				a.loadKagent()
+			}
+		})
 		if ws.err != nil {
 			feedback.Alert(c, "Could not read kagent", feedback.AlertProps{Type: feedback.Error, Description: ws.err.Error(), Selectable: true})
 		}
@@ -45,18 +48,6 @@ func (a *App) kagentPage(c *ui.Context, tk *theme.Tokens) {
 				display.Empty(c, display.EmptyProps{Icon: lucide.Bot(), Title: "kagent is not installed", Description: "This cluster serves no api.kagent.dev resources."})
 			})
 			return
-		}
-		items := make([]nav.TabItem, len(kagentTabs))
-		sel := 0
-		for i, t := range kagentTabs {
-			items[i] = nav.TabItem{Label: t}
-			if t == v.tab {
-				sel = i
-			}
-		}
-		nav.Tabs(c.Key("kagent-tab"), &sel, nav.TabsProps{Items: items}, nil)
-		if kagentTabs[sel] != v.tab {
-			v.tab, v.query = kagentTabs[sel], ""
 		}
 		if gaps := kagentCoverageGaps(w); len(gaps) > 0 {
 			feedback.Alert(c, "Radar could not read every kagent object. Counts are lower bounds in what Radar can read.",
@@ -198,26 +189,25 @@ func (a *App) kagentKPIs(c *ui.Context, tk *theme.Tokens, w kagentWorkspace) {
 		sessions.details = []kpiLine{{"Reading sessions from Agent Substrate…", ToneNeutral}}
 	}
 	kpis := []kpi{agents, servers, models, sessions}
-	ui.Grid(c).Columns(len(kpis)).Gap(12).Children(func() {
+	p := a.pal()
+	ui.Grid(c).Columns(len(kpis)).Gap(12).AlignItems(ui.Stretch).Children(func() {
 		for i, k := range kpis {
-			body := func() {
-				ui.Text(c, k.label).TextColor(tk.TextSecondary)
-				ui.Text(c, k.value).FontSize(26).Bold().TextColor(toneText(tk, k.tone))
-				for _, d := range k.details {
-					color := tk.TextTertiary
-					if d.tone != ToneNeutral {
-						color = toneText(tk, d.tone)
-					}
-					ui.Text(c, d.text).FontSize(tk.FontSizeSM).TextColor(color).Center()
+			el := ui.ButtonBase(c.Key(fmt.Sprint("kpi", i))).Label(k.label).Column().Gap(2).Padding(12, 16).Radius(14).
+				AlignItems(ui.Start).Justify(ui.Start).Background(p.Surface).Border(1, p.Border)
+			if k.open != nil {
+				el.Cursor(ui.CursorPointer)
+				if el.Hovered() {
+					el.Background(p.Hover)
 				}
 			}
-			if k.open == nil {
-				ui.Column(c.Key(fmt.Sprint("kpi", i))).Gap(4).Padding(16).AlignItems(ui.Center).Justify(ui.Center).Radius(tk.BorderRadiusLG).
-					Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(body)
-				continue
-			}
-			if ui.ButtonBase(c.Key(fmt.Sprint("kpi", i))).Label(k.label).Column().Gap(4).Padding(16).Radius(tk.BorderRadiusLG).
-				Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(body).Clicked() {
+			el.Children(func() {
+				ui.Text(c, k.value).FontSize(24).FontWeight(600).TextColor(cond(k.tone == ToneNeutral, p.Text, toneText(tk, k.tone)))
+				ui.Text(c, k.label).FontSize(14).TextColor(p.Text2)
+				for _, d := range k.details {
+					ui.Text(c, d.text).FontSize(12).TextColor(cond(d.tone == ToneNeutral, p.Text3, toneText(tk, d.tone))).PaddingTop(2)
+				}
+			})
+			if k.open != nil && el.Clicked() {
 				k.open()
 			}
 		}
@@ -396,19 +386,12 @@ func (a *App) kagentListToolbar(c *ui.Context, tk *theme.Tokens, w kagentWorkspa
 		return " " + kagentCount(kagent.Count{N: n, LowerBound: partial})
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-		chip := func(key, label string, on bool, pick func()) {
-			if ui.ButtonBase(c.Key(key)).Padding(4, 10).Radius(tk.BorderRadiusSM).
-				Background(map[bool]ui.Color{true: tk.FillSecondary, false: tk.FillQuaternary}[on]).Children(func() {
-				ui.Text(c, label).FontSize(tk.FontSizeSM)
-			}).Clicked() {
-				pick()
-			}
+		sel := cond(v.problems[tab], 1, 0)
+		if a.segments(c.Key("kagent-seg"), []string{"All", "Problems"}, []string{strings.TrimSpace(count(total)), strings.TrimSpace(count(problems))}, &sel) {
+			v.problems[tab] = sel == 1
 		}
-		chip("all", "All"+count(total), !v.problems[tab], func() { v.problems[tab] = false })
-		chip("problems", "Problems"+count(problems), v.problems[tab], func() { v.problems[tab] = true })
-		ui.Box(c).Grow(1)
-		ui.Box(c.Key("search")).Width(220).Children(func() {
-			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Search " + noun})
+		ui.Box(c.Key("search")).Width(256).Children(func() {
+			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Search " + noun + "…"})
 		})
 	})
 }
@@ -765,7 +748,7 @@ func (a *App) kagentObjectPage(c *ui.Context, tk *theme.Tokens) {
 	v := a.kagent
 	w := v.ws.data
 	ref := *v.open
-	pageHeader(c, tk, ref.Name, ref.Kind+" · namespace "+ref.Namespace, v.ws.loading, func() {
+	a.workspaceHeader(c, lucide.Bot(), "kagent / "+v.tab, ref.Name, ref.Kind+" · namespace "+ref.Namespace, v.ws.loading, func() {
 		if action.Button(c.Key("kagent-yaml"), "Open "+ref.Kind, action.ButtonProps{Size: theme.Small}).Clicked() {
 			a.openRef(ref.Kind, ref.Group, ref.Namespace, ref.Name)
 		}

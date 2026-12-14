@@ -9,7 +9,6 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/skyhook-io/radar/internal/integration"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -19,12 +18,15 @@ var cnpgTabs = []string{cnpgTabClusters, cnpgTabBackups, cnpgTabSchedules, cnpgT
 
 func (a *App) cnpgPage(c *ui.Context, tk *theme.Tokens) {
 	v := a.cnpg
-	sub := "CloudNativePG"
+	sub := cnpgSubtitles[v.tab]
+	if v.tab == cnpgTabClusters && v.loaded {
+		sub = fmt.Sprintf("%s · %d need attention", plural(len(v.fleet.Rows), "PostgreSQL cluster", "PostgreSQL clusters"), v.fleet.Attention)
+	}
 	if ns := a.selectedNamespaces(); len(ns) > 0 {
 		sub += " · " + strings.Join(ns, ", ")
 	}
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Databases", sub, v.loading, nil)
+		a.workspaceHeader(c, lucide.Database(), "CloudNativePG", v.tab, sub, v.loading, nil)
 		if v.err != nil {
 			feedback.Alert(c, "Could not read CloudNativePG", feedback.AlertProps{Type: feedback.Error, Description: v.err.Error(), Selectable: true})
 		}
@@ -34,16 +36,6 @@ func (a *App) cnpgPage(c *ui.Context, tk *theme.Tokens) {
 			}
 			return
 		}
-		items := make([]nav.TabItem, len(cnpgTabs))
-		sel := 0
-		for i, t := range cnpgTabs {
-			items[i] = nav.TabItem{Label: t}
-			if t == v.tab {
-				sel = i
-			}
-		}
-		nav.Tabs(c.Key("cnpg-tab"), &sel, nav.TabsProps{Items: items}, nil)
-		v.tab = cnpgTabs[sel]
 		if note := cnpgCoverageNote(v); note != "" {
 			feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
 		}
@@ -100,20 +92,25 @@ func (a *App) cnpgClusters(c *ui.Context, tk *theme.Tokens) {
 		return fmt.Sprint(n)
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-		filter := func(key, label string, on bool, pick func()) {
-			if ui.ButtonBase(c.Key(key)).Padding(4, 10).Radius(tk.BorderRadiusSM).
-				Background(map[bool]ui.Color{true: tk.FillSecondary, false: tk.FillQuaternary}[on]).Children(func() {
-				ui.Text(c, label).FontSize(tk.FontSizeSM)
-			}).Clicked() {
+		p := a.pal()
+		filter := func(key, label, n string, on bool, pick func()) {
+			b := ui.ButtonBase(c.Key(key)).Label(label+" "+n).Row().Gap(6).Padding(3, 10).Radius(999).AlignItems(ui.Center).
+				Border(1, cond(on, p.Accent, p.Border)).Background(cond(on, p.AccentMuted, ui.Transparent)).Cursor(ui.CursorPointer)
+			b.Children(func() {
+				ui.Text(c, label).FontSize(13).TextColor(cond(on, p.AccentText, p.Text2))
+				ui.Text(c, n).Font(fontMono).FontSize(12).TextColor(cond(on, p.AccentText, p.Text))
+			})
+			if b.Clicked() {
 				pick()
 			}
 		}
-		filter("all", fmt.Sprintf("All %d", len(f.Rows)), !v.attention && v.posture == "", func() { v.attention, v.posture = false, "" })
-		filter("attention", "Needs attention "+count(f.Attention), v.attention, func() { v.attention, v.posture = !v.attention, "" })
-		ui.Box(c).Width(1).Height(16).Background(tk.BorderSecondary)
+		sel := cond(v.attention, 1, 0)
+		if a.segments(c.Key("cnpg-seg"), []string{"All clusters", "Needs attention"}, []string{fmt.Sprint(len(f.Rows)), count(f.Attention)}, &sel) {
+			v.attention, v.posture = sel == 1, ""
+		}
 		for _, pc := range cnpgPostureChecks {
 			on := v.posture == pc.Filter
-			filter("posture-"+pc.Filter, pc.Label+" "+count(f.Posture[pc.Filter]), on, func() {
+			filter("posture-"+pc.Filter, pc.Label, count(f.Posture[pc.Filter]), on, func() {
 				v.attention = false
 				if on {
 					v.posture = ""
@@ -124,7 +121,7 @@ func (a *App) cnpgClusters(c *ui.Context, tk *theme.Tokens) {
 		}
 		ui.Box(c).Grow(1)
 		ui.Box(c.Key("search")).Width(220).Children(func() {
-			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Filter clusters"})
+			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Filter clusters…"})
 		})
 	})
 	rows := v.shownRows()
@@ -547,4 +544,11 @@ func (a *App) cnpgProblemRow(c *ui.Context, tk *theme.Tokens, p cnpgProblem, clu
 			})
 		}
 	})
+}
+
+var cnpgSubtitles = map[string]string{
+	cnpgTabClusters:  "PostgreSQL clusters",
+	cnpgTabBackups:   "Backup runs for every cluster. Configured, backed up and restore-tested are separate facts.",
+	cnpgTabSchedules: "ScheduledBackups for every cluster, and when each last ran.",
+	cnpgTabPoolers:   "PgBouncer Poolers, the clusters they front, and their readiness.",
 }
