@@ -358,8 +358,7 @@ func (a *App) homeIssues(c *ui.Context, d Dashboard) {
 			view := ui.ButtonBase(c.Key("view-all")).Label("View all").Cursor(ui.CursorPointer)
 			view.Children(func() { ui.Text(c, "View all").FontSize(14).TextColor(p.AccentText) })
 			if view.Clicked() {
-				a.tl.filter = filterProblems
-				a.setKind(pageTimeline)
+				a.setKind(pageIssues)
 			}
 			n := len(d.Problems)
 			color := p.Success

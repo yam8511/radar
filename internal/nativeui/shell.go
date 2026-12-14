@@ -38,6 +38,8 @@ func (s *shellState) themeChosen() bool { return s.themePref == "dark" || s.them
 const (
 	viewHome      = "home"
 	viewResources = "resources"
+	viewIssues    = "issues"
+	viewApps      = "applications"
 	viewTopology  = "topology"
 	viewTimeline  = "timeline"
 	viewHelm      = "helm"
@@ -53,7 +55,9 @@ type railItem struct {
 var railItems = []railItem{
 	{viewHome, "Home", lucide.House},
 	{viewResources, "Resources", lucide.List},
+	{viewIssues, "Issues", lucide.TriangleAlert},
 	{viewTopology, "Topology", lucide.Network},
+	{viewApps, "Applications", lucide.Boxes},
 	{viewTimeline, "Timeline", lucide.Clock},
 	{viewHelm, "Helm", lucide.Package},
 	{viewChecks, "Checks", lucide.ShieldCheck},
@@ -68,6 +72,10 @@ func (a *App) railView() string {
 		return viewResources
 	case pageHome:
 		return viewHome
+	case pageIssues:
+		return viewIssues
+	case pageApplications:
+		return viewApps
 	case pageTopology:
 		return viewTopology
 	case pageTimeline:
@@ -92,8 +100,12 @@ func (a *App) openView(view string) {
 		if a.page != "" {
 			a.setKind(a.item.ID())
 		}
+	case viewIssues:
+		a.setKind(pageIssues)
 	case viewTopology:
 		a.setKind(pageTopology)
+	case viewApps:
+		a.setKind(pageApplications)
 	case viewTimeline:
 		a.setKind(pageTimeline)
 	case viewHelm:

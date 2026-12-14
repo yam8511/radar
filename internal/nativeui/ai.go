@@ -151,6 +151,7 @@ type aiStart struct {
 	Group      string   `json:"group"`
 	Namespace  string   `json:"namespace,omitempty"`
 	Name       string   `json:"name,omitempty"`
+	IssueID    string   `json:"issueId,omitempty"`
 	Question   string   `json:"question,omitempty"`
 	Namespaces []string `json:"namespaces,omitempty"`
 	Agent      string   `json:"agent,omitempty"`

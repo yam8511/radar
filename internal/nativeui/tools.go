@@ -27,6 +27,8 @@ type helmView struct {
 	table    ui.ListState
 	selected int
 	open     *helmRelease
+	// want is the namespace/name of a release to open once the list holds it.
+	want string
 }
 
 // helmRow is one release in the list, from Helm's storage or, where that was
@@ -106,6 +108,14 @@ func (a *App) loadHelm() {
 				return
 			}
 			h.inv, h.rows, h.err = inv, helmRows(inv), nil
+			if h.want != "" {
+				for _, r := range h.rows {
+					if r.Namespace+"/"+r.Name == h.want {
+						h.open = &helmRelease{row: r}
+					}
+				}
+				h.want = ""
+			}
 			if h.open != nil {
 				for _, r := range h.rows {
 					if r.key() == h.open.row.key() {
@@ -439,4 +449,10 @@ func shownFindings(n int, all bool) int {
 		return n
 	}
 	return min(n, findingsShown)
+}
+
+// openHelmByName opens the Helm page on one release, once the list has read it.
+func (a *App) openHelmByName(namespace, name string) {
+	a.helm.open, a.helm.want = nil, namespace+"/"+name
+	a.setKind(pageHelm)
 }

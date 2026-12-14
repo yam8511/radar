@@ -26,6 +26,8 @@ type pageItem struct {
 
 var pageItems = []pageItem{
 	{pageHome, "Home", lucide.LayoutDashboard},
+	{pageIssues, "Issues", lucide.TriangleAlert},
+	{pageApplications, "Applications", lucide.Boxes},
 	{pageTopology, "Topology", lucide.Network},
 	{pageTimeline, "Timeline", lucide.ChartGantt},
 	{pageHelm, "Helm", lucide.Ship},
@@ -58,6 +60,10 @@ func (a *App) loadPage() {
 	switch a.page {
 	case pageHome:
 		a.loadHome()
+	case pageIssues:
+		a.loadIssues()
+	case pageApplications:
+		a.loadApplications()
 	case pageTopology:
 		a.loadTopology()
 	case pageTimeline:

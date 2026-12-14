@@ -205,6 +205,14 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/portforwards/") && r.Method == http.MethodDelete:
 		f.forwards = nil
 		write(map[string]any{"status": "stopped"})
+	case p == "/api/applications":
+		write(appsFixture())
+	case p == "/api/applications/history":
+		write(map[string]any{"summary": map[string]any{"state": "change", "title": "Upgraded to 1.4.2"}, "anchors": []any{map[string]any{"type": "helm", "title": "Helm upgrade", "status": "deployed", "revision": "7", "timestamp": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}}})
+	case p == "/api/issues":
+		write(issuesFixture())
+	case strings.HasPrefix(p, "/api/issues/resource/"):
+		write(issueCorrelationFixture(r.URL.Query().Get("correlate")))
 	case p == "/api/dashboard":
 		write(map[string]any{
 			"cluster":        map[string]any{"name": "kind-demo", "platform": "kind", "version": "v1.31"},

@@ -44,6 +44,8 @@ type App struct {
 	kagent            *kagentView
 	sandbox           *sandboxView
 	substrate         *substrateView
+	issues            *issuesView
+	apps              *appsView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -152,6 +154,8 @@ func New(client *Client, version string, post func(func())) *App {
 		kagent:       newKagentView(),
 		sandbox:      newSandboxView(),
 		substrate:    newSubstrateView(),
+		issues:       newIssuesView(),
+		apps:         newAppsView(),
 		ai:           newAIView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
