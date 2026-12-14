@@ -76,6 +76,9 @@ func (a *App) actionDialogView(c *ui.Context, tk *theme.Tokens) {
 // dialogText is the dialog's title and its confirm button: the button says
 // what happens, so a glance at it is enough.
 func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) {
+	if dl.velero != nil {
+		return veleroDialogText(dl)
+	}
 	t := dl.target()
 	switch dl.verb {
 	case actDelete:
@@ -107,6 +110,9 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 }
 
 func (a *App) dialogReady(dl *actionDialog) bool {
+	if dl.velero != nil {
+		return veleroDialogReady(dl)
+	}
 	switch dl.verb {
 	case actScale:
 		return dl.replicas >= 0
@@ -119,10 +125,17 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 }
 
 func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
+	if dl.velero != nil {
+		a.veleroDialogBody(c, tk, dl)
+		return
+	}
 	say := func(s string) { ui.Text(c, s).TextColor(tk.TextSecondary) }
 	switch dl.verb {
 	case actDelete:
 		say("Kubernetes deletes it in the background, with its dependents. If it changed since you opened it, it is not deleted.")
+		if dl.item.Kind == "Backup" && dl.item.Group == veleroGroup {
+			say("This deletes only the Backup object. Its files stay in the bucket, and Velero’s backup sync recreates the object from them; use Delete backup to delete the backup itself.")
+		}
 	case actScale:
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "Replicas")
@@ -315,7 +328,7 @@ func reviewSummary(c *ui.Context, tk *theme.Tokens, p *Preview) {
 					}
 					ui.Text(c, label).Bold()
 					if doc.Action != "" {
-						ui.Text(c, "· "+doc.Action).TextColor(tk.TextSecondary)
+						ui.Text(c, "Â· "+doc.Action).TextColor(tk.TextSecondary)
 					}
 				})
 				if doc.Error != "" {

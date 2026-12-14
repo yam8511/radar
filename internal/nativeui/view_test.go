@@ -33,6 +33,8 @@ type fakeAPI struct {
 	upgradeTargets []string
 	giteaUnset     bool
 	giteaRunning   bool
+	velero         bool
+	veleroPaused   bool
 }
 
 func newFakeAPI() *fakeAPI {
@@ -78,9 +80,15 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/namespaces":
 		write([]map[string]any{{"name": "default"}, {"name": "kube-system"}})
 	case p == "/api/api-resources":
-		write([]map[string]any{
+		res := []map[string]any{
 			{"group": "cert-manager.io", "version": "v1", "kind": "Certificate", "name": "certificates", "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}},
-		})
+		}
+		if f.velero {
+			for _, k := range [][2]string{{"Schedule", "schedules"}, {"Backup", "backups"}, {"Restore", "restores"}, {"BackupStorageLocation", "backupstoragelocations"}} {
+				res = append(res, map[string]any{"group": "velero.io", "version": "v1", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
+			}
+		}
+		write(res)
 	case p == "/api/resources/pods":
 		f.listHits[r.URL.Query().Get("namespaces")]++
 		write(map[string]any{
@@ -300,6 +308,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"type": "Normal", "reason": "Pulled", "message": "elsewhere",
 				"involvedObject": map[string]any{"kind": "Pod", "namespace": "default", "name": "api-1"}},
 		})
+	case strings.HasPrefix(p, "/api/velero/"), strings.HasPrefix(p, "/api/resources/schedules/velero/"), strings.HasPrefix(p, "/api/resources/backups/velero/"):
+		f.serveVelero(w, r)
 	default:
 		http.NotFound(w, r)
 	}

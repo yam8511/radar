@@ -76,7 +76,12 @@ func actionsFor(d *detailState) []actionItem {
 		}
 		out = append(out, actionItem{Verb: actDrain, Label: "Drain", Danger: true})
 	}
-	return append(out, actionItem{Verb: actDelete, Label: "Delete", Danger: true})
+	out = append(out, veleroActions(d)...)
+	del := actionItem{Verb: actDelete, Label: "Delete", Danger: true}
+	if d.item.Kind == "Backup" && d.item.Group == veleroGroup {
+		del.Label = "Delete object"
+	}
+	return append(out, del)
 }
 
 // actionDialog is the review of one action. It names its object as it was
@@ -100,6 +105,8 @@ type actionDialog struct {
 	revLoaded bool
 	revErr    error
 	revision  int64
+
+	velero *veleroDialog
 
 	drainOpts   DrainOptions
 	plan        *DrainPlan
@@ -138,6 +145,8 @@ func (a *App) chooseAction(verb string) {
 	case actDrain:
 		dl.drainOpts = DrainOptions{DeleteEmptyDirData: true}
 		a.loadDrainPlan(dl)
+	case actVeleroBackup, actVeleroPause, actVeleroResume, actVeleroDelete:
+		a.startVeleroAction(dl)
 	}
 	a.dlg = dl
 }
@@ -197,6 +206,9 @@ func (a *App) runAction(dl *actionDialog) {
 			}
 			a.notice = msg
 			a.reloadList()
+			if dl.velero != nil && a.velero.loaded {
+				a.loadVelero()
+			}
 			if d := a.detail; d != nil && d.item.ID() == dl.item.ID() && d.namespace == dl.namespace && d.name == dl.name {
 				if dl.verb == actDelete && !strings.Contains(msg, "finalizers") {
 					a.closeDetail()
@@ -210,6 +222,9 @@ func (a *App) runAction(dl *actionDialog) {
 
 func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 	c := a.client
+	if dl.velero != nil {
+		return a.performVelero(ctx, dl)
+	}
 	switch dl.verb {
 	case actDelete:
 		res, err := c.Delete(ctx, dl.item, dl.namespace, dl.name, dl.uid, dl.version)

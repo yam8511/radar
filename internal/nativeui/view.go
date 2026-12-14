@@ -98,6 +98,9 @@ func (a *App) sidebar(c *ui.Context) {
 	if ui.Sidebar(c, &selected, func() {
 		ui.SidebarSection(c.Key("section:Overview"), "Overview", &a.overviewOpen, func() {
 			for _, p := range pageItems {
+				if p.ID == pageVelero && !a.veleroInstalled() {
+					continue
+				}
 				ui.SidebarItem(c, p.ID, p.Icon(), p.Label)
 			}
 		})

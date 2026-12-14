@@ -146,10 +146,25 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 測試環境：kiri 上的 `radar-gitea`（Gitea 28.4.0 + act_runner + 匿名 registry）與
   `admin/radar-gitea-test` repo
 
+已完成：Velero 工作區（側欄「Backup & restore」，只在叢集有 Velero 時出現）：
+
+- Overview：伺服器、排程、最新成功的排程備份、儲存位置一行看完，下面是 Needs attention
+  （與網頁版同一套合併規則：伺服器停了只列一列並點名被它拖延的排程，被拒的 run 掛在
+  不可用的儲存位置下），再來是排程表
+- Schedules／Backups／Restores／Storage locations 四個清單；Backups、Restores 有 Failed 分段與搜尋
+- Velero 物件的詳情 Overview 開頭是 Radar 對它的判讀與該做的事
+- 動作：Back up now（綁定看過的版本，伺服器停了或備份控制器關閉時不給按）、
+  Pause／Resume schedule（Resume 說明恢復後會發生什麼，可選擇跳過現在到期的那次）、
+  Delete backup（透過 Velero 的 DeleteBackupRequest，要輸入名稱確認）；
+  「Delete object」只刪物件並說明檔案還在、會被同步回來
+- 尚未做：Coverage（沒有排程涵蓋的 namespace）、run 的錯誤訊息／Contents／Log／Volumes、
+  排程的最近 10 次 run
+- 測試資料：kiri 上的 `velero` namespace（`scripts/velero-demo` 的 fixtures，控制器縮到 0）
+
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- 各整合工作區（CNPG、Velero、Karpenter 容量、kagent 等）
+- 其餘整合工作區（CNPG、Karpenter 容量、kagent、Agent Sandbox、Agent Substrate）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 

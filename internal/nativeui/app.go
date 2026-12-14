@@ -38,6 +38,7 @@ type App struct {
 	helm              *helmView
 	audit             *auditView
 	upgrade           *upgradeView
+	velero            *veleroView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -132,6 +133,7 @@ func New(client *Client, version string, post func(func())) *App {
 		helm:         newHelmView(),
 		audit:        newAuditView(),
 		upgrade:      newUpgradeView(),
+		velero:       newVeleroView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
@@ -387,6 +389,9 @@ func (a *App) loadDetail() {
 			}
 			if hasSource(d.item) {
 				a.loadSource()
+			}
+			if d.item.Group == veleroGroup && !a.velero.loaded && !a.velero.loading {
+				a.loadVelero()
 			}
 		})
 	}()

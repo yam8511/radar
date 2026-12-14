@@ -31,6 +31,7 @@ var pageItems = []pageItem{
 	{pageHelm, "Helm", lucide.Ship},
 	{pageAudit, "Audit", lucide.ShieldCheck},
 	{pageUpgrade, "Upgrade impact", lucide.CircleArrowUp},
+	{pageVelero, "Backup & restore", lucide.ArchiveRestore},
 	{pageGitea, "Gitea Actions", lucide.Workflow},
 }
 
@@ -61,6 +62,8 @@ func (a *App) loadPage() {
 		a.loadAudit()
 	case pageUpgrade:
 		a.loadUpgrade(false)
+	case pageVelero:
+		a.loadVelero()
 	case pageGitea:
 		a.loadGitea()
 	}
