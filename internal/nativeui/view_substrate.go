@@ -338,7 +338,7 @@ func (a *App) substrateActors(c *ui.Context, tk *theme.Tokens, w substrateWorksp
 	}
 	v.actorTable.Selected = &v.actorSel
 	v.actorTable.Key = func(i int) any { return rows[i].Atespace + "/" + rows[i].Name }
-	ui.Table(c, &v.actorTable, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &v.actorTable), webCols(cols), len(rows), func(row, col int) {
 		r := rows[row]
 		switch col {
 		case 0:
@@ -421,7 +421,7 @@ func (a *App) substrateWorkers(c *ui.Context, tk *theme.Tokens, w substrateWorks
 	}
 	v.workerTable.Selected = &v.workerSel
 	v.workerTable.Key = func(i int) any { return rows[i].Namespace + "/" + rows[i].Pod }
-	ui.Table(c, &v.workerTable, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &v.workerTable), webCols(cols), len(rows), func(row, col int) {
 		r := rows[row]
 		switch col {
 		case 0:
@@ -520,7 +520,7 @@ func (a *App) substrateTemplates(c *ui.Context, tk *theme.Tokens, w substrateWor
 	}
 	v.templateTable.Selected = &v.templateSel
 	v.templateTable.Key = func(i int) any { return rows[i].Atespace + "/" + rows[i].Name }
-	ui.Table(c, &v.templateTable, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &v.templateTable), webCols(cols), len(rows), func(row, col int) {
 		r := rows[row]
 		switch col {
 		case 0:

@@ -451,7 +451,7 @@ func (a *App) kagentAgents(c *ui.Context, tk *theme.Tokens, w kagentWorkspace, o
 	v.agentTable.Key = func(i int) any { return rows[i].Ref.Key() }
 	before := v.agentSel
 	table := func() ui.Element {
-		return ui.Table(c, &v.agentTable, cols, len(rows), func(row, col int) {
+		return ui.Table(c, webTable(c, &v.agentTable), webCols(cols), len(rows), func(row, col int) {
 			x := rows[row]
 			switch col {
 			case 0:
@@ -596,7 +596,7 @@ func (a *App) kagentServers(c *ui.Context, tk *theme.Tokens, w kagentWorkspace) 
 	v.serverTable.Selected = &v.serverSel
 	v.serverTable.Key = func(i int) any { return rows[i].Ref.Key() }
 	before := v.serverSel
-	ui.Table(c, &v.serverTable, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &v.serverTable), webCols(cols), len(rows), func(row, col int) {
 		s := rows[row]
 		switch col {
 		case 0:
@@ -666,7 +666,7 @@ func (a *App) kagentModels(c *ui.Context, tk *theme.Tokens, w kagentWorkspace) {
 		v.modelTable.Selected = &v.modelSel
 		v.modelTable.Key = func(i int) any { return rows[i].Ref.Key() }
 		before := v.modelSel
-		ui.Table(c, &v.modelTable, cols, len(rows), func(row, col int) {
+		ui.Table(c, webTable(c, &v.modelTable), webCols(cols), len(rows), func(row, col int) {
 			m := rows[row]
 			switch col {
 			case 0:
@@ -716,7 +716,7 @@ func (a *App) kagentModels(c *ui.Context, tk *theme.Tokens, w kagentWorkspace) {
 		v.provTable.Key = func(i int) any { return provs[i].Ref.Key() }
 		before := v.providerSel
 		ui.Box(c).Height(float32(min(48+36*len(provs), 260))).Children(func() {
-			ui.Table(c, &v.provTable, cols, len(provs), func(row, col int) {
+			ui.Table(c, webTable(c, &v.provTable), webCols(cols), len(provs), func(row, col int) {
 				p := provs[row]
 				switch col {
 				case 0:

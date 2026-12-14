@@ -3,6 +3,7 @@ package nativeui
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -14,7 +15,7 @@ import (
 
 const (
 	topoNodeW    = 210
-	topoNodeH    = 50
+	topoNodeH    = 56
 	topoColGap   = 90
 	topoRowGap   = 12
 	topoGroupGap = 36
@@ -265,10 +266,14 @@ type topoView struct {
 	gen     int
 	zoom    float32
 	query   string
+	// hidden are the kinds the Filters sidebar turned off; the drawing is
+	// laid out again without them, as the web UI does.
+	hidden      map[string]bool
+	filtersOpen bool
 }
 
 func newTopoView() *topoView {
-	return &topoView{view: "resources", zoom: 1}
+	return &topoView{view: "resources", zoom: 1, hidden: map[string]bool{}, filtersOpen: true}
 }
 
 func (a *App) loadTopology() {
@@ -278,9 +283,10 @@ func (a *App) loadTopology() {
 	tv.loading = true
 	go func() {
 		t, err := a.client.Topology(context.Background(), view, nss)
+		hidden := maps.Clone(tv.hidden)
 		var layout TopoLayout
 		if err == nil && !t.RequiresNamespaceFilter && len(t.Nodes) <= topoMaxNodes {
-			layout = LayoutTopology(t)
+			layout = LayoutTopology(withoutKinds(t, hidden))
 		}
 		a.post(func() {
 			if gen != tv.gen {
@@ -340,4 +346,29 @@ func topoNamespaces(nodes []TopoNode) []topoNamespace {
 		return cmp.Compare(a.name, b.name)
 	})
 	return out
+}
+
+// withoutKinds is t without the nodes of the hidden kinds.
+func withoutKinds(t Topology, hidden map[string]bool) Topology {
+	if len(hidden) == 0 {
+		return t
+	}
+	out := t
+	out.Nodes = make([]TopoNode, 0, len(t.Nodes))
+	for _, n := range t.Nodes {
+		if !hidden[n.Kind] {
+			out.Nodes = append(out.Nodes, n)
+		}
+	}
+	return out
+}
+
+// relayoutTopology draws the loaded objects again after the filters change.
+func (a *App) relayoutTopology() {
+	tv := a.topo
+	t := tv.data
+	if t.RequiresNamespaceFilter || len(t.Nodes) > topoMaxNodes {
+		return
+	}
+	tv.layout = LayoutTopology(withoutKinds(t, tv.hidden))
 }

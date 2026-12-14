@@ -24,16 +24,37 @@ func (a *App) helmPage(c *ui.Context, tk *theme.Tokens) {
 		return
 	}
 	rows := h.shown()
-	sub := ""
-	if h.loaded && h.err == nil {
-		sub = plural(len(h.rows), "release", "releases")
-	}
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Helm", sub, h.loading, func() {
-			ui.Box(c.Key("helm-search")).Width(240).Children(func() {
-				field.SearchBar(c, &h.query, field.SearchBarProps{Placeholder: "Filter releases", Size: theme.Small})
+	p := a.pal()
+	ui.Column(c).Fill().Children(func() {
+		ui.Box(c).Padding(16, 24).Children(func() {
+			pageHeader(c, tk, "Helm", "Installed Helm releases for this cluster.", h.loading, nil)
+		})
+		ui.Row(c).Shrink(0).PaddingX(16).Background(p.Well).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Column(c).AlignItems(ui.Stretch).PaddingTop(10).Children(func() {
+				ui.Row(c).Gap(8).PaddingX(16).PaddingBottom(10).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, lucide.List()).FontSize(16).TextColor(p.Text)
+					ui.Text(c, "Installed").FontSize(15).FontWeight(500).TextColor(p.Text)
+					if h.loaded {
+						countPill(c, p, fmt.Sprint(len(h.rows)), false, false)
+					}
+				})
+				ui.Box(c).Height(2).Background(p.Accent)
 			})
 		})
+		ui.Row(c).Shrink(0).Padding(10, 16).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Background(p.Well).Children(func() {
+			ui.Box(c.Key("helm-search")).Width(450).Children(func() {
+				field.SearchBar(c, &h.query, field.SearchBarProps{Placeholder: "Search releases..."})
+			})
+		})
+		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Padding(12, 16).Gap(12).Children(func() {
+			a.helmListBody(c, tk, rows)
+		})
+	})
+}
+
+func (a *App) helmListBody(c *ui.Context, tk *theme.Tokens, rows []helmRow) {
+	h := a.helm
+	{
 		if h.err != nil {
 			feedback.Alert(c, "Could not read Helm releases", feedback.AlertProps{Type: feedback.Error, Description: h.err.Error(), Selectable: true})
 		}
@@ -46,13 +67,13 @@ func (a *App) helmPage(c *ui.Context, tk *theme.Tokens) {
 		}
 		if len(rows) == 0 {
 			ui.Box(c).Grow(1).Center().Children(func() {
-				display.Empty(c, display.EmptyProps{Icon: lucide.Ship(), Title: "No Helm releases",
+				display.Empty(c, display.EmptyProps{Icon: lucide.Package(), Title: "No Helm releases found",
 					Description: "No release is installed in the namespaces shown."})
 			})
 			return
 		}
 		a.helmTable(c, tk, rows)
-	})
+	}
 }
 
 func (h *helmView) shown() []helmRow {
@@ -100,7 +121,7 @@ func (a *App) helmTable(c *ui.Context, tk *theme.Tokens, rows []helmRow) {
 	h.table.Key = func(i int) any { return rows[i].key() }
 	before := h.selected
 	now := time.Now()
-	ui.Table(c, &h.table, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &h.table), webCols(cols), len(rows), func(row, col int) {
 		r := rows[row]
 		switch col {
 		case 0:

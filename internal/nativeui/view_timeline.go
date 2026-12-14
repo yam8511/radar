@@ -7,12 +7,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/chart"
-	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/nav"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
@@ -20,7 +18,7 @@ func (tv *timelineView) shown() []TimelineEvent {
 	q := strings.ToLower(strings.TrimSpace(tv.query))
 	out := make([]TimelineEvent, 0, len(tv.events))
 	for _, e := range tv.events {
-		if tv.onlyProblems && !e.isProblem() {
+		if !tv.filter.admits(e) {
 			continue
 		}
 		if q != "" && !strings.Contains(strings.ToLower(e.Kind+" "+e.Namespace+" "+e.Name+" "+e.Reason+" "+e.Message), q) {
@@ -32,50 +30,135 @@ func (tv *timelineView) shown() []TimelineEvent {
 	return out
 }
 
+// eventFilter is the web timeline's chip row: everything, Radar's recorded
+// changes, Kubernetes Events, or problems only.
+type eventFilter int
+
+const (
+	filterAll eventFilter = iota
+	filterChanges
+	filterK8sEvents
+	filterProblems
+)
+
+func (f eventFilter) admits(e TimelineEvent) bool {
+	switch f {
+	case filterChanges:
+		return e.Source != "k8s_event"
+	case filterK8sEvents:
+		return e.Source == "k8s_event"
+	case filterProblems:
+		return e.isProblem()
+	}
+	return true
+}
+
 func (a *App) timelinePage(c *ui.Context, tk *theme.Tokens) {
 	tv := a.tl
 	events := tv.shown()
-	sub := ""
-	if tv.loaded && tv.err == nil {
-		sub = fmt.Sprintf("%d events in the last %s", len(tv.events), timelineRanges[tv.rangeIdx].Label)
-		if tv.truncated {
-			sub += fmt.Sprintf(" (the newest %d; the range holds more)", timelineLimit)
-		}
-	}
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Timeline", sub, tv.loading, func() {
-			choice.Checkbox(c.Key("only-problems"), &tv.onlyProblems, "Problems only", choice.CheckboxProps{})
-			ui.Box(c.Key("tl-search")).Width(220).Children(func() {
-				field.SearchBar(c, &tv.query, field.SearchBarProps{Placeholder: "Filter events", Size: theme.Small})
-			})
-			items := make([]nav.TabItem, len(timelineRanges))
+	p := a.pal()
+	ui.Column(c).Fill().Children(func() {
+		ui.Row(c).Shrink(0).Padding(12, 16).Gap(12).AlignItems(ui.Center).Background(p.Well).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			opts := make([]field.SelectOption, len(timelineRanges))
 			for i, r := range timelineRanges {
-				items[i] = nav.TabItem{Label: r.Label}
+				opts[i] = field.SelectOption{Value: r.Label, Label: "Last " + r.Label}
 			}
-			sel := tv.rangeIdx
-			nav.Tabs(c.Key("tl-range"), &sel, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
-			if sel != tv.rangeIdx {
-				tv.rangeIdx = sel
+			sel := timelineRanges[tv.rangeIdx].Label
+			ui.Box(c.Key("tl-range")).Width(130).Children(func() {
+				if field.Select(c, &sel, field.SelectProps{Options: opts}).Changed() {
+					for i, r := range timelineRanges {
+						if r.Label == sel && i != tv.rangeIdx {
+							tv.rangeIdx = i
+							a.loadTimeline()
+						}
+					}
+				}
+			})
+			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
+				ui.Text(c, "Timeline").FontSize(15).FontWeight(600).TextColor(p.Text)
+				sub := "Loading…"
+				if tv.loaded && tv.err == nil {
+					sub = fmt.Sprintf("%d events in the last %s", len(tv.events), timelineRanges[tv.rangeIdx].Label)
+					if tv.truncated {
+						sub += fmt.Sprintf(" (the newest %d; the range holds more)", timelineLimit)
+					}
+				}
+				ui.Text(c, sub).FontSize(13).TextColor(p.Text2).SingleLine()
+			})
+			if tv.loading {
+				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+			} else if a.iconButton(c.Key("tl-refresh"), lucide.RefreshCw(), "Refresh", p.Text3) {
 				a.loadTimeline()
 			}
 		})
-		if tv.err != nil {
-			feedback.Alert(c, "Could not read the timeline", feedback.AlertProps{Type: feedback.Error, Description: tv.err.Error(), Selectable: true})
-		}
-		if !tv.loaded {
-			ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-			return
-		}
-		if len(events) == 0 {
-			ui.Column(c).Grow(1).Center().Children(func() {
-				display.Empty(c, display.EmptyProps{Icon: lucide.ChartGantt(), Title: "No events in this range",
-					Description: "Radar records changes from the moment it starts watching the cluster."})
+		ui.Row(c).Shrink(0).Padding(10, 16).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Box(c.Key("tl-search")).Width(260).Children(func() {
+				field.SearchBar(c, &tv.query, field.SearchBarProps{Placeholder: "Search..."})
 			})
-			return
-		}
-		a.timelineChart(c, tk, events)
-		a.timelineTable(c, tk, events)
+			counts := [4]int{}
+			for _, e := range tv.events {
+				for f := filterAll; f <= filterProblems; f++ {
+					if f.admits(e) {
+						counts[f]++
+					}
+				}
+			}
+			for f, label := range []string{"All", "Changes", "K8s Events", "Problems"} {
+				a.filterChip(c.Key("tl-chip:"+label), label, counts[f], eventFilter(f) == filterProblems, &tv.filter, eventFilter(f))
+			}
+			ui.Box(c).Grow(1)
+			if tv.loaded {
+				ui.Text(c, fmt.Sprintf("Showing %s", plural(len(events), "event", "events"))).FontSize(13).TextColor(p.Text2)
+			}
+		})
+		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Padding(12, 16).Gap(12).Children(func() {
+			if tv.err != nil {
+				feedback.Alert(c, "Could not read the timeline", feedback.AlertProps{Type: feedback.Error, Description: tv.err.Error(), Selectable: true})
+			}
+			if !tv.loaded {
+				ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
+				return
+			}
+			if len(events) == 0 {
+				ui.Column(c).Grow(1).Center().Children(func() {
+					display.Empty(c, display.EmptyProps{Icon: lucide.ChartGantt(), Title: "No events in this range",
+						Description: "Radar records changes from the moment it starts watching the cluster."})
+				})
+				return
+			}
+			a.timelineChart(c, tk, events)
+			a.timelineTable(c, tk, events)
+		})
 	})
+}
+
+// filterChip is one of the web timeline's pill filters, with its count.
+func (a *App) filterChip(c *ui.Context, label string, n int, problem bool, cur *eventFilter, f eventFilter) {
+	p := a.pal()
+	on := *cur == f
+	b := ui.ButtonBase(c).Label(label).Row().Gap(8).Padding(6, 14).Radius(999).AlignItems(ui.Center).
+		Border(1, p.Border).Cursor(ui.CursorPointer)
+	switch {
+	case on:
+		b.Background(p.Selection).Border(1, p.SelectionBorder)
+	case b.Hovered():
+		b.Background(p.Hover)
+	}
+	b.Children(func() {
+		if problem {
+			ui.Box(c).Size(6, 6).Radius(3).Background(p.Warning)
+		}
+		color := p.Text2
+		if on {
+			color = p.Text
+		}
+		ui.Text(c, label).FontSize(14).FontWeight(500).TextColor(color)
+		ui.Text(c, fmt.Sprint(n)).FontSize(13).TextColor(p.Text3)
+	})
+	if b.Clicked() {
+		*cur = f
+	}
 }
 
 func eventColor(tk *theme.Tokens, e TimelineEvent) ui.Color {
@@ -185,7 +268,7 @@ func (a *App) timelineTable(c *ui.Context, tk *theme.Tokens, events []TimelineEv
 	}
 	tv.table.Key = func(i int) any { return events[i].ID }
 	before := tv.selected
-	ui.Table(c, &tv.table, cols, len(events), func(row, col int) {
+	ui.Table(c, webTable(c, &tv.table), webCols(cols), len(events), func(row, col int) {
 		e := events[row]
 		switch col {
 		case 0:

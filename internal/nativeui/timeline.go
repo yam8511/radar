@@ -26,9 +26,9 @@ const (
 
 // timelineView is the Timeline page.
 type timelineView struct {
-	rangeIdx     int
-	onlyProblems bool
-	query        string
+	rangeIdx int
+	filter   eventFilter
+	query    string
 
 	events    []TimelineEvent
 	truncated bool

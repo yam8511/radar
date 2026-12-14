@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -217,6 +218,30 @@ func statusTag(c *ui.Context, status string, tone Tone) {
 // capitals. The ID keeps the title as written, for the sort.
 func webColumn(title string, width float32, sortable bool) ui.TableColumn {
 	return ui.TableColumn{ID: title, Title: strings.ToUpper(title), Width: width, Sortable: sortable}
+}
+
+// webCols heads columns as the web UI does, in capitals; the IDs keep the
+// titles as written, for sorting and the widths the user gives them.
+func webCols(cols []ui.TableColumn) []ui.TableColumn {
+	out := slices.Clone(cols)
+	for i := range out {
+		if out[i].ID == "" {
+			out[i].ID = out[i].Title
+		}
+		out[i].Title = strings.ToUpper(out[i].Title)
+	}
+	return out
+}
+
+// webTable gives a table the web UI's header and selection.
+func webTable(c *ui.Context, s *ui.ListState) *ui.ListState {
+	p := paletteFor(theme.TokensOf(c).Dark)
+	s.SelectionColor = p.SelectionStrong
+	s.SelectionTextColor = p.Text
+	s.HeaderCell = func(cell ui.Element, _ int) {
+		cell.FontSize(12).LetterSpacing(0.3)
+	}
+	return s
 }
 
 // styleTable gives a table the web UI's density (px-3.5 py-2.5 cells, a

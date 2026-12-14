@@ -3,6 +3,7 @@ package nativeui
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -18,13 +19,21 @@ import (
 func (a *App) capacityPage(c *ui.Context, tk *theme.Tokens) {
 	v := a.capacity
 	ov := v.overview
-	sub := "Across the cluster: the namespace filter does not apply here"
+	sub := "cluster capacity posture · read-only diagnosis"
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
 		if v.pool != "" {
 			a.capacityPoolPage(c, tk)
 			return
 		}
-		pageHeader(c, tk, "Capacity", sub, ov.loading || v.demand.loading || v.activity.loading, nil)
+		pageHeader(c, tk, "Capacity overview", sub, ov.loading || v.demand.loading || v.activity.loading, func() {
+			p := a.pal()
+			ui.Text(c, "Cluster-wide").FontSize(14).TextColor(p.Text).Padding(4, 10).Radius(6).Background(p.Elevated).Border(1, p.Border).
+				Tooltip("The namespace filter does not apply here")
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(7, 7).Radius(4).Background(p.Success)
+				ui.Text(c, "Auto-updating").FontSize(14).TextColor(p.Text2)
+			})
+		})
 		if msg, denied := capacityDenied(ov.err); denied {
 			ui.Box(c).Grow(1).Center().Children(func() {
 				display.Empty(c, display.EmptyProps{Icon: lucide.Gauge(), Title: "Capacity is not available to you", Description: msg})
@@ -129,7 +138,7 @@ func (a *App) capacityOverview(c *ui.Context, tk *theme.Tokens) {
 			if karpenter {
 				card(c, tk, "NodePools", func() { a.capacityPools(c, tk, d) })
 			}
-			card(c, tk, "Node groups", func() { capacityGroups(c, tk, d) })
+			webCard(c, tk, "Node groups", "logical groups across every capacity manager", func() { capacityGroups(c, tk, d) })
 		})
 	})
 }
@@ -143,6 +152,20 @@ func (a *App) capacityKPIs(c *ui.Context, tk *theme.Tokens, d capacityapi.Overvi
 		open                 func()
 	}
 	var kpis []kpi
+	managers := kpi{label: "Capacity managers", value: "None detected", detail: "Nodes are added and removed by hand or by tooling Radar cannot see.", tone: ToneNeutral}
+	if len(s.Managers) > 0 {
+		var names []string
+		for _, m := range s.Managers {
+			names = append(names, capacityManagerLabel(m.Manager))
+		}
+		managers.value, managers.detail = strings.Join(names, ", "), ""
+	}
+	kpis = append(kpis, managers)
+	groupsDetail := ""
+	if !karpenter {
+		groupsDetail = "Karpenter not detected"
+	}
+	kpis = append(kpis, kpi{"Node groups", fmt.Sprint(len(d.Groups)), groupsDetail, ToneNeutral, nil})
 	if karpenter {
 		ready, total := 0, 0
 		for _, p := range d.Pools {
@@ -159,6 +182,9 @@ func (a *App) capacityKPIs(c *ui.Context, tk *theme.Tokens, d capacityapi.Overvi
 		kpis = append(kpis, kpi{"NodePools", countText(s.PoolCount, cov[capacityapi.CoverageNodePools], true), detail, tone, nil})
 	}
 	nodeDetail := ""
+	if n := s.UnattributedNodeCount; n != nil && *n > 0 {
+		nodeDetail = fmt.Sprintf("%d unattributed", *n)
+	}
 	if karpenter && s.UnpooledNodeCount != nil && *s.UnpooledNodeCount > 0 {
 		nodeDetail = fmt.Sprintf("+%d outside Karpenter pools", *s.UnpooledNodeCount)
 	}
@@ -170,24 +196,39 @@ func (a *App) capacityKPIs(c *ui.Context, tk *theme.Tokens, d capacityapi.Overvi
 		}
 		kpis = append(kpis, kpi{"NodeClaims", countText(s.ClaimCount, cov[capacityapi.CoverageNodeClaims], true), claimRollup(s.ClaimStages, s.OrphanedClaimCount), tone, nil})
 	}
-	pending := kpi{label: "Pending pods", value: countText(s.PendingPodCount, cov[capacityapi.CoveragePods], true), tone: ToneNeutral}
+	pending := kpi{label: "Pending pods", value: countText(s.PendingPodCount, cov[capacityapi.CoveragePods], true), detail: "scheduling demand, not usage", tone: ToneNeutral}
 	if s.PendingPodCount != nil && *s.PendingPodCount > 0 {
 		pending.tone = ToneDegraded
 		if karpenter {
-			pending.detail = "open Demand"
+			pending.detail = "scheduling demand, not usage · open Demand"
 			pending.open = func() { a.capacityShowDemand("") }
 		}
 	}
 	kpis = append(kpis, pending)
-	ui.Grid(c).Columns(len(kpis)).Gap(12).Children(func() {
+	p := paletteFor(tk.Dark)
+	ui.Grid(c).Columns(3).Gap(16).AlignItems(ui.Stretch).Children(func() {
 		for i, k := range kpis {
-			el := ui.ButtonBase(c.Key(fmt.Sprint("kpi", i))).Label(k.label).Column().Gap(4).Padding(16).Radius(tk.BorderRadiusLG).
-				Background(tk.BgContainer).Border(1, tk.BorderSecondary).Disabled(k.open == nil)
+			el := ui.ButtonBase(c.Key(fmt.Sprint("kpi", i))).Label(k.label).Column().Gap(6).Padding(18, 24).Radius(14).
+				AlignItems(ui.Start).Justify(ui.Start).Background(p.Surface).Border(1, p.Border)
+			if k.open != nil {
+				el.Cursor(ui.CursorPointer)
+			}
 			el.Children(func() {
-				ui.Text(c, k.label).TextColor(tk.TextSecondary)
-				ui.Text(c, k.value).FontSize(26).Bold().TextColor(toneText(tk, k.tone))
+				ui.Text(c, strings.ToUpper(k.label)).FontSize(13).FontWeight(500).LetterSpacing(0.4).TextColor(p.Text2)
+				color := p.Text
+				if k.tone != ToneNeutral {
+					color = toneText(tk, k.tone)
+				}
+				if _, err := strconv.Atoi(strings.TrimPrefix(k.value, "≥")); err != nil {
+					ui.Text(c, k.value).FontSize(17).TextColor(color)
+				} else {
+					ui.Text(c, k.value).Font(fontMono).FontSize(28).FontWeight(500).TextColor(color)
+				}
 				if k.detail != "" {
-					ui.Text(c, k.detail).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
+					ui.Text(c, k.detail).FontSize(14).TextColor(p.Text)
+				}
+				if k.open != nil {
+					ui.Text(c, "View →").FontSize(14).TextColor(p.AccentText)
 				}
 			})
 			if el.Clicked() && k.open != nil {
@@ -203,44 +244,50 @@ func (a *App) capacityKPIs(c *ui.Context, tk *theme.Tokens, d capacityapi.Overvi
 // whole fleet, so it is a count beside the bar, never drawn inside it. The
 // bar has no health colour: a full fleet is a bin-packing goal.
 func capacitySchedulingCard(c *ui.Context, tk *theme.Tokens, d capacityapi.OverviewResponse) {
-	sc, title := d.Summary.ClusterScheduling, "Scheduling capacity · all nodes"
+	sc, sub := d.Summary.ClusterScheduling, "scheduled requests vs node allocatable, all observed nodes · not usage, not a health score"
 	if sc == nil {
-		sc, title = d.Summary.Scheduling, "Scheduling capacity · Karpenter nodes"
+		sc, sub = d.Summary.Scheduling, "scheduled requests vs node allocatable, Karpenter nodes · not usage, not a health score"
 	}
-	card(c, tk, title, func() {
+	p := paletteFor(tk.Dark)
+	webCard(c, tk, "Cluster scheduling capacity", sub, func() {
 		rows := schedulingRows(sc, d.Summary.AggregateDemand)
 		if len(rows) == 0 {
 			ui.Text(c, coverageSentence(d.Coverage[capacityapi.CoverageNodes], "Node allocatable")+".").TextColor(tk.TextSecondary)
 			return
 		}
 		for _, r := range rows {
-			ui.Row(c.Key(r.Resource)).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, resourceLabel(r.Resource)).Width(110).SingleLine().Tooltip(r.Resource)
-				ui.Box(c).Grow(1).Height(10).Radius(5).Background(tk.FillQuaternary).Children(func() {
+			ui.Grid(c.Key(r.Resource)).ColumnTracks(ui.Fixed(260), ui.Fr(1)).GapX(16).GapY(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, resourceLabel(r.Resource)).Font(fontMono).FontSize(14).TextColor(p.Text).SingleLine().Tooltip(r.Resource)
+				ui.Box(c).Height(10).Radius(3).Background(p.Elevated).Border(1, p.Border).Children(func() {
 					if r.Percent != nil {
-						ui.Box(c).Height(10).Radius(5).Background(tk.TextTertiary).WidthPercent(float32(min(*r.Percent, 100)))
+						ui.Box(c).Height(8).Radius(3).Background(p.Accent).WidthPercent(float32(min(*r.Percent, 100)))
 					}
 				})
-				pct := "–"
-				if r.Percent != nil {
-					pct = fmt.Sprintf("%.0f%%", *r.Percent)
-				}
-				ui.Text(c, pct).Width(44).TextColor(tk.TextSecondary)
-				line := quantityCell(sc.ScheduledRequests, r.Resource, r.Requested) + " requested of " + quantityCell(sc.Allocatable, r.Resource, r.Allocatable)
-				ui.Text(c, line).Width(300).SingleLine().Tooltip("Requested: " + certaintyWords(certaintyOf(sc.ScheduledRequests)) + ". Allocatable: " + certaintyWords(certaintyOf(sc.Allocatable)) + ".")
-				extra := ""
-				if r.InFlight != "" {
-					extra = "+" + formatQuantity(r.Resource, r.InFlight) + " in flight"
-				}
-				if r.Pending != "" {
-					if extra != "" {
-						extra += " · "
+				ui.Box(c)
+				ui.Row(c).Gap(16).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					line := quantityCell(sc.ScheduledRequests, r.Resource, r.Requested) + " requested of " + quantityCell(sc.Allocatable, r.Resource, r.Allocatable)
+					if r.Percent != nil {
+						line += fmt.Sprintf(" (%.0f%%)", *r.Percent)
 					}
-					extra += "// " + quantityCell(d.Summary.AggregateDemand, r.Resource, r.Pending) + " pending"
-				}
-				ui.Text(c, extra).Width(220).SingleLine().TextColor(tk.TextSecondary)
+					ui.Text(c, line).Font(fontMono).FontSize(14).TextColor(p.Text).SingleLine().Tooltip("Requested: " + certaintyWords(certaintyOf(sc.ScheduledRequests)) + ". Allocatable: " + certaintyWords(certaintyOf(sc.Allocatable)) + ".")
+					extra := ""
+					if r.InFlight != "" {
+						extra = "+" + formatQuantity(r.Resource, r.InFlight) + " in flight"
+					}
+					if r.Pending != "" {
+						if extra != "" {
+							extra += " · "
+						}
+						extra += "// " + quantityCell(d.Summary.AggregateDemand, r.Resource, r.Pending) + " pending"
+					}
+					ui.Text(c, extra).SingleLine().TextColor(p.Text2)
+				})
 			})
 		}
+		ui.Row(c).Gap(8).AlignItems(ui.Center).PaddingTop(10).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
+			ui.Box(c).Size(22, 8).Radius(4).Background(p.Accent)
+			ui.Text(c, "scheduled requests").FontSize(14).TextColor(p.Text2)
+		})
 		if np := sc.NegativePriorityRequests; np != nil && len(np.Resources) > 0 {
 			ui.Text(c, "Of the requests, "+quantityText(np, 3)+" come from pods with negative priority, which default-priority pods can preempt.").
 				FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
@@ -319,7 +366,7 @@ func (a *App) capacityPools(c *ui.Context, tk *theme.Tokens, d capacityapi.Overv
 	v.poolTable.Key = func(i int) any { return pools[i].Resource.Ref.Name }
 	before := v.poolSel
 	ui.Box(c).Height(float32(min(48+36*len(pools), 420))).Children(func() {
-		ui.Table(c, &v.poolTable, cols, len(pools), func(row, col int) {
+		ui.Table(c, webTable(c, &v.poolTable), webCols(cols), len(pools), func(row, col int) {
 			p := pools[row]
 			switch col {
 			case 0:
@@ -830,7 +877,7 @@ func (a *App) capacityDemand(c *ui.Context, tk *theme.Tokens) {
 	v.demandTable.Selected = &v.demandSel
 	v.demandTable.Key = func(i int) any { return groups[i].ID }
 	ui.Box(c).Height(float32(min(48+36*len(groups), 320))).Shrink(0).Children(func() {
-		ui.Table(c, &v.demandTable, cols, len(groups), func(row, col int) {
+		ui.Table(c, webTable(c, &v.demandTable), webCols(cols), len(groups), func(row, col int) {
 			g := groups[row]
 			switch col {
 			case 0:
@@ -1007,7 +1054,7 @@ func (a *App) capacityActivity(c *ui.Context, tk *theme.Tokens) {
 	v.activityTable.Selected = &v.activitySel
 	v.activityTable.Key = func(i int) any { return eps[i].ID }
 	ui.Box(c).Height(float32(min(48+36*len(eps), 340))).Shrink(0).Children(func() {
-		ui.Table(c, &v.activityTable, cols, len(eps), func(row, col int) {
+		ui.Table(c, webTable(c, &v.activityTable), webCols(cols), len(eps), func(row, col int) {
 			e := eps[row]
 			switch col {
 			case 0:

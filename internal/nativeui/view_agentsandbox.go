@@ -292,7 +292,7 @@ func (a *App) sandboxWarmPools(c *ui.Context, tk *theme.Tokens, w sandboxWorkspa
 	v.poolTable.Selected = &v.poolSel
 	v.poolTable.Key = func(i int) any { return rows[i].Namespace + "/" + rows[i].Name }
 	before := v.poolSel
-	ui.Table(c, &v.poolTable, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &v.poolTable), webCols(cols), len(rows), func(row, col int) {
 		p := rows[row]
 		switch col {
 		case 0:

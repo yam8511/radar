@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/chart"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
@@ -45,11 +45,17 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 
 // pageHeader is a page's title row; extra builds what goes on its right.
 func pageHeader(c *ui.Context, tk *theme.Tokens, title, subtitle string, loading bool, extra func()) {
-	ui.Row(c).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, title).FontSize(20).Bold()
+	p := paletteFor(tk.Dark)
+	ui.Row(c).Shrink(0).Gap(16).AlignItems(ui.Center).Children(func() {
+		if icon, ok := pageIcons[title]; ok {
+			ui.Box(c).Size(40, 40).Shrink(0).Center().Children(func() {
+				ui.Icon(c, icon()).FontSize(32).TextColor(p.AccentText)
+			})
+		}
+		ui.Column(c).Gap(2).MinWidth(0).Children(func() {
+			ui.Text(c, title).FontSize(18).FontWeight(600).TextColor(p.Text)
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
+				ui.Text(c, subtitle).FontSize(14).TextColor(p.Text2)
 			}
 		})
 		if loading {
@@ -63,48 +69,23 @@ func pageHeader(c *ui.Context, tk *theme.Tokens, title, subtitle string, loading
 }
 
 func card(c *ui.Context, tk *theme.Tokens, title string, body func()) ui.Element {
-	return ui.Column(c).Padding(16).Gap(12).MinWidth(0).Radius(tk.BorderRadiusLG).
-		Background(tk.BgContainer).Border(1, tk.BorderSecondary).Children(func() {
-		if title != "" {
-			ui.Text(c, title).Bold()
-		}
-		body()
-	})
+	return webCard(c, tk, title, "", body)
 }
 
-func (a *App) homePage(c *ui.Context, tk *theme.Tokens) {
-	h := a.home
-	d := h.data
-	sub := ""
-	if h.loaded && h.err == nil {
-		sub = strings.TrimSpace(strings.Join([]string{d.Cluster.Name, d.Cluster.Platform, d.Cluster.Version}, " · "))
-	}
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Home", sub, h.loading, nil)
-		if h.err != nil {
-			feedback.Alert(c, "Could not read the cluster summary", feedback.AlertProps{Type: feedback.Error, Description: h.err.Error(), Selectable: true})
-		}
-		if !h.loaded {
-			ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-			return
-		}
-		if note := homeCoverage(d); note != "" {
-			feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
-		}
-		ui.Scroll(c.Key("home-scroll")).TrackScroll(&h.scroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c).Gap(12).PaddingBottom(16).Children(func() {
-				a.homeStats(c, tk, d)
-				ui.Grid(c).ColumnTracks(ui.Fr(1).Min(320), ui.Fr(1).Min(320)).Gap(12).Children(func() {
-					card(c, tk, "Capacity", func() { capacityCard(c, tk, d) })
-					card(c, tk, "Pods", func() { podPhases(c, tk, d) })
-				})
-				ui.Grid(c).ColumnTracks(ui.Fr(1).Min(320), ui.Fr(1).Min(320)).Gap(12).AlignItems(ui.Start).Children(func() {
-					card(c, tk, fmt.Sprintf("Problems (%d)", len(d.Problems)), func() { a.problemList(c, tk, d.Problems) })
-					card(c, tk, "Recent changes", func() { a.changeList(c, tk, d.RecentChanges) })
-				})
-				card(c, tk, "Workloads", func() { workloadCounts(c, tk, d) })
+// webCard is the web UI's card: a header bar with the title and what it
+// covers, set off by a rule, over the body.
+func webCard(c *ui.Context, tk *theme.Tokens, title, sub string, body func()) ui.Element {
+	p := paletteFor(tk.Dark)
+	return ui.Column(c).MinWidth(0).Radius(14).Background(p.Surface).Border(1, p.Border).Children(func() {
+		if title != "" {
+			ui.Row(c).Padding(14, 20).Gap(12).AlignItems(ui.Baseline).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+				ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(p.Text).Shrink(0)
+				if sub != "" {
+					ui.Text(c, sub).FontSize(14).TextColor(p.Text2).SingleLine().Shrink(1).MinWidth(0)
+				}
 			})
-		})
+		}
+		ui.Column(c).Padding(16, 20).Gap(12).MinWidth(0).Children(body)
 	})
 }
 
@@ -134,87 +115,6 @@ func homeCoverage(d Dashboard) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func (a *App) homeStats(c *ui.Context, tk *theme.Tokens, d Dashboard) {
-	rc := d.ResourceCounts
-	type stat struct {
-		label, value, detail string
-		bad                  bool
-		open                 string
-	}
-	stats := []stat{
-		{"Nodes", fmt.Sprintf("%d/%d", rc.Nodes.Ready, rc.Nodes.Total), "ready", rc.Nodes.NotReady > 0, "nodes"},
-		{"Pods", fmt.Sprintf("%d/%d", rc.Pods.Running, rc.Pods.Total), "running", rc.Pods.Failed > 0, "pods"},
-		{"Deployments", fmt.Sprintf("%d/%d", rc.Deployments.Available, rc.Deployments.Total), "available", rc.Deployments.Unavailable > 0, "deployments.apps"},
-		{"Problems", fmt.Sprint(len(d.Problems)), fmt.Sprintf("%d warning events", d.Health.WarningEvents), len(d.Problems) > 0, pageTimeline},
-	}
-	ui.Grid(c).Columns(4).Gap(12).Children(func() {
-		for i, s := range stats {
-			el := ui.ButtonBase(c.Key(i)).Label(s.label).Column().Gap(4).Padding(16).Radius(tk.BorderRadiusLG).
-				Background(tk.BgContainer).Border(1, tk.BorderSecondary).Disabled(s.open == "")
-			el.Children(func() {
-				ui.Text(c, s.label).TextColor(tk.TextSecondary)
-				color := tk.Text
-				if s.bad {
-					color = tk.Error
-				}
-				ui.Text(c, s.value).FontSize(26).Bold().TextColor(color)
-				ui.Text(c, s.detail).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-			})
-			if el.Clicked() {
-				if s.open == pageTimeline {
-					a.tl.onlyProblems = true
-				}
-				a.setKind(s.open)
-			}
-		}
-	})
-}
-
-func capacityCard(c *ui.Context, tk *theme.Tokens, d Dashboard) {
-	m := d.Metrics
-	if m == nil || (m.CPU == nil && m.Memory == nil) {
-		ui.Text(c, "No Node capacity to show.").TextColor(tk.TextSecondary)
-		return
-	}
-	row := func(label string, s *MetricSummary, format func(int64) string) {
-		if s == nil || s.CapacityMillis <= 0 {
-			return
-		}
-		ui.Column(c.Key(label)).Gap(6).Children(func() {
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Text(c, label).Bold()
-				ui.Box(c).Grow(1)
-				ui.Text(c, "of "+format(s.CapacityMillis)).TextColor(tk.TextSecondary)
-			})
-			cap := float64(s.CapacityMillis)
-			levels := &ui.MeterLevels{Warning: 0.8 * cap, Critical: 0.95 * cap}
-			if m.UsageAvailable {
-				ui.Meter(c, float64(s.UsageMillis), 0, cap, levels).Label(label + " used")
-			}
-			if !m.RequestsUnavailable && !m.RequestsLoading {
-				ui.Meter(c, float64(s.RequestsMillis), 0, cap, &ui.MeterLevels{NormalColor: tk.Info}).Label(label + " requested")
-			}
-			var parts []string
-			if m.UsageAvailable {
-				parts = append(parts, fmt.Sprintf("%s used (%d%%)", format(s.UsageMillis), s.UsagePercent))
-			} else {
-				parts = append(parts, "usage unknown (no metrics-server)")
-			}
-			switch {
-			case m.RequestsLoading:
-				parts = append(parts, "requests still loading")
-			case m.RequestsUnavailable:
-				parts = append(parts, "requests unknown (no access to Pods)")
-			default:
-				parts = append(parts, fmt.Sprintf("%s requested (%d%%)", format(s.RequestsMillis), s.RequestPercent))
-			}
-			ui.Text(c, strings.Join(parts, " · ")).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-		})
-	}
-	row("CPU", m.CPU, formatMillicores)
-	row("Memory", m.Memory, func(mib int64) string { return formatBytes(float64(mib) * 1024 * 1024) })
-}
-
 func formatMillicores(m int64) string {
 	if m >= 1000 {
 		return trimFloat(float64(m)/1000) + " cores"
@@ -235,59 +135,6 @@ func formatBytes(b float64) string {
 func trimFloat(f float64) string {
 	s := fmt.Sprintf("%.1f", f)
 	return strings.TrimSuffix(s, ".0")
-}
-
-func podPhases(c *ui.Context, tk *theme.Tokens, d Dashboard) {
-	p := d.ResourceCounts.Pods
-	other := p.Total - p.Running - p.Pending - p.Failed - p.Succeeded
-	type part struct {
-		label string
-		n     int
-		color ui.Color
-	}
-	parts := []part{
-		{"Running", p.Running, tk.Success},
-		{"Pending", p.Pending, tk.Warning},
-		{"Failed", p.Failed, tk.Error},
-		{"Succeeded", p.Succeeded, tk.Info},
-		{"Other", max(other, 0), tk.TextQuaternary},
-	}
-	if p.Total == 0 {
-		ui.Text(c, "No Pods.").TextColor(tk.TextSecondary)
-		return
-	}
-	values := make([]float64, len(parts))
-	for i, x := range parts {
-		values[i] = float64(x.n)
-	}
-	slices := chart.Pie(values, 0.02)
-	ui.Row(c).Gap(24).AlignItems(ui.Center).Children(func() {
-		const size, outer, inner = 140, 68, 46
-		ui.Box(c).Size(size, size).Shrink(0).Label(fmt.Sprintf("%d Pods", p.Total)).Draw(func(pt *ui.Painter, r ui.Rect) {
-			for i, s := range slices {
-				if values[i] > 0 {
-					pt.FillPath(chart.Sector(r.X+size/2, r.Y+size/2, inner, outer, s), parts[i].color)
-				}
-			}
-		}).Children(func() {
-			ui.Column(c).Fill().Center().Children(func() {
-				ui.Text(c, fmt.Sprint(p.Total)).FontSize(22).Bold()
-				ui.Text(c, "Pods").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-			})
-		})
-		ui.Column(c).Gap(6).Children(func() {
-			for _, x := range parts {
-				if x.n == 0 {
-					continue
-				}
-				ui.Row(c.Key(x.label)).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(10, 10).Radius(5).Background(x.color)
-					ui.Text(c, x.label).Width(90)
-					ui.Text(c, fmt.Sprint(x.n)).Bold()
-				})
-			}
-		})
-	})
 }
 
 func (a *App) problemList(c *ui.Context, tk *theme.Tokens, problems []DashboardProblem) {
@@ -383,42 +230,20 @@ func ago(t time.Time) string {
 	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }
 
-func workloadCounts(c *ui.Context, tk *theme.Tokens, d Dashboard) {
-	rc := d.ResourceCounts
-	type row struct {
-		label   string
-		total   int
-		ok, bad int
-		okWord  string
-		badWord string
-	}
-	rows := []row{
-		{"Deployments", rc.Deployments.Total, rc.Deployments.Available, rc.Deployments.Unavailable, "available", "unavailable"},
-		{"StatefulSets", rc.StatefulSets.Total, rc.StatefulSets.Ready, rc.StatefulSets.Unready, "ready", "not ready"},
-		{"DaemonSets", rc.DaemonSets.Total, rc.DaemonSets.Ready, rc.DaemonSets.Unready, "ready", "not ready"},
-		{"Jobs", rc.Jobs.Total, rc.Jobs.Succeeded, rc.Jobs.Failed, "succeeded", "failed"},
-		{"CronJobs", rc.CronJobs.Total, rc.CronJobs.Active, rc.CronJobs.Suspended, "active", "suspended"},
-		{"PersistentVolumeClaims", rc.PVCs.Total, rc.PVCs.Bound, rc.PVCs.Pending, "bound", "pending"},
-	}
-	ui.Grid(c).ColumnTracks(ui.Fr(1).Min(160), ui.Fixed(60), ui.Fr(2)).GapX(16).GapY(8).AlignItems(ui.Center).Children(func() {
-		for _, r := range rows {
-			ui.Text(c, r.label)
-			ui.Text(c, fmt.Sprint(r.total)).Bold()
-			ui.Row(c).Gap(8).Children(func() {
-				if r.ok > 0 {
-					display.Tag(c, fmt.Sprintf("%d %s", r.ok, r.okWord), display.TagProps{Color: display.TagSuccess})
-				}
-				if r.bad > 0 {
-					color := display.TagError
-					if r.badWord == "suspended" || r.badWord == "pending" {
-						color = display.TagWarning
-					}
-					display.Tag(c, fmt.Sprintf("%d %s", r.bad, r.badWord), display.TagProps{Color: color})
-				}
-			})
-		}
-		ui.Text(c, "Services · Ingresses · ConfigMaps · Secrets").TextColor(tk.TextSecondary)
-		ui.Box(c)
-		ui.Text(c, fmt.Sprintf("%d · %d · %d · %d", rc.Services, rc.Ingresses, rc.ConfigMaps, rc.Secrets)).TextColor(tk.TextSecondary)
-	})
+// pageIcons are the icons the web UI heads its pages with.
+var pageIcons = map[string]func() *ui.SVG{
+	"Helm":              lucide.ShipWheel,
+	"Topology":          lucide.Network,
+	"Timeline":          lucide.Clock,
+	"Best practices":    lucide.ClipboardCheck,
+	"Upgrade impact":    lucide.CircleArrowUp,
+	"Capacity":          lucide.Gauge,
+	"Capacity overview": lucide.Server,
+	"Databases":         lucide.Database,
+	"Backup & restore":  lucide.ArchiveRestore,
+	"kagent":            lucide.Bot,
+	"Agent Sandbox":     lucide.Boxes,
+	"Agent Substrate":   lucide.Bot,
+	"Gitea Actions":     lucide.Workflow,
+	"AI investigations": lucide.Sparkles,
 }

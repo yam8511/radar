@@ -51,11 +51,12 @@ type Dashboard struct {
 		RequestsUnavailable bool           `json:"requestsUnavailable"`
 		RequestsLoading     bool           `json:"requestsLoading"`
 	} `json:"metrics"`
-	DeferredLoading  bool     `json:"deferredLoading"`
-	PartialData      []string `json:"partialData"`
-	AccessRestricted bool     `json:"accessRestricted"`
-	NodesFailed      bool     `json:"nodesFailed"`
-	NodesUncollected bool     `json:"nodesUncollected"`
+	NodePools        *DashboardNodePools `json:"nodePools"`
+	DeferredLoading  bool                `json:"deferredLoading"`
+	PartialData      []string            `json:"partialData"`
+	AccessRestricted bool                `json:"accessRestricted"`
+	NodesFailed      bool                `json:"nodesFailed"`
+	NodesUncollected bool                `json:"nodesUncollected"`
 }
 
 // CountSet holds the counters of every resource family; each family fills
@@ -288,4 +289,36 @@ func (c *Client) NodeMetricsHistory(ctx context.Context, name string) (MetricsHi
 
 func sortTimes(ts []time.Time) {
 	slices.SortFunc(ts, func(a, b time.Time) int { return a.Compare(b) })
+}
+
+// DashboardNodePools is the Home's Capacity table: the nodes grouped by
+// pool, as the server groups them.
+type DashboardNodePools struct {
+	Pools     []DashboardNodePool `json:"pools"`
+	PoolCount int                 `json:"poolCount"`
+	Unhealthy int                 `json:"unhealthy"`
+}
+
+type DashboardNodePool struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Source        string   `json:"source"`
+	InstanceTypes []string `json:"instanceTypes"`
+	Versions      []string `json:"versions"`
+	Karpenter     bool     `json:"karpenter"`
+	Counts        struct {
+		Total    int `json:"total"`
+		Ready    int `json:"ready"`
+		NotReady int `json:"notReady"`
+		Cordoned int `json:"cordoned"`
+		Removing int `json:"removing"`
+	} `json:"counts"`
+	CPUUsagePercent      *float64 `json:"cpuUsagePercent"`
+	MemoryUsagePercent   *float64 `json:"memoryUsagePercent"`
+	CPUAllocatableMillis int64    `json:"cpuAllocatableMillis"`
+	MemoryAllocatableMiB int64    `json:"memoryAllocatableMiB"`
+	Nodes                []struct {
+		Name   string `json:"name"`
+		Bucket string `json:"bucket"`
+	} `json:"nodes"`
 }

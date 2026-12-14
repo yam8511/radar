@@ -147,7 +147,7 @@ func (a *App) cnpgClusters(c *ui.Context, tk *theme.Tokens) {
 	v.clusterTable.Selected = &v.clusterSel
 	v.clusterTable.Key = func(i int) any { return rows[i].Namespace + "/" + rows[i].Name }
 	before := v.clusterSel
-	ui.Table(c, &v.clusterTable, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &v.clusterTable), webCols(cols), len(rows), func(row, col int) {
 		r := rows[row]
 		switch col {
 		case 0:
@@ -252,7 +252,7 @@ func (a *App) cnpgBackups(c *ui.Context, tk *theme.Tokens) {
 	v.backupTable.Selected = &v.backupSel
 	v.backupTable.Key = func(i int) any { return backups[i].GetNamespace() + "/" + backups[i].GetName() }
 	before := v.backupSel
-	ui.Table(c, &v.backupTable, cols, len(backups), func(row, col int) {
+	ui.Table(c, webTable(c, &v.backupTable), webCols(cols), len(backups), func(row, col int) {
 		b := backups[row]
 		switch col {
 		case 0:
@@ -328,7 +328,7 @@ func (a *App) cnpgSchedules(c *ui.Context, tk *theme.Tokens) {
 	v.scheduleTable.Selected = &v.scheduleSel
 	v.scheduleTable.Key = func(i int) any { return scheds[i].GetNamespace() + "/" + scheds[i].GetName() }
 	before := v.scheduleSel
-	ui.Table(c, &v.scheduleTable, cols, len(scheds), func(row, col int) {
+	ui.Table(c, webTable(c, &v.scheduleTable), webCols(cols), len(scheds), func(row, col int) {
 		s := scheds[row]
 		switch col {
 		case 0:
@@ -419,7 +419,7 @@ func (a *App) cnpgPoolers(c *ui.Context, tk *theme.Tokens) {
 	v.poolerTable.Selected = &v.poolerSel
 	v.poolerTable.Key = func(i int) any { return poolers[i].GetNamespace() + "/" + poolers[i].GetName() }
 	before := v.poolerSel
-	ui.Table(c, &v.poolerTable, cols, len(poolers), func(row, col int) {
+	ui.Table(c, webTable(c, &v.poolerTable), webCols(cols), len(poolers), func(row, col int) {
 		p := poolers[row]
 		switch col {
 		case 0:

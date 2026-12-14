@@ -10,7 +10,7 @@ func TestHomePageShowsTheSummaryAndOpensProblems(t *testing.T) {
 	h := newHarness(t)
 	h.app.setKind(pageHome)
 	h.settle()
-	for _, want := range []string{"kind-demo · kind · v1.31", "2/3", "CrashLoopBackOff", "500m used (12%) · 1 cores requested (25%)"} {
+	for _, want := range []string{"Kubernetes v1.31", "nodes, all ready", "2/3", "CrashLoopBackOff", "25%  1 / 4 cpu", "ACTIVE ISSUES"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("Home lacks %q; texts %q", want, h.tt.Texts())
 		}
@@ -64,7 +64,7 @@ func TestTimelinePageListsAndFiltersEvents(t *testing.T) {
 	if !h.tt.HasText("2 events in the last 1h") || !h.tt.HasText("back-off restarting") {
 		t.Fatalf("texts %q", h.tt.Texts())
 	}
-	h.app.tl.onlyProblems = true
+	h.app.tl.filter = filterProblems
 	if got := len(h.app.tl.shown()); got != 1 {
 		t.Fatalf("problems only shows %d events", got)
 	}
@@ -183,5 +183,25 @@ func TestLayoutTopologyKeepsNamespacesApart(t *testing.T) {
 	}
 	if len(l.Edges) != 2 {
 		t.Fatalf("links across namespaces are not drawn: %d", len(l.Edges))
+	}
+}
+
+func TestTopologyFiltersHideKinds(t *testing.T) {
+	h := newHarness(t)
+	h.app.setKind(pageTopology)
+	h.settle()
+	if err := h.tt.Click("Hide All"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if len(h.app.topo.layout.Pos) != 0 || !h.tt.HasText("Showing 0 of 2 resources") {
+		t.Fatalf("hide all left %d drawn; texts %q", len(h.app.topo.layout.Pos), h.tt.Texts())
+	}
+	if err := h.tt.Click("Show All"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	if len(h.app.topo.layout.Pos) != 2 {
+		t.Fatalf("show all drew %d", len(h.app.topo.layout.Pos))
 	}
 }

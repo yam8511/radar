@@ -318,7 +318,7 @@ func (a *App) veleroSchedules(c *ui.Context, tk *theme.Tokens, scheds []vel.Sche
 	v.schedTable.Key = func(i int) any { return scheds[i].Namespace + "/" + scheds[i].Name }
 	before := v.schedSel
 	now := time.Now()
-	t := ui.Table(c, &v.schedTable, cols, len(scheds), func(row, col int) {
+	t := ui.Table(c, webTable(c, &v.schedTable), webCols(cols), len(scheds), func(row, col int) {
 		s := scheds[row]
 		switch col {
 		case 0:
@@ -396,7 +396,7 @@ func (a *App) veleroLocations(c *ui.Context, tk *theme.Tokens) {
 	}
 	v.locTable.Key = func(i int) any { return locs[i].Namespace + "/" + locs[i].Name }
 	before := v.locSel
-	ui.Table(c, &v.locTable, cols, len(locs), func(row, col int) {
+	ui.Table(c, webTable(c, &v.locTable), webCols(cols), len(locs), func(row, col int) {
 		l := locs[row]
 		switch col {
 		case 0:
@@ -551,7 +551,7 @@ func (a *App) veleroRunList(c *ui.Context, tk *theme.Tokens, r *veleroRunList) {
 	r.table.Key = func(i int) any { return rows[i].UID }
 	before := r.selected
 	now := time.Now()
-	ui.Table(c, &r.table, cols, len(rows), func(row, col int) {
+	ui.Table(c, webTable(c, &r.table), webCols(cols), len(rows), func(row, col int) {
 		run := rows[row]
 		if !backups && col >= 2 {
 			col += 10
