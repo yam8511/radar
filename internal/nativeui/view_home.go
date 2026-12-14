@@ -22,10 +22,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.timelinePage(c, tk)
 	case pageHelm:
 		a.helmPage(c, tk)
-	case pageAudit:
-		a.auditPage(c, tk)
-	case pageUpgrade:
-		a.upgradePage(c, tk)
+	case pageAudit, pageUpgrade:
+		a.checksPage(c, tk)
 	case pageKagent:
 		a.kagentPage(c, tk)
 	case pageSandbox:

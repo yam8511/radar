@@ -2,10 +2,10 @@ package nativeui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
@@ -14,17 +14,13 @@ import (
 	"github.com/skyhook-io/radar/pkg/resourceapi"
 )
 
-var sectionIcons = map[string]func() *ui.SVG{
-	"Workloads":     lucide.Boxes,
-	"Networking":    lucide.Network,
-	"Configuration": lucide.Settings,
-	"Storage":       lucide.HardDrive,
-	"Cluster":       lucide.Server,
-}
-
 // View builds the whole window for one frame.
 func (a *App) View(c *ui.Context) {
-	theme.Apply(c)
+	cfg := radarConfig()
+	if !a.shell.themeChosen() {
+		a.shell.dark = c.Theme().Dark
+	}
+	c.SetTheme(cfg.Theme(a.shell.dark))
 	tk := theme.TokensOf(c)
 	if a.toast != "" {
 		feedback.ShowToast(c, feedback.ToastProps{Title: a.toast, Type: feedback.ToastError})
@@ -34,107 +30,25 @@ func (a *App) View(c *ui.Context) {
 		feedback.ShowToast(c, feedback.ToastProps{Title: a.notice, Type: feedback.ToastSuccess})
 		a.notice = ""
 	}
-	ui.Column(c).Fill().Background(tk.BgLayout).Children(func() {
-		a.header(c, tk)
-		ui.Split(c, &a.sidebarWidth, func() { a.sidebar(c) }, func() { a.main(c, tk) }).
-			SplitLimits(ui.SplitLimits{FirstMin: 180, FirstMax: 360}).Grow(1).Basis(0).MinHeight(0)
-		a.statusBar(c, tk)
+	ui.Column(c).Fill().Background(a.pal().Base).Children(func() {
+		ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			a.navRail(c, tk)
+			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				a.topBar(c, tk)
+				ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+					if a.railView() == viewResources {
+						a.resourcesSidebar(c)
+					}
+					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.main(c, tk) })
+				})
+			})
+		})
 		a.actionDialogView(c, tk)
 		a.rerunDialog(c, tk)
 		a.aiConsentDialog(c, tk)
 		a.mcpDialogView(c, tk)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
-}
-
-func (a *App) header(c *ui.Context, tk *theme.Tokens) {
-	ui.Row(c).Shrink(0).Height(48).PaddingX(12).Gap(12).AlignItems(ui.Center).
-		Background(tk.BgContainer).BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, lucide.Radar()).FontSize(20).TextColor(tk.Primary)
-			ui.Text(c, "Radar").FontSize(tk.FontSizeLG).Bold()
-		})
-		ui.Box(c).Grow(1)
-
-		ctxOpts := make([]field.SelectOption, 0, len(a.contexts))
-		for _, x := range a.contexts {
-			ctxOpts = append(ctxOpts, field.SelectOption{Value: x.Name, Label: x.Name})
-		}
-		chosen := a.context
-		ui.Box(c.Key("context")).Width(280).Children(func() {
-			if field.Select(c, &chosen, field.SelectProps{
-				Options: ctxOpts, Placeholder: "Context", Size: theme.Small, Disabled: a.switching || len(ctxOpts) < 2,
-			}).Changed() && chosen != a.context {
-				a.switchContext(chosen)
-			}
-		})
-
-		nsOpts := []field.SelectOption{{Value: allNamespaces, Label: allNamespaces}}
-		for _, n := range a.namespaces {
-			nsOpts = append(nsOpts, field.SelectOption{Value: n, Label: n})
-		}
-		ns := a.namespace
-		ui.Box(c.Key("namespace")).Width(220).Children(func() {
-			if field.Select(c, &ns, field.SelectProps{
-				Options: nsOpts, Size: theme.Small, Disabled: a.item.Cluster && a.page == "",
-			}).Changed() && ns != a.namespace {
-				a.setNamespace(ns)
-			}
-		})
-
-		if action.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Title: "Refresh"}).Clicked() {
-			a.Refresh()
-		}
-	})
-}
-
-func (a *App) sidebar(c *ui.Context) {
-	selected := a.item.ID()
-	if a.page != "" {
-		selected = a.page
-	}
-	if ui.Sidebar(c, &selected, func() {
-		ui.SidebarSection(c.Key("section:Overview"), "Overview", &a.overviewOpen, func() {
-			for _, p := range pageItems {
-				if p.ID == pageVelero && !a.veleroInstalled() {
-					continue
-				}
-				if p.ID == pageCNPG && !a.cnpgInstalled() {
-					continue
-				}
-				if p.ID == pageKagent && !a.kagentInstalled() {
-					continue
-				}
-				if p.ID == pageSandbox && !a.sandboxInstalled() {
-					continue
-				}
-				if p.ID == pageSubstrate && !a.substrateInstalled() {
-					continue
-				}
-				ui.SidebarItem(c, p.ID, p.Icon(), p.Label)
-			}
-		})
-		for _, s := range a.catalog.Sections() {
-			icon := sectionIcons[s.Title]
-			if s.CRD {
-				icon = lucide.Layers
-			}
-			ui.SidebarSection(c.Key("section:"+s.Title), s.Title, a.sectionOpen(s), func() {
-				for _, it := range s.Items {
-					var svg *ui.SVG
-					if icon != nil {
-						svg = icon()
-					}
-					row := ui.SidebarItem(c, it.ID(), svg, it.Label)
-					if it.ID() == a.item.ID() && !a.loading && a.listErr == nil {
-						row.Children(func() { ui.Badge(c, fmt.Sprint(len(a.list.Items))) })
-					}
-				}
-			})
-		}
-	}).Fill().Changed() {
-		a.setKind(selected)
-	}
 }
 
 func (a *App) main(c *ui.Context, tk *theme.Tokens) {
@@ -152,43 +66,50 @@ func (a *App) main(c *ui.Context, tk *theme.Tokens) {
 
 func (a *App) listPane(c *ui.Context, tk *theme.Tokens) {
 	item := a.item
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, item.Label).FontSize(20).Bold()
-				if item.CRD {
-					ui.Text(c, item.Group).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-				}
+	p := a.pal()
+	ui.Column(c).Fill().Children(func() {
+		// The web UI's toolbar: no title, the kind is the one chosen in the sidebar.
+		ui.Row(c.Key("toolbar")).Shrink(0).PaddingX(16).PaddingY(10).Gap(12).AlignItems(ui.Center).
+			BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+			ui.Box(c).Width(380).Children(func() {
+				field.SearchBar(c, &a.query, field.SearchBarProps{Placeholder: "Search...", ShortKey: "mod+f", Loading: a.loading})
 			})
-			if a.loading {
-				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+			if item.CRD {
+				ui.Text(c, item.Group).FontSize(12).TextColor(p.Text3).Font(fontMono)
 			}
 			ui.Box(c).Grow(1)
-			ui.Box(c).Width(280).Children(func() {
-				field.SearchBar(c, &a.query, field.SearchBarProps{Placeholder: "Filter by name or namespace", ShortKey: "mod+f", Size: theme.Small})
+			dot, label := p.TextDisabled, "Refreshing every 30s"
+			if a.live {
+				dot, label = p.Success, "Auto-updating"
+			}
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(dot)
+				ui.Text(c, label).FontSize(12).TextColor(p.Text2)
 			})
 		})
+		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Gap(12).Children(func() {
 
-		if a.connErr == nil && a.conn.State != "" && a.conn.State != "connected" {
-			msg := "Connecting to " + a.conn.Context
-			typ := feedback.Info
-			if a.conn.State == "disconnected" {
-				msg, typ = "Not connected to "+a.conn.Context, feedback.Error
+			if a.connErr == nil && a.conn.State != "" && a.conn.State != "connected" {
+				msg := "Connecting to " + a.conn.Context
+				typ := feedback.Info
+				if a.conn.State == "disconnected" {
+					msg, typ = "Not connected to "+a.conn.Context, feedback.Error
+				}
+				desc := a.conn.Error
+				if desc == "" {
+					desc = a.conn.Progress
+				}
+				feedback.Alert(c, msg, feedback.AlertProps{Type: typ, Description: desc, Selectable: true})
 			}
-			desc := a.conn.Error
-			if desc == "" {
-				desc = a.conn.Progress
+			if a.listErr != nil && !(IsUnavailable(a.listErr) && a.conn.State != "connected") {
+				feedback.Alert(c, "Could not list "+item.Label, feedback.AlertProps{Type: feedback.Error, Description: a.listErr.Error(), Selectable: true})
 			}
-			feedback.Alert(c, msg, feedback.AlertProps{Type: typ, Description: desc, Selectable: true})
-		}
-		if a.listErr != nil && !(IsUnavailable(a.listErr) && a.conn.State != "connected") {
-			feedback.Alert(c, "Could not list "+item.Label, feedback.AlertProps{Type: feedback.Error, Description: a.listErr.Error(), Selectable: true})
-		}
-		if note := coverageNote(a.list.Coverage); note != "" {
-			feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
-		}
+			if note := coverageNote(a.list.Coverage); note != "" {
+				feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
+			}
 
-		a.resourceTable(c, tk, item)
+			a.resourceTable(c, tk, item)
+		})
 	})
 }
 
@@ -221,16 +142,18 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 		return
 	}
 
-	cols := []ui.TableColumn{{Title: "Name", Sortable: true, MinWidth: 160}}
+	cols := []ui.TableColumn{webColumn("Name", 0, true)}
+	cols[0].MinWidth = 160
 	showNS := !item.Cluster
 	if showNS {
-		cols = append(cols, ui.TableColumn{Title: "Namespace", Width: 160, Sortable: true})
+		cols = append(cols, webColumn("Namespace", 160, true))
 	}
-	cols = append(cols, ui.TableColumn{Title: "Status", Width: 150, Sortable: true})
+	cols = append(cols, webColumn("Status", 150, true))
 	for _, n := range extra {
-		cols = append(cols, ui.TableColumn{Title: n, Width: 120, Sortable: true})
+		cols = append(cols, webColumn(n, 120, true))
 	}
-	cols = append(cols, ui.TableColumn{Title: "Age", Width: 70, Align: ui.End, Sortable: true})
+	cols = append(cols, webColumn("Age", 80, true))
+	a.styleTable(&a.table)
 
 	// An object opened from Related has no row chosen yet: mark its row,
 	// without reopening it.
@@ -287,37 +210,23 @@ func statusTag(c *ui.Context, status string, tone Tone) {
 	if status == "" {
 		return
 	}
-	display.Tag(c, status, display.TagProps{Color: toneColor(tone), Size: theme.Small})
+	webBadge(c, status, tone)
 }
 
-func (a *App) statusBar(c *ui.Context, tk *theme.Tokens) {
-	ui.Row(c).Shrink(0).Height(26).PaddingX(12).Gap(12).AlignItems(ui.Center).
-		FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).
-		Background(tk.BgContainer).BorderWidth(1, 0, 0, 0).BorderColor(tk.BorderSecondary).Children(func() {
-		dot := tk.TextTertiary
-		label := "Starting…"
-		switch a.conn.State {
-		case "connected":
-			dot, label = tk.Success, "Connected"
-		case "connecting":
-			dot, label = tk.Warning, "Connecting"
-		case "disconnected":
-			dot, label = tk.Error, "Disconnected"
-		}
-		ui.Box(c).Size(8, 8).Radius(4).Background(dot)
-		ui.Text(c, label)
-		if a.conn.Context != "" {
-			ui.Text(c, a.conn.Context).SingleLine()
-		}
-		ui.Box(c).Grow(1)
-		if note := forwardsNote(a.forwards); note != "" {
-			ui.Text(c, note)
-		}
-		if a.live {
-			ui.Text(c, "Live updates").Tooltip("Following the cluster's changes as they happen")
-		} else {
-			ui.Text(c, "Refreshing every 30s").Tooltip("The live event stream is not open; Radar retries it")
-		}
-		ui.Text(c, "Radar "+a.version)
-	})
+// webColumn is a column headed as the web UI's tables head theirs: in
+// capitals. The ID keeps the title as written, for the sort.
+func webColumn(title string, width float32, sortable bool) ui.TableColumn {
+	return ui.TableColumn{ID: title, Title: strings.ToUpper(title), Width: width, Sortable: sortable}
+}
+
+// styleTable gives a table the web UI's density (px-3.5 py-2.5 cells, a
+// 12px header) and its brand-tinted selection.
+func (a *App) styleTable(s *ui.ListState) {
+	p := a.pal()
+	s.RowHeight = 46
+	s.SelectionColor = p.SelectionStrong
+	s.SelectionTextColor = p.Text
+	s.HeaderCell = func(cell ui.Element, _ int) {
+		cell.FontSize(12).LetterSpacing(0.3).PaddingX(14)
+	}
 }

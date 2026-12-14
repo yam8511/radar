@@ -45,9 +45,11 @@ type fakeAPI struct {
 	substrateQuery string
 	helmUntracked  bool // the web release has no recorded chart source until one is put
 	aiConsented    map[string]bool
-	aiStatus       string // the run's status once its stream has been read
+	aiStatus       string          // the run's status once its stream has been read
 	denied         map[string]bool // "exec/<namespace>" or "helmWrite/<namespace>" the capabilities refuse
 	capsAsked      []string        // the namespace of each capabilities read
+	theme          string          // the theme saved in /api/settings
+	themePuts      []string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -93,6 +95,17 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/api/connection":
 		write(map[string]any{"state": "connected", "context": "kind-demo", "connectionId": "conn-1"})
+	case p == "/api/settings" && r.Method == http.MethodPut:
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if th, ok := body["theme"].(string); ok {
+			f.themePuts = append(f.themePuts, th)
+		}
+		write(map[string]any{})
+	case p == "/api/settings":
+		write(map[string]any{"theme": f.theme, "pinnedKinds": []map[string]any{{"name": "deployments", "kind": "Deployment", "group": "apps"}}})
+	case p == "/api/resource-counts":
+		write(map[string]any{"counts": map[string]int{"Pod": 2, "apps/Deployment": 1, "Service": 0}, "unavailable": []string{"coordination.k8s.io/Lease"}})
 	case p == "/api/capabilities":
 		ns := r.URL.Query().Get("namespace")
 		f.capsAsked = append(f.capsAsked, ns)
@@ -462,7 +475,7 @@ func (h *harness) until(what string, cond func() bool) {
 
 func TestWindowListsPodsWithStatus(t *testing.T) {
 	h := newHarness(t)
-	for _, want := range []string{"Pods", "web-1", "api-1", "CrashLoopBackOff", "Connected", "kind-demo"} {
+	for _, want := range []string{"Pod", "web-1", "api-1", "CrashLoopBackOff", "Connected", "kind-demo"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("missing %q; texts %q", want, h.tt.Texts())
 		}
@@ -542,13 +555,13 @@ func TestEventsTabShowsOnlyThisObjectsEvents(t *testing.T) {
 
 func TestCRDsAreListedWithTheirGroup(t *testing.T) {
 	h := newHarness(t)
-	h.tt.SetSize(1280, 1600)
+	h.tt.SetSize(1280, 2400)
 	h.tt.Frame()
-	if err := h.tt.Click("cert-manager.io"); err != nil { // opens the closed section
+	if err := h.tt.Click("Cert Manager"); err != nil { // opens the closed category
 		t.Fatal(err)
 	}
 	h.settle()
-	if err := h.tt.Click("Certificates"); err != nil {
+	if err := h.tt.Click("Certificate"); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
@@ -579,9 +592,9 @@ func TestNamespaceFilterIsSentToTheList(t *testing.T) {
 
 func TestDeniedListShowsTheServerError(t *testing.T) {
 	h := newHarness(t)
-	h.tt.SetSize(1280, 1400)
+	h.tt.SetSize(1280, 2400)
 	h.tt.Frame()
-	if err := h.tt.Click("Nodes"); err != nil {
+	if err := h.tt.Click("Node"); err != nil {
 		t.Fatal(err)
 	}
 	h.settle()
@@ -618,8 +631,8 @@ func TestStreamedChangeReloadsTheListAndOpenObject(t *testing.T) {
 	h.api.push <- "event: k8s_event\ndata: {\"kind\":\"Pod\",\"namespace\":\"default\",\"name\":\"web-1\",\"operation\":\"update\"}\n\n"
 	h.until("the list to reload", func() bool { return h.api.hits("/api/resources/pods") > lists })
 	h.until("the object to reload", func() bool { return h.api.hits("/api/resources/pods/default/web-1") > gets })
-	if !h.tt.HasText("Live updates") {
-		t.Errorf("status bar should say updates are live; texts %q", h.tt.Texts())
+	if !h.tt.HasText("Auto-updating") {
+		t.Errorf("the toolbar should say updates are live; texts %q", h.tt.Texts())
 	}
 }
 

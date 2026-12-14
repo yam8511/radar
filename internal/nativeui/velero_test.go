@@ -204,7 +204,7 @@ func TestVeleroSmallReadings(t *testing.T) {
 
 func TestVeleroPageOnlyWhereVeleroIsServed(t *testing.T) {
 	h := newHarness(t)
-	if h.tt.HasText("Backup & restore") {
+	if h.tt.HasText("Velero") {
 		t.Fatal("the Velero page is offered on a cluster without Velero")
 	}
 	h.api.mu.Lock()
@@ -212,7 +212,7 @@ func TestVeleroPageOnlyWhereVeleroIsServed(t *testing.T) {
 	h.api.mu.Unlock()
 	h.app.refreshCluster()
 	h.settle()
-	if !h.tt.HasText("Backup & restore") {
+	if !h.tt.HasText("Velero") {
 		t.Fatalf("no Velero page; texts %q", h.tt.Texts())
 	}
 }
@@ -224,7 +224,7 @@ func TestVeleroOverviewAndRunLists(t *testing.T) {
 	h.api.mu.Unlock()
 	h.app.refreshCluster()
 	h.settle()
-	if err := h.tt.Click("Backup & restore"); err != nil {
+	if err := h.tt.Click("Velero"); err != nil {
 		t.Fatal(err)
 	}
 	h.until("the workspace", func() bool { return h.app.velero.loaded })

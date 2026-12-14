@@ -21,7 +21,7 @@ func (a *App) auditPage(c *ui.Context, tk *theme.Tokens) {
 		sub = fmt.Sprintf("%d checks passing · %d warnings · %d high", s.Passing, s.Warning, s.Danger)
 	}
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		pageHeader(c, tk, "Audit", sub, v.loading, nil)
+		pageHeader(c, tk, "Best practices", sub, v.loading, nil)
 		if v.err != nil {
 			feedback.Alert(c, "Could not run the audit", feedback.AlertProps{Type: feedback.Error, Description: v.err.Error(), Selectable: true})
 		}

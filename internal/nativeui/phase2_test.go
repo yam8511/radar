@@ -2,28 +2,44 @@ package nativeui
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-func TestCRDSectionsGroupListableCRDs(t *testing.T) {
-	secs := CRDSections([]APIResource{
+func TestCategorizeMatchesTheWebSidebar(t *testing.T) {
+	secs := categorize([]APIResource{
 		{Group: "cert-manager.io", Kind: "Issuer", Name: "issuers", Namespaced: true, IsCRD: true, Verbs: []string{"list"}},
 		{Group: "cert-manager.io", Kind: "Certificate", Name: "certificates", Namespaced: true, IsCRD: true, Verbs: []string{"list"}},
 		{Group: "cert-manager.io", Kind: "Certificate", Name: "certificates", Namespaced: true, IsCRD: true, Verbs: []string{"list"}},
 		{Group: "argoproj.io", Kind: "Application", Name: "applications", Namespaced: true, IsCRD: true, Verbs: []string{"get"}},
-		{Group: "apps", Kind: "Deployment", Name: "deployments", Namespaced: true, Verbs: []string{"list"}},
-		{Group: "x.io", Kind: "Policy", Name: "policies", IsCRD: true, Verbs: []string{"list"}},
+		{Group: "", Kind: "Endpoints", Name: "endpoints", Namespaced: true, Verbs: []string{"list"}},
+		{Group: "metrics.k8s.io", Kind: "PodMetrics", Name: "pods", Namespaced: true, Verbs: []string{"list"}},
+		{Group: "policies.example.io", Kind: "Policy", Name: "policies", IsCRD: true, Verbs: []string{"list"}},
 	})
-	if len(secs) != 2 || secs[0].Title != "cert-manager.io" || secs[1].Title != "x.io" {
-		t.Fatalf("sections %+v", secs)
+	var titles []string
+	byTitle := map[string]KindSection{}
+	for _, s := range secs {
+		titles = append(titles, s.Title)
+		byTitle[s.Title] = s
 	}
-	if got := secs[0].Items; len(got) != 2 || got[0].Label != "Certificates" || !got[0].CRD || got[0].groupParam() != "cert-manager.io" {
+	want := []string{"Workloads", "Networking", "Configuration", "Storage", "Access Control", "Cluster", "Cert Manager", "Example Policies"}
+	if !slices.Equal(titles, want) {
+		t.Fatalf("titles %q, want %q", titles, want)
+	}
+	var kinds []string
+	for _, it := range byTitle["Networking"].Items {
+		kinds = append(kinds, it.Label)
+	}
+	if !slices.Equal(kinds, []string{"Endpoints", "EndpointSlice", "Ingress", "IngressClass", "NetworkPolicy", "Service"}) {
+		t.Fatalf("networking %q", kinds)
+	}
+	if got := byTitle["Cert Manager"].Items; len(got) != 2 || got[0].Label != "Certificate" || !got[0].CRD || got[0].groupParam() != "cert-manager.io" {
 		t.Fatalf("items %+v", got)
 	}
-	if p := secs[1].Items[0]; p.Label != "Policies" || !p.Cluster {
+	if p := byTitle["Example Policies"].Items[0]; p.Label != "Policy" || !p.Cluster {
 		t.Fatalf("cluster CRD %+v", p)
 	}
 }

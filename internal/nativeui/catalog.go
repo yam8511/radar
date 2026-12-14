@@ -1,8 +1,6 @@
 package nativeui
 
 import (
-	"slices"
-	"sort"
 	"strings"
 )
 
@@ -58,70 +56,6 @@ type KindSection struct {
 	CRD bool
 }
 
-var builtinCatalog = []KindSection{
-	{Title: "Workloads", Items: []KindItem{
-		{Resource: "pods", Kind: "Pod", Label: "Pods"},
-		{Resource: "deployments", Kind: "Deployment", Group: "apps", Version: "v1", Label: "Deployments"},
-		{Resource: "statefulsets", Kind: "StatefulSet", Group: "apps", Version: "v1", Label: "StatefulSets"},
-		{Resource: "daemonsets", Kind: "DaemonSet", Group: "apps", Version: "v1", Label: "DaemonSets"},
-		{Resource: "replicasets", Kind: "ReplicaSet", Group: "apps", Version: "v1", Label: "ReplicaSets"},
-		{Resource: "jobs", Kind: "Job", Group: "batch", Version: "v1", Label: "Jobs"},
-		{Resource: "cronjobs", Kind: "CronJob", Group: "batch", Version: "v1", Label: "CronJobs"},
-	}},
-	{Title: "Networking", Items: []KindItem{
-		{Resource: "services", Kind: "Service", Label: "Services"},
-		{Resource: "ingresses", Kind: "Ingress", Group: "networking.k8s.io", Version: "v1", Label: "Ingresses"},
-		{Resource: "networkpolicies", Kind: "NetworkPolicy", Group: "networking.k8s.io", Version: "v1", Label: "NetworkPolicies"},
-	}},
-	{Title: "Configuration", Items: []KindItem{
-		{Resource: "configmaps", Kind: "ConfigMap", Label: "ConfigMaps"},
-		{Resource: "secrets", Kind: "Secret", Label: "Secrets"},
-		{Resource: "horizontalpodautoscalers", Kind: "HorizontalPodAutoscaler", Group: "autoscaling", Version: "v2", Label: "HPAs"},
-		{Resource: "serviceaccounts", Kind: "ServiceAccount", Label: "ServiceAccounts"},
-	}},
-	{Title: "Storage", Items: []KindItem{
-		{Resource: "persistentvolumeclaims", Kind: "PersistentVolumeClaim", Label: "PersistentVolumeClaims"},
-		{Resource: "persistentvolumes", Kind: "PersistentVolume", Label: "PersistentVolumes", Cluster: true},
-		{Resource: "storageclasses", Kind: "StorageClass", Group: "storage.k8s.io", Version: "v1", Label: "StorageClasses", Cluster: true},
-	}},
-	{Title: "Cluster", Items: []KindItem{
-		{Resource: "nodes", Kind: "Node", Label: "Nodes", Cluster: true},
-		{Resource: "namespaces", Kind: "Namespace", Label: "Namespaces", Cluster: true},
-		{Resource: "events", Kind: "Event", Label: "Events"},
-	}},
-}
-
-// CRDSections groups the custom resources the caller can list by API group.
-func CRDSections(resources []APIResource) []KindSection {
-	byGroup := map[string][]KindItem{}
-	seen := map[string]bool{}
-	for _, r := range resources {
-		if !r.IsCRD || !slices.Contains(r.Verbs, "list") {
-			continue
-		}
-		key := r.Group + "/" + r.Name
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		byGroup[r.Group] = append(byGroup[r.Group], KindItem{
-			Resource: r.Name, Kind: r.Kind, Group: r.Group, Version: r.Version, Label: pluralLabel(r.Kind), Cluster: !r.Namespaced, CRD: true,
-		})
-	}
-	groups := make([]string, 0, len(byGroup))
-	for g := range byGroup {
-		groups = append(groups, g)
-	}
-	sort.Strings(groups)
-	out := make([]KindSection, 0, len(groups))
-	for _, g := range groups {
-		items := byGroup[g]
-		sort.Slice(items, func(i, j int) bool { return items[i].Label < items[j].Label })
-		out = append(out, KindSection{Title: g, Items: items, CRD: true})
-	}
-	return out
-}
-
 // Catalog is what the sidebar lists: the built-in kinds, then the CRDs.
 type Catalog struct {
 	sections []KindSection
@@ -132,14 +66,14 @@ type Catalog struct {
 
 func NewCatalog(resources []APIResource) Catalog {
 	return Catalog{
-		sections: append(slices.Clone(builtinCatalog), CRDSections(resources)...),
+		sections: categorize(resources),
 		all:      resources,
 	}
 }
 
 func (c Catalog) Sections() []KindSection {
 	if c.sections == nil {
-		return builtinCatalog
+		return categorize(nil)
 	}
 	return c.sections
 }

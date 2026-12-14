@@ -72,6 +72,8 @@ type App struct {
 	actionsOpen bool
 	forwards    []PortForward
 
+	shell shellState
+
 	gitea *giteaState
 	ai    *aiView
 	rerun *rerunState
@@ -172,6 +174,7 @@ func (a *App) sectionOpen(s KindSection) *bool {
 // becomes a delay, not a stale screen.
 func (a *App) Start(ctx context.Context) {
 	a.post(func() {
+		a.loadSettings()
 		a.loadGitea()
 		a.loadAIAgents(false)
 		a.refreshCluster()
@@ -258,6 +261,7 @@ func (a *App) refreshCluster() {
 			if resErr == nil {
 				a.catalog = NewCatalog(resources)
 			}
+			a.loadCounts()
 		})
 	}()
 }
@@ -309,6 +313,7 @@ func (a *App) setNamespace(ns string) {
 	a.selected = -1
 	a.lastSelKey = ""
 	a.reloadList()
+	a.loadCounts()
 	a.loadPage()
 }
 
