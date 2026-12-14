@@ -128,6 +128,9 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			status, tone := statusOf(d.read.Resource, d.item.Kind)
 			statusTag(c, status, tone)
 		}
+		if d.loaded && d.err == nil {
+			a.compareLauncher(c, d)
+		}
 		a.investigateButton(c, d)
 		a.actionsMenu(c, d)
 		action.CopyButton(c, d.name, action.CopyButtonProps{})

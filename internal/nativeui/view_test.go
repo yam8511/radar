@@ -58,8 +58,9 @@ type fakeAPI struct {
 	capsAsked      []string        // the namespace of each capabilities read
 	theme          string          // the theme saved in /api/settings
 	themePuts      []string
-	gpu            bool       // the cluster has GPUs
-	gpuDevQuery    url.Values // the last devices read
+	gpu            bool           // the cluster has GPUs
+	routes         map[string]any // extra GET answers a test adds, by path
+	gpuDevQuery    url.Values     // the last devices read
 }
 
 func newFakeAPI() *fakeAPI {
@@ -100,6 +101,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == "/mcp" || p == "/api/agents" || strings.HasPrefix(p, "/api/diagnose/") {
 		f.serveAI(w, r, p)
+		return
+	}
+	if v, ok := f.routes[p]; ok && r.Method == http.MethodGet {
+		write(v)
 		return
 	}
 	switch {
@@ -325,9 +330,15 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"diff": "@@ -1 +1 @@\n-image: web:1.1\n+image: web:1.2\n"})
 	case p == "/api/helm/releases/default/web/values/diff":
 		write(map[string]any{"diff": ""})
+	case p == "/api/helm/releases/default/web/notes/diff":
+		write(map[string]any{"diff": ""})
+	case p == "/api/helm/releases/default/web/hooks/diff":
+		write(map[string]any{"added": []any{}, "removed": []any{}, "unchanged": []any{},
+			"modified": []any{map[string]any{"name": "web-migrate", "namespace": "default", "kind": "Job", "events": []string{"pre-upgrade"}, "weight": 5, "manifestChanged": true}}})
 	case p == "/api/helm/releases/default/web/resources/diff":
 		write(map[string]any{"added": []any{map[string]any{"kind": "ConfigMap", "name": "web-extra", "namespace": "default"}},
-			"modified":  []any{map[string]any{"kind": "Deployment", "name": "web", "namespace": "default", "summary": "image changed", "fieldCount": 1}},
+			"modified": []any{map[string]any{"kind": "Deployment", "name": "web", "namespace": "default", "summary": "image changed", "fieldCount": 1,
+				"fields": []any{map[string]any{"path": "spec.template.spec.containers[*].image", "oldValue": "web:1.1", "newValue": "web:1.2"}}}},
 			"unchanged": []any{map[string]any{"kind": "Service", "name": "web", "namespace": "default"}}})
 	case p == "/api/audit":
 		write(map[string]any{

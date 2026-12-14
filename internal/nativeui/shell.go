@@ -74,7 +74,7 @@ var railItems = []railItem{
 // workspaces live in the Resources sidebar, as in the web UI.
 func (a *App) railView() string {
 	switch a.page {
-	case "":
+	case "", pageCompare:
 		return viewResources
 	case pageHome:
 		return viewHome

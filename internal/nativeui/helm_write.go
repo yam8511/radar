@@ -46,24 +46,6 @@ type HelmTextDiff struct {
 	Diff string `json:"diff"`
 }
 
-type HelmResourceRef struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
-}
-
-type HelmResourceDiff struct {
-	Added    []HelmResourceRef `json:"added"`
-	Removed  []HelmResourceRef `json:"removed"`
-	Modified []struct {
-		HelmResourceRef
-		Summary    string `json:"summary"`
-		FieldCount int    `json:"fieldCount"`
-	} `json:"modified"`
-	Unchanged       []HelmResourceRef `json:"unchanged"`
-	ParseErrorCount int               `json:"parseErrorCount"`
-}
-
 func (c *Client) HelmUpgradeInfo(ctx context.Context, ns, name string) (HelmUpgradeInfo, error) {
 	var out HelmUpgradeInfo
 	err := c.sendTimeout(ctx, helmPreviewTimeout, http.MethodGet, helmPath(ns, name)+"/upgrade-info", nil, nil, &out)
@@ -251,25 +233,6 @@ type helmUninstall struct {
 	busy  bool
 	err   error
 }
-
-// helmCompare is two revisions side by side.
-type helmCompare struct {
-	from, to int
-	view     int
-	all      bool
-	gen      int
-	loading  bool
-	err      error
-	manifest *diffText
-	values   *diffText
-	res      *HelmResourceDiff
-}
-
-const (
-	compareManifest = iota
-	compareValues
-	compareResources
-)
 
 func (a *App) startValuesEdit(r *helmRelease) {
 	ed := &helmValuesEdit{busy: true}
@@ -526,63 +489,6 @@ func (a *App) runUninstall(r *helmRelease) {
 				a.helm.open = nil
 			}
 			a.loadHelm()
-		})
-	}()
-}
-
-// openCompare compares from with to; with no pair given it compares the
-// revision before the current one with the current one.
-func (a *App) openCompare(r *helmRelease, from, to int) {
-	if to == 0 {
-		to = r.data.Revision
-	}
-	if from == 0 {
-		for _, h := range r.data.History {
-			if h.Revision < to && h.Revision > from {
-				from = h.Revision
-			}
-		}
-	}
-	if from == 0 || from == to {
-		return
-	}
-	cmpState := &helmCompare{from: from, to: to}
-	if r.compare != nil {
-		cmpState.view, cmpState.all = r.compare.view, r.compare.all
-	}
-	r.compare = cmpState
-	a.loadCompare(r)
-}
-
-func (a *App) loadCompare(r *helmRelease) {
-	cs := r.compare
-	if cs == nil {
-		return
-	}
-	cs.gen++
-	gen := cs.gen
-	cs.loading, cs.err = true, nil
-	from, to, all := cs.from, cs.to, cs.all
-	go func() {
-		ctx := context.Background()
-		man, err := a.client.HelmManifestDiff(ctx, r.row.Storage, r.row.Name, from, to)
-		var vals HelmTextDiff
-		var res HelmResourceDiff
-		if err == nil {
-			vals, err = a.client.HelmValuesDiff(ctx, r.row.Storage, r.row.Name, from, to, all)
-		}
-		if err == nil {
-			res, err = a.client.HelmResourceDiff(ctx, r.row.Storage, r.row.Name, from, to)
-		}
-		a.post(func() {
-			if r.compare != cs || gen != cs.gen {
-				return
-			}
-			cs.loading, cs.err = false, err
-			if err != nil {
-				return
-			}
-			cs.manifest, cs.values, cs.res = newDiffText(man.Diff), newDiffText(vals.Diff), &res
 		})
 	}()
 }

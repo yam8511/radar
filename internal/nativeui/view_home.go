@@ -42,6 +42,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.capacityPage(c, tk)
 	case pageGPUs:
 		a.gpusPage(c, tk)
+	case pageCompare:
+		a.comparePage(c, tk)
 	case pageCNPG:
 		a.cnpgPage(c, tk)
 	case pageVelero:

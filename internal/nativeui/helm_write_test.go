@@ -159,20 +159,33 @@ func TestHelmCompareShowsTheRevisionsDiff(t *testing.T) {
 	if err := h.tt.Click("Compare revisions"); err != nil {
 		t.Fatal(err)
 	}
-	h.until("the diff", func() bool { return r.compare != nil && !r.compare.loading })
+	h.until("the diffs", func() bool {
+		cs := r.compare
+		return cs != nil && !cs.manifest.loading && !cs.effective.loading && !cs.overrides.loading && !cs.notes.loading && !cs.hooksLoading && !cs.resLoading
+	})
 	h.settle()
 	if r.compare.from != 2 || r.compare.to != 3 {
 		t.Errorf("compared %d → %d, want the previous revision with the current one", r.compare.from, r.compare.to)
 	}
-	if got := string(r.compare.manifest.kinds); got != "@-+" {
+	if got := string(r.compare.manifest.view.kinds); got != "@-+" {
 		t.Errorf("line kinds %q", got)
 	}
-	r.compare.view = compareValues
+	h.wantTexts("the compare page", "Back to release", "Revision 2 -> 3", "EVIDENCE",
+		"Manifest", "1 add / 1 remove", "Resources", "2 changed", "Hooks", "1 changed", "Notes", "same",
+		"RELEASE METADATA", "Rev 2", "Rev 3",
+		"Rendered manifest diff", "1 hunks", "+1", "-1",
+		"Rendered resources", "1 modified", "1 added", "0 removed", "Modified in place",
+		"spec / template / spec / containers / image", "web:1.1", "web:1.2", "web-extra",
+		"No effective value changes found.", "No user override changes found.",
+		"Hooks diff", "Modified hooks", "web-migrate", "pre-upgrade", "weight 5", "manifest changed",
+		"No release notes changes found.")
+	if err := h.tt.Click("Back to release"); err != nil {
+		t.Fatal(err)
+	}
 	h.settle()
-	h.wantTexts("the values", "The values are the same.")
-	r.compare.view = compareResources
-	h.settle()
-	h.wantTexts("the resources", "Added (1)", "Changed (1)", "image changed", "1 object is the same in both.")
+	if r.compare != nil {
+		t.Error("Back to release left the comparison open")
+	}
 }
 
 func TestHelmWritesAreNotOfferedForAControllersRelease(t *testing.T) {

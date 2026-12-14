@@ -37,7 +37,7 @@ func (a *App) View(c *ui.Context) {
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				a.topBar(c, tk)
 				ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-					if a.railView() == viewResources {
+					if a.railView() == viewResources && a.page != pageCompare {
 						a.resourcesSidebar(c)
 					}
 					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.main(c, tk) })
@@ -45,6 +45,7 @@ func (a *App) View(c *ui.Context) {
 			})
 		})
 		a.actionDialogView(c, tk)
+		a.comparePickerView(c, tk)
 		a.rerunDialog(c, tk)
 		a.aiConsentDialog(c, tk)
 		a.mcpDialogView(c, tk)
@@ -87,6 +88,7 @@ func (a *App) listPane(c *ui.Context, tk *theme.Tokens) {
 				ui.Box(c).Size(6, 6).Radius(3).Background(dot)
 				ui.Text(c, label).FontSize(12).TextColor(p.Text2)
 			})
+			a.compareModeButton(c)
 		})
 		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Gap(12).Children(func() {
 
@@ -111,6 +113,9 @@ func (a *App) listPane(c *ui.Context, tk *theme.Tokens) {
 
 			a.resourceTable(c, tk, item)
 		})
+		if a.cmpMode {
+			a.compareTray(c)
+		}
 	})
 }
 
@@ -145,6 +150,9 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 
 	cols := []ui.TableColumn{webColumn("Name", 0, true)}
 	cols[0].MinWidth = 160
+	if a.cmpMode {
+		cols = append([]ui.TableColumn{{ID: "compare", Title: "", Width: 36}}, cols...)
+	}
 	showNS := !item.Cluster
 	if showNS {
 		cols = append(cols, webColumn("Namespace", 160, true))
@@ -170,6 +178,15 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 	now := time.Now()
 	ui.Table(c, &a.table, cols, len(rows), func(row, col int) {
 		r := rows[row]
+		if a.cmpMode {
+			if col == 0 {
+				if side := a.comparePickSide(r); side != 0 {
+					sideChip(c, side, false, false)
+				}
+				return
+			}
+			col--
+		}
 		if !showNS && col >= 1 {
 			col++ // keep the switch below indexed as if Namespace were there
 		}
@@ -191,6 +208,13 @@ func (a *App) resourceTable(c *ui.Context, tk *theme.Tokens, item KindItem) {
 		}
 	}).Grow(1).Basis(0).MinHeight(0).Label(item.Label)
 	if a.selected >= 0 && a.selected < len(rows) {
+		// In compare mode a row is a pick, not an object to open.
+		if a.cmpMode {
+			r := rows[a.selected]
+			a.cmpPicks = togglePick(a.cmpPicks, compareRef{Namespace: r.Namespace, Name: r.Name})
+			a.selected = -1
+			return
+		}
 		a.selectRow(rows[a.selected])
 	}
 }

@@ -196,6 +196,10 @@ func healthColor(tk *theme.Tokens, h string) ui.Color {
 }
 
 func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
+	if r.compare != nil {
+		a.helmComparePage(c, tk, r)
+		return
+	}
 	row := r.row
 	// A release a controller installs is changed through the controller:
 	// Helm writes from here would be undone on its next run.
@@ -268,11 +272,7 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 				})
 			})
 		case helmTabHistory:
-			if r.compare != nil {
-				a.helmCompareView(c, tk, r)
-			} else {
-				a.helmHistory(c, tk, r)
-			}
+			a.helmHistory(c, tk, r)
 		case helmTabResources:
 			a.helmResources(c, tk, r)
 		case helmTabValues:

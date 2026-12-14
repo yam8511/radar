@@ -89,6 +89,8 @@ func (a *App) loadPage() {
 		a.loadCapacity()
 	case pageGPUs:
 		a.loadGPUs()
+	case pageCompare:
+		a.loadResourceCompare()
 	case pageCNPG:
 		a.loadCNPG()
 	case pageVelero:

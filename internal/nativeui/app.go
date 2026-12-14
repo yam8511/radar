@@ -51,7 +51,13 @@ type App struct {
 	rs                *rightsizingView
 	gpu               *gpusView
 	gpuDiscovered     bool
-	costTab           int
+	// The resource comparison, the list's compare mode and its picks, and
+	// the picker that chooses the other side.
+	rcmp      *compareView
+	cmpMode   bool
+	cmpPicks  []compareRef
+	cmpPicker *comparePicker
+	costTab   int
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -320,6 +326,7 @@ func (a *App) showKind(item KindItem) {
 	a.selected = -1
 	a.lastSelKey = ""
 	a.query = ""
+	a.cmpMode, a.cmpPicks = false, nil
 	a.reloadList()
 }
 
