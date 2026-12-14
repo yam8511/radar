@@ -175,12 +175,28 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
   ScheduledBackup 的 Run now、Suspend／Resume schedule。operator 沒在 reconcile 時對話框會說
 - 尚未做：Switchover、單一實例的重啟／fence／destroy、連線與鎖、還原、Pooler 動作、
   operator 狀態頁、報告下載
+
+已完成：Capacity（側欄「Capacity」，唯讀；全叢集，不套 namespace 篩選）：
+
+- Overview：NodePools／Nodes／NodeClaims／Pending pods 數字卡（讀不完整時是 ≥N，讀不到是 –，不當成 0）、
+  排程容量（每種資源 requests 對 allocatable；還沒註冊的 claim 寫成「in flight」，
+  超過整個叢集的待排需求寫在 // 之後，不畫進長條；長條沒有健康顏色）、
+  Operational signals（可跳到 Demand、Activity 或 NodePool）、NodePool 清單、各管理者的節點群組
+- 沒有 Karpenter 或沒有權限讀 NodePool 時只顯示叢集層級的部分，並說明原因；
+  連 Node 都不能列時整頁說明被拒
+- NodePool 頁：容量帳（limit、provisioned、headroom、allocatable、requests、in flight、
+  unallocated、實際用量，每格標 = ≥ ≤ ?）、成員、機型組成、設定（requirements、taints、
+  consolidation、disruption budgets）
+- Demand：依狀態篩選的待排 pod 群組，選一組看每個 NodePool 的宣告相容性與理由
+- Activity：依種類篩選的事件段落（「ended」和「failed」分開），選一段看證據，可載入更多
+- 尚未做：Kueue 準入卡、NodePool 的節點／claim 成員清單、Activity 的時間窗與 NodePool 篩選、
+  Demand 依 workload 篩選；Karpenter 部分只用假資料測過（測試叢集都沒有 Karpenter）
 - 測試資料：kiri 上的 `velero` namespace（`scripts/velero-demo` 的 fixtures，控制器縮到 0）
 
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- 其餘整合工作區（Karpenter 容量、kagent、Agent Sandbox、Agent Substrate）
+- 其餘整合工作區（kagent、Agent Sandbox、Agent Substrate）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 

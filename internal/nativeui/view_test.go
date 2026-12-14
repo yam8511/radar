@@ -37,6 +37,7 @@ type fakeAPI struct {
 	veleroPaused   bool
 	cnpg           bool
 	cnpgSuspended  bool
+	capacity       string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -315,6 +316,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"type": "Normal", "reason": "Pulled", "message": "elsewhere",
 				"involvedObject": map[string]any{"kind": "Pod", "namespace": "default", "name": "api-1"}},
 		})
+	case strings.HasPrefix(p, "/api/capacity"):
+		f.serveCapacity(w, r)
 	case strings.HasPrefix(p, "/api/cnpg/"), strings.HasPrefix(p, "/api/resources/clusters/pg/"), strings.HasPrefix(p, "/api/resources/scheduledbackups/pg/"):
 		f.serveCNPG(w, r)
 	case strings.HasPrefix(p, "/api/velero/"), strings.HasPrefix(p, "/api/resources/schedules/velero/"), strings.HasPrefix(p, "/api/resources/backups/velero/"):

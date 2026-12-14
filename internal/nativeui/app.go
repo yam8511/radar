@@ -40,6 +40,7 @@ type App struct {
 	upgrade           *upgradeView
 	velero            *veleroView
 	cnpg              *cnpgView
+	capacity          *capacityView
 
 	// Cluster.
 	conn       ConnectionStatus
@@ -136,6 +137,7 @@ func New(client *Client, version string, post func(func())) *App {
 		upgrade:      newUpgradeView(),
 		velero:       newVeleroView(),
 		cnpg:         newCNPGView(),
+		capacity:     newCapacityView(),
 	}
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected

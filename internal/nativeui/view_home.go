@@ -26,6 +26,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.auditPage(c, tk)
 	case pageUpgrade:
 		a.upgradePage(c, tk)
+	case pageCapacity:
+		a.capacityPage(c, tk)
 	case pageCNPG:
 		a.cnpgPage(c, tk)
 	case pageVelero:
