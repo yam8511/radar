@@ -106,6 +106,13 @@ func (a *App) loadHelm() {
 				return
 			}
 			h.inv, h.rows, h.err = inv, helmRows(inv), nil
+			if h.open != nil {
+				for _, r := range h.rows {
+					if r.key() == h.open.row.key() {
+						h.open.row = r
+					}
+				}
+			}
 			if h.open != nil && !h.open.row.Observed {
 				a.loadHelmRelease(h.open)
 			}
@@ -131,7 +138,11 @@ type helmRelease struct {
 	manErr  error
 	manDone bool
 
-	rollback *helmRollback
+	rollback  *helmRollback
+	edit      *helmValuesEdit
+	upgrade   *helmUpgrade
+	uninstall *helmUninstall
+	compare   *helmCompare
 }
 
 const (

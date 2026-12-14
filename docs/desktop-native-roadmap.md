@@ -120,8 +120,18 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
   讀不到 Helm 紀錄的命名空間會說明，那些 release 改從部署出去的物件推得、
   狀態與 revision 標為未知。點一個 release 在原處打開：概覽與 notes、歷史、
   資源（點了開啟該物件）、values（可含 chart 預設值）與 manifest。
-  由 k3s HelmChart 或 Flux 安裝的 release 會標明，且不提供 rollback（會被蓋回去）；
+  由 k3s HelmChart 或 Flux 安裝的 release 會標明，且不提供任何寫入（會被蓋回去）；
   其餘可從歷史選一個 revision 確認後 rollback
+- Helm 寫入（`helm_write.go`、`view_helm_write.go`）：
+  - values 編輯：編輯使用者提供的 values，先渲染出 manifest 差異再套用，套用的就是預覽過的那份
+  - upgrade：選版本（標出已安裝與最新、降版會提示），可順便改 values；一樣先看差異再套用。
+    Radar 不知道 chart 從哪來時不給升級；若有已設定的來源發布同一個 chart 版本，
+    可在對話框裡記錄它（伺服器會先比對套件與 Helm 存的 chart）。
+    來源變更（需要預覽與 digest 綁定）、新增 repository 留在網頁版
+  - uninstall：要打完整 release 名稱才能按
+  - revision 比較：歷史頁「Compare revisions」或每列「Compare with current」，
+    manifest、values（可含預設值）、資源（新增／移除／變更）三種檢視
+  - 已在 kiri 用 prometheus-pushgateway 走完：改 values、記錄來源、3.11.0 → 3.11.2、比較、uninstall
 - 稽核：三個類別的通過數與高／中風險數，依檢查分組（最嚴重的在前），
   展開看說明、修正方式與受影響的物件（點了開啟）；讀不到的輸入會說明
 - 升級影響：預設下一個 minor 版本，可切到之後三個版本，結論、每項檢查的
@@ -243,7 +253,6 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 
 - GitOps（Argo CD / Flux）
 - AI 診斷 / MCP 設定
-- Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 
 ## 第七階段：桌面版功能對齊
 

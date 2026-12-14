@@ -43,6 +43,7 @@ type fakeAPI struct {
 	sandbox        string // "" none, "on", "controllerDown", "sandboxesDenied"
 	substrate      string // "" none, "on", "notConfigured"
 	substrateQuery string
+	helmUntracked  bool // the web release has no recorded chart source until one is put
 }
 
 func newFakeAPI() *fakeAPI {
@@ -223,6 +224,30 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"userSupplied": map[string]any{"replicaCount": 2}})
 	case p == "/api/helm/releases/default/web/rollback":
 		write(map[string]any{"status": "success"})
+	case p == "/api/helm/releases/default/web" && r.Method == http.MethodDelete,
+		p == "/api/helm/releases/default/web/upgrade":
+		write(map[string]any{"status": "success"})
+	case p == "/api/helm/releases/default/web/source" && r.Method == http.MethodPut:
+		f.helmUntracked = false
+		write(map[string]any{"status": "success"})
+	case p == "/api/helm/releases/default/web/source":
+		write(map[string]any{"candidates": []any{map[string]any{"type": "repository", "reference": "charts", "url": "https://charts.example.com"}}})
+	case p == "/api/helm/releases/default/web/upgrade-info" && f.helmUntracked:
+		write(map[string]any{"currentVersion": "1.2.0", "sourceIssue": "untracked", "error": "select and confirm a chart source to continue"})
+	case p == "/api/helm/releases/default/web/upgrade-info":
+		write(map[string]any{"currentVersion": "1.2.0", "latestVersion": "1.3.0", "updateAvailable": true, "repositoryName": "charts", "sourceType": "repository"})
+	case p == "/api/helm/releases/default/web/versions":
+		write([]string{"1.3.0", "1.2.0", "1.1.0"})
+	case p == "/api/helm/releases/default/web/values/preview":
+		write(map[string]any{"manifestDiff": "--- current\n+++ new\n@@ -1 +1 @@\n-replicas: 2\n+replicas: 3\n"})
+	case p == "/api/helm/releases/default/web/diff":
+		write(map[string]any{"diff": "@@ -1 +1 @@\n-image: web:1.1\n+image: web:1.2\n"})
+	case p == "/api/helm/releases/default/web/values/diff":
+		write(map[string]any{"diff": ""})
+	case p == "/api/helm/releases/default/web/resources/diff":
+		write(map[string]any{"added": []any{map[string]any{"kind": "ConfigMap", "name": "web-extra", "namespace": "default"}},
+			"modified":  []any{map[string]any{"kind": "Deployment", "name": "web", "namespace": "default", "summary": "image changed", "fieldCount": 1}},
+			"unchanged": []any{map[string]any{"kind": "Service", "name": "web", "namespace": "default"}}})
 	case p == "/api/audit":
 		write(map[string]any{
 			"summary":  map[string]any{"passing": 5, "warning": 1, "danger": 1, "categories": map[string]any{"Security": map[string]any{"passing": 2, "warning": 0, "danger": 1}, "Reliability": map[string]any{"passing": 3, "warning": 1, "danger": 0}}},

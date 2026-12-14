@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
@@ -177,6 +176,9 @@ func healthColor(tk *theme.Tokens, h string) ui.Color {
 
 func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 	row := r.row
+	// A release a controller installs is changed through the controller:
+	// Helm writes from here would be undone on its next run.
+	canWrite := !row.Observed && row.Controller == nil
 	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
 		ui.Row(c).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
 			if action.Button(c.Key("helm-back"), "← Releases", action.ButtonProps{Size: theme.Small}).Clicked() {
@@ -194,10 +196,18 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 			if !row.Observed {
 				statusTag(c, cmp.Or(r.data.Status, row.Status), helmStatusTone(cmp.Or(r.data.Status, row.Status)))
 			}
+			if canWrite && r.loaded && r.err == nil {
+				if action.Button(c.Key("helm-upgrade"), "Upgrade", action.ButtonProps{Size: theme.Small}).Clicked() {
+					a.openUpgrade(r)
+				}
+				if action.Button(c.Key("helm-uninstall"), "Uninstall", action.ButtonProps{Size: theme.Small}).Clicked() {
+					r.uninstall = &helmUninstall{open: true}
+				}
+			}
 		})
 		if by := row.managedBy(); by != "" {
 			feedback.Alert(c, "Managed by "+by, feedback.AlertProps{Type: feedback.Info, Variant: feedback.Outlined,
-				Description: "It installs this release from its own definition, so change that instead: a rollback here would be undone."})
+				Description: "It installs this release from its own definition, so change that instead: an upgrade, rollback or values change here would be undone."})
 		}
 		if row.Observed {
 			feedback.Alert(c, "Helm's record of this release could not be read", feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined,
@@ -237,23 +247,15 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 				})
 			})
 		case helmTabHistory:
-			a.helmHistory(c, tk, r)
+			if r.compare != nil {
+				a.helmCompareView(c, tk, r)
+			} else {
+				a.helmHistory(c, tk, r)
+			}
 		case helmTabResources:
 			a.helmResources(c, tk, r)
 		case helmTabValues:
-			if r.valErr != nil {
-				feedback.Alert(c, "Could not read the values", feedback.AlertProps{Type: feedback.Error, Description: r.valErr.Error()})
-			}
-			all := r.valAll
-			if choice.Checkbox(c.Key("helm-all-values"), &all, "Include the chart's defaults", choice.CheckboxProps{}); all != r.valAll {
-				r.valAll, r.valDone = all, false
-			}
-			if r.values != nil {
-				if r.values.Buffer.Len() == 0 && r.valDone && r.valErr == nil {
-					ui.Text(c, "No values were supplied: the release uses the chart's defaults.").TextColor(tk.TextSecondary)
-				}
-				editor.View(c.Key("helm-values"), r.values).Grow(1).Basis(0).MinHeight(0).FillWidth()
-			}
+			a.helmValuesTab(c, tk, r, canWrite)
 		case helmTabManifest:
 			if r.manErr != nil {
 				feedback.Alert(c, "Could not read the manifest", feedback.AlertProps{Type: feedback.Error, Description: r.manErr.Error()})
@@ -264,6 +266,8 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 		}
 	})
 	a.helmRollbackDialog(c, tk, r)
+	a.helmUpgradeDialog(c, tk, r)
+	a.helmUninstallDialog(c, tk, r)
 }
 
 func helmFacts(c *ui.Context, tk *theme.Tokens, row helmRow, d HelmReleaseDetail) {
@@ -304,6 +308,11 @@ func helmFacts(c *ui.Context, tk *theme.Tokens, row helmRow, d HelmReleaseDetail
 func (a *App) helmHistory(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 	history := r.data.History
 	canRollback := r.row.Controller == nil
+	if len(history) >= 2 {
+		if action.Button(c.Key("compare"), "Compare revisions", action.ButtonProps{Size: theme.Small}).AlignSelf(ui.Start).Clicked() {
+			a.openCompare(r, 0, 0)
+		}
+	}
 	ui.Scroll(c.Key("helm-history")).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Gap(4).Children(func() {
 			for i := len(history) - 1; i >= 0; i-- {
@@ -323,6 +332,11 @@ func (a *App) helmHistory(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 						ui.Text(c, strings.TrimSuffix(h.Updated.Local().Format("2006-01-02 15:04")+" · "+h.Description, " · ")).
 							FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).SingleLine().Tooltip(h.Description)
 					})
+					if !current {
+						if action.Button(c.Key("cmp"), "Compare with current", action.ButtonProps{Size: theme.Small}).Clicked() {
+							a.openCompare(r, h.Revision, r.data.Revision)
+						}
+					}
 					if canRollback && !current {
 						if action.Button(c.Key("rb"), "Roll back to this", action.ButtonProps{Size: theme.Small}).Clicked() {
 							r.rollback = &helmRollback{revision: h.Revision, open: true}
