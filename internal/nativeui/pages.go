@@ -36,6 +36,7 @@ var pageItems = []pageItem{
 	{pageVelero, "Backup & restore", lucide.ArchiveRestore},
 	{pageKagent, "kagent", lucide.Bot},
 	{pageSandbox, "Agent Sandbox", lucide.Boxes},
+	{pageSubstrate, "Agent Substrate", lucide.Bot},
 	{pageGitea, "Gitea Actions", lucide.Workflow},
 }
 
@@ -76,6 +77,8 @@ func (a *App) loadPage() {
 		a.loadKagent()
 	case pageSandbox:
 		a.loadSandbox()
+	case pageSubstrate:
+		a.loadSubstrate()
 	case pageGitea:
 		a.loadGitea()
 	}

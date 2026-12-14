@@ -222,10 +222,26 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 - 尚未做：各物件的專屬頁（目前開的是通用的資源頁）；測試叢集都沒裝 Agent Sandbox，
   用 `pkg/agentsandbox` 的實測資料以 `Summarize` 組出 fixture 測過
 
+已完成：Agent Substrate 工作區（側欄「Agent Substrate」，只在叢集有 ate.dev 時出現；namespace 篩選不適用，actor 屬於 atespace）：
+
+- 頂端說明 Substrate API 的連線狀態（未設定、被拒、讀取失敗時寫原因，只剩 Kubernetes 的 WorkerPool）
+  與各種類只讀到一部分的範圍（被拒或沒讀到的 atespace）
+- Overview：Needs attention 依伺服器順序，前 6 筆其餘折疊；每筆有標題、時間下限（「at least 12m」）、
+  解讀的第一句（全文在提示）、各群組、下一步與兩段指令（可複製）、主體與相關連結；
+  底下寫幾個檢查有跑、哪些沒跑與原因、哪些面向沒有任何檢查。At a glance：Worker pools、
+  Workers（沒 API 時改用 Kubernetes 的 Worker Pods）、Actor slots、Actors、Templates、
+  Prometheus 的 Resumes／Crashes／Uploads，讀不到寫 Unknown 或 Not connected，部分讀取標 ≥；Atespaces 清單
+- Actors：依需要處理排序，可切 Needs attention、依名稱過濾，連結帶來的篩選（state、template…）可清除；
+  點一列開它所在的 worker Pod
+- Workers：狀態、pool、node、actor 數／容量、Pod Ready 與 Terminating、狀態持續時間；點一列開 Pod
+- Templates：golden snapshot 狀態（含「沒有 pool 能跑」）、actor 數與需處理數、符合的 pool、
+  每個 actor 的 CPU／記憶體；點一列開該 template 的 actors
+- 尚未做：Settings → Agent Substrate 連線設定（目前請到網頁版設定）、actor 與 template 的專屬頁
+  （Snapshots、Logs、Egress、Spec）、WorkerPool 專屬頁；測試叢集都沒裝 Substrate，用依 wire 型別手寫的 fixture 測過
+
 尚未做：
 
 - GitOps（Argo CD / Flux）
-- 其餘整合工作區（Agent Substrate）
 - AI 診斷 / MCP 設定
 - Helm 的 upgrade、values 編輯、uninstall 與 revision 比較
 

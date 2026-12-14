@@ -30,6 +30,8 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.kagentPage(c, tk)
 	case pageSandbox:
 		a.sandboxPage(c, tk)
+	case pageSubstrate:
+		a.substratePage(c, tk)
 	case pageCapacity:
 		a.capacityPage(c, tk)
 	case pageCNPG:
