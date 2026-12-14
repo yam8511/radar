@@ -31,6 +31,7 @@ var pageItems = []pageItem{
 	{pageHelm, "Helm", lucide.Ship},
 	{pageAudit, "Audit", lucide.ShieldCheck},
 	{pageUpgrade, "Upgrade impact", lucide.CircleArrowUp},
+	{pageGitea, "Gitea Actions", lucide.Workflow},
 }
 
 func isPage(id string) bool { return strings.HasPrefix(id, "page:") }
@@ -60,6 +61,8 @@ func (a *App) loadPage() {
 		a.loadAudit()
 	case pageUpgrade:
 		a.loadUpgrade(false)
+	case pageGitea:
+		a.loadGitea()
 	}
 }
 

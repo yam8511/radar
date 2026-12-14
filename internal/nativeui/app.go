@@ -65,6 +65,9 @@ type App struct {
 	actionsOpen bool
 	forwards    []PortForward
 
+	gitea *giteaState
+	rerun *rerunState
+
 	toast  string
 	notice string
 
@@ -101,6 +104,7 @@ type detailState struct {
 	metrics *metricsView
 	edit    *editState
 	access  *accessView
+	source  *sourceView
 }
 
 func (d *detailState) key() string {
@@ -149,6 +153,7 @@ func (a *App) sectionOpen(s KindSection) *bool {
 // becomes a delay, not a stale screen.
 func (a *App) Start(ctx context.Context) {
 	a.post(func() {
+		a.loadGitea()
 		a.refreshCluster()
 		a.reloadList()
 		if a.page == "" {
@@ -379,6 +384,9 @@ func (a *App) loadDetail() {
 			}
 			if d.tab == tabAccess {
 				a.loadAccess()
+			}
+			if hasSource(d.item) {
+				a.loadSource()
 			}
 		})
 	}()

@@ -135,6 +135,17 @@ lobe-mygo 元件繪製視窗，資料透過同一行程內的伺服器 handler �
 只有資源萬用字元不算；Role 列出使用它的 binding 與對象；Namespace 列出其中的 binding。
 讀不到 binding 時明說，不顯示部分結果。
 
+已完成：Gitea Actions。伺服器新增 `/api/gitea/*`（只在本機、未開認證、loopback 的 Radar 提供），
+桌面版：
+
+- 「Gitea Actions」頁設定 Gitea 伺服器（網址、token 檔路徑、別名），儲存前先用 token 測連線；
+  設定存在 `~/.radar/gitea.json`，只有路徑沒有 token
+- workload 的 Overview 多了 Source 區塊：每個 container 的 repo 與 commit（點了用瀏覽器開到 Gitea），
+  下面列出建出這個 commit 的 run（狀態、時間、連結），完成的 run 可以「Re-run」（先確認）；
+  沒跑完的 run 每 4 秒重讀一次直到完成
+- 測試環境：kiri 上的 `radar-gitea`（Gitea 28.4.0 + act_runner + 匿名 registry）與
+  `admin/radar-gitea-test` repo
+
 尚未做：
 
 - GitOps（Argo CD / Flux）

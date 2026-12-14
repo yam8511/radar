@@ -40,6 +40,7 @@ func (a *App) View(c *ui.Context) {
 			SplitLimits(ui.SplitLimits{FirstMin: 180, FirstMax: 360}).Grow(1).Basis(0).MinHeight(0)
 		a.statusBar(c, tk)
 		a.actionDialogView(c, tk)
+		a.rerunDialog(c, tk)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

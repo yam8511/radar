@@ -163,6 +163,8 @@ type Capabilities struct {
 
 	// SubstrateLocalConnection allows reading and editing the saved connection on a private local Radar.
 	SubstrateLocalConnection bool `json:"substrateLocalConnection"`
+	// GiteaLocalConnection is true where the Gitea routes serve: a private local Radar.
+	GiteaLocalConnection bool `json:"giteaLocalConnection"`
 
 	// ChecksIncomplete: an access check errored, so a false above may be a
 	// failed check rather than a denial. The server re-checks after a short
@@ -239,6 +241,8 @@ type FeatureCapabilities struct {
 	PolicyResource   bool `json:"policyResource"`  // GET /api/policy/resource/{kind}/{namespace}/{name}
 	WorkloadHistory  bool `json:"workloadHistory"` // GET /api/workloads/{kind}/{namespace}/{name}/history
 	WorkloadSource   bool `json:"workloadSource"`  // GET /api/workloads/{kind}/{ns}/{name}/source
+	// GET/PUT /api/gitea/connection, GET /api/gitea/runs, POST /api/gitea/runs/rerun.
+	GiteaActions bool `json:"giteaActions"`
 	// Substrate workspace routes, including /api/substrate/workerpools/{namespace}/{name}.
 	SubstrateWorkspace bool `json:"substrateWorkspace"`
 	RunningCodeHistory bool `json:"runningCodeHistory"`

@@ -78,6 +78,8 @@ var nonActionAPIRoutes = map[string]string{
 	"PUT /api/integrations/argocd":                 "settings: persist Argo CD integration config",
 	"PUT /api/integrations/connections":            "settings: persist local integration connection",
 	"PUT /api/substrate/connection":                "settings: persist the local Agent Substrate connection",
+	"PUT /api/gitea/connection":                    "settings: persist the local Gitea servers (token file paths, never tokens)",
+	"POST /api/gitea/runs/rerun":                   "external: re-run a Gitea Actions run with the local token; writes nothing in the cluster",
 	"POST /api/integrations/openobserve/setup":     "settings: configure local OpenObserve connection",
 	"DELETE /api/integrations/openobserve":         "settings: remove local OpenObserve connections",
 	"DELETE /api/integrations/openobserve/cluster": "settings: remove cluster OpenObserve mapping",

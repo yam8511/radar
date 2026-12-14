@@ -53,6 +53,7 @@ import (
 	"github.com/skyhook-io/radar/internal/config"
 	"github.com/skyhook-io/radar/internal/connectionruntime"
 	"github.com/skyhook-io/radar/internal/connections"
+	"github.com/skyhook-io/radar/internal/gitea"
 	"github.com/skyhook-io/radar/internal/helm"
 	"github.com/skyhook-io/radar/internal/images"
 	"github.com/skyhook-io/radar/internal/investigationrefs"
@@ -120,14 +121,16 @@ type Server struct {
 	currencyManaged         bool
 	localConnections        *connections.Resolver
 	integrationRuntime      *connectionruntime.Runtime
-	promURLFlag             bool
-	promHeaderFlags         bool
-	authConfig              auth.Config
-	permCache               *auth.PermissionCache
-	oidcHandler             *auth.OIDCHandler
-	mcpOAuth                *auth.MCPOAuthServer
-	saveFileFunc            func(defaultFilename string, data []byte) (string, error)
-	saveFileStreamFunc      func(defaultFilename string, r io.Reader) (string, error)
+	// giteaStore holds the Gitea servers; nil reads ~/.radar/gitea.json.
+	giteaStore         *gitea.Store
+	promURLFlag        bool
+	promHeaderFlags    bool
+	authConfig         auth.Config
+	permCache          *auth.PermissionCache
+	oidcHandler        *auth.OIDCHandler
+	mcpOAuth           *auth.MCPOAuthServer
+	saveFileFunc       func(defaultFilename string, data []byte) (string, error)
+	saveFileStreamFunc func(defaultFilename string, r io.Reader) (string, error)
 	// newExecutor builds the exec client for pod file transfers. Nil in
 	// production, where the package default is used; tests substitute a fake so
 	// the transfer can be driven end to end without a cluster.
@@ -689,6 +692,12 @@ func (s *Server) setupAppRoutes(r chi.Router) {
 			r.Get("/rbac/role/{kind}/{namespace}/{name}", s.handleRBACRole)
 			r.Get("/rbac/namespace/{namespace}", s.handleRBACNamespace)
 			r.Get("/rbac/whoami", s.handleRBACWhoami)
+			// Gitea Actions: private local Radar only (see gitea_handlers.go).
+			// GET /connection answers everywhere so the UI can say why it is off.
+			r.Get("/gitea/connection", s.handleGetGiteaConnection)
+			r.Put("/gitea/connection", s.handlePutGiteaConnection)
+			r.Get("/gitea/runs", s.handleGiteaRuns)
+			r.Post("/gitea/runs/rerun", s.handleGiteaRerun)
 			// Agent Substrate workspace. The API-tier routes serve a local
 			// Radar on a private listener or a signed-in user who can mint;
 			// see substrateGate. Only PUT /connection is local-private.
@@ -1671,6 +1680,7 @@ func advertisedFeatures() k8s.FeatureCapabilities {
 		PolicyResource:               true,
 		WorkloadHistory:              true,
 		WorkloadSource:               true,
+		GiteaActions:                 true,
 		RunningCodeHistory:           true,
 		CNPGWorkspace:                true,
 		CNPGProtectionSetup:          true,
@@ -1778,6 +1788,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	// handlePodFileUpload refuses in Radar Cloud; hide the control to match.
 	caps.Features.PodFileUpload = !cloudMode()
 	caps.SubstrateLocalConnection = s.substrateLocal()
+	caps.GiteaLocalConnection = s.giteaLocal()
 	caps.AuthEnabled = s.authConfig.Enabled()
 	caps.ConfigManagement = s.configManagement()
 	status, _ := s.localTerminalUnavailable(r)

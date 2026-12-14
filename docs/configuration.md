@@ -1161,6 +1161,37 @@ and `RADAR_SUBSTRATE_ATESPACES` (a comma-separated fallback for when listing
 atespaces is denied). Who may read is described in
 [Authentication](authentication.md#agent-substrate-api).
 
+### Gitea Actions connection
+
+A private local Radar (CLI or Desktop, authentication off, loopback listener)
+can show which Gitea Actions run built the commit a workload runs, and run it
+again (see [Workload source](workload-source.md#gitea-actions-the-run-that-built-a-commit)).
+Set the servers on the desktop app's **Gitea Actions** page, or with
+`PUT /api/gitea/connection`.
+
+- **URL** is where Radar calls the API and where its links point.
+- **Token file** is an absolute path (`~/` is expanded) to a file holding a
+  Gitea access token with read access to the repositories, and write access
+  to run Actions again. Radar reads it on every call, so a rotated token is
+  picked up without saving again.
+- **Aliases** are other addresses images record as their source repository for
+  this server, such as the in-cluster Service address CI cloned from
+  (`http://gitea-http.gitea.svc:3000`) or an SSH host
+  (`ssh://git@gitea.example.com:2222`). An address can belong to one server.
+
+Saving tries each token against its server first; a rejected token or an
+unreachable server keeps the previous settings. The servers are saved in
+`~/.radar/gitea.json`, which holds paths, never a token. They are not per
+context, since one Gitea server builds images for many clusters, and the file
+is separate from `clusters.json` for the same reason as `substrate.json`. Radar
+does not follow redirects from a Gitea server, so the token is sent only to the
+saved URL. Plain HTTP is accepted, as for the other local connections, but
+does not encrypt the token in transit.
+
+Everywhere other than a private local Radar the routes answer 403 `localOnly`:
+a token saved on one machine would act for everyone who can reach a shared
+Radar.
+
 ## Workload metrics overrides by run mode
 
 Workload metrics and PVC usage normally use automatic identity matching.

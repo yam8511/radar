@@ -57,6 +57,7 @@ export const RADAR_FEATURES = {
   applications: { label: 'Applications', minimumVersion: 'v1.7.7' },
   workloadHistory: { label: 'Workload history', flag: 'workloadHistory', flagShippedWithEndpoint: true },
   workloadSource: { label: 'Workload source', flag: 'workloadSource', flagShippedWithEndpoint: true },
+  giteaActions: { label: 'Gitea Actions', flag: 'giteaActions', flagShippedWithEndpoint: true },
   // Never blocks a control: tells Deploys whether this Radar records
   // RunningCodeChanged rows so an older Radar does not draw a code-change
   // recording divider or "code not recorded" / "shipped code" delivery labels.

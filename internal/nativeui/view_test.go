@@ -31,6 +31,8 @@ type fakeAPI struct {
 	depRV          string
 	topoViews      []string
 	upgradeTargets []string
+	giteaUnset     bool
+	giteaRunning   bool
 }
 
 func newFakeAPI() *fakeAPI {
@@ -235,6 +237,42 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}})
 	case p == "/api/resources/deployments":
 		write(map[string]any{"kind": "deployments", "items": []any{}, "coverage": map[string]any{"status": "complete", "gaps": []any{}}})
+	case p == "/api/workloads/deployments/default/web/source":
+		write(map[string]any{
+			"templateContainers": []string{"web"},
+			"images": []any{
+				map[string]any{"container": "web", "kind": "container", "image": "reg/web@sha256:1", "source": map[string]any{
+					"repository": map[string]any{"value": "http://gitea.ci.svc:3000/admin/app", "from": "oci-label"},
+					"revision":   map[string]any{"value": fakeSHA, "from": "oci-label"}}},
+				map[string]any{"container": "istio-proxy", "kind": "sidecar", "image": "proxyv2", "source": map[string]any{}, "unknown": map[string]any{"reason": "no_source_metadata"}},
+			},
+		})
+	case p == "/api/gitea/connection" && r.Method == http.MethodGet:
+		servers := []any{}
+		if !f.giteaUnset {
+			servers = append(servers, map[string]any{"url": "https://git.example.com", "tokenFile": "/t", "aliases": []string{"http://gitea.ci.svc:3000"}})
+		}
+		write(map[string]any{"available": true, "revision": "r1", "servers": servers})
+	case p == "/api/gitea/connection" && r.Method == http.MethodPut:
+		var body struct {
+			Servers []map[string]any `json:"servers"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.giteaUnset = len(body.Servers) == 0
+		write(map[string]any{"available": true, "revision": "r2", "servers": body.Servers})
+	case p == "/api/gitea/runs":
+		status := "completed"
+		if f.giteaRunning {
+			status = "running"
+		}
+		write(map[string]any{"owner": "admin", "repo": "app", "repoUrl": "https://git.example.com/admin/app",
+			"commitUrl": "https://git.example.com/admin/app/commit/" + fakeSHA,
+			"runs": []any{map[string]any{"id": 2, "runNumber": 2, "attempt": 1, "workflow": "deploy.yaml", "title": "Ship it",
+				"status": status, "conclusion": "success", "headSha": fakeSHA, "url": "https://git.example.com/admin/app/actions/runs/2"}}})
+	case p == "/api/gitea/runs/rerun":
+		f.giteaRunning = true
+		w.WriteHeader(http.StatusCreated)
+		write(map[string]any{"id": 2, "runNumber": 2, "attempt": 2, "status": "queued", "headSha": fakeSHA})
 	case p == "/api/workloads/deployments/default/web/scale":
 		write(map[string]any{"message": "Workload scaled"})
 	case p == "/api/workloads/deployments/default/web/restart":

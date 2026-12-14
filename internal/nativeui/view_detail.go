@@ -138,6 +138,9 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 				if i == 1 && hasMetrics(d.item.Kind) {
 					a.metricsSection(c, tk, d)
 				}
+				if i == 1 {
+					a.sourceSection(c, tk, d)
+				}
 				if len(s.Fields) == 0 && len(s.Tags) == 0 && (s.Grid == nil || len(s.Grid.Rows) == 0) {
 					continue
 				}

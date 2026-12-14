@@ -160,6 +160,36 @@ To give Radar accurate, tamper-evident commit attribution:
 - **Image automation is not modelled:** Tools such as Argo CD Image Updater or Flux Image Update Automation that rewrite image tags outside or ahead of the recorded manifest revision are not modelled separately; the image row shows the commit of the image actually running, while `deployment` shows the manager's last deployed revision.
 - **Informer-cache-only deployment reads:** The deployment block makes no live Kubernetes API calls. Native Helm releases return `manager_unsupported` because Radar's informer cache strips Helm release Secret payloads to digests.
 
+## Gitea Actions: the run that built a commit
+
+With a Gitea server saved, the native desktop app's Source section shows, under
+each commit, the Gitea Actions runs of that commit: their state, when they ran,
+and a link to each. A finished run can be run again from there, which runs the
+whole workflow again for that same commit, including any step that deploys.
+
+- **How the run is found:** Radar takes the repository and commit the image
+  records (the same evidence as above) and asks the Gitea server that serves
+  that repository for the runs whose head commit is exactly that commit
+  (`GET /api/gitea/runs?repository=&revision=`, full SHAs only; the newest 20).
+  The repository address must match a saved server's URL or one of its
+  aliases: images often record the address CI cloned from, such as an
+  in-cluster `http://gitea-http.gitea.svc:3000/…` or an SSH host, while people
+  reach the server at another one. Scheme and default ports are ignored, so
+  `http://` and `https://` addresses of one host match. A run for another
+  commit is never shown, even if Gitea returns one.
+- **Running it again** (`POST /api/gitea/runs/rerun {repository, revision, runId}`)
+  is bound to what was reviewed: Radar reads the run again and refuses with
+  409 `runChanged` when it is now for another commit or has not finished.
+- **Who can use it:** only a private local Radar (local configuration,
+  authentication off, loopback listener). The token lives in a file on the
+  machine Radar runs on and acts as its owner, so a shared Radar, a signed-in
+  in-cluster Radar and Radar Hub answer 403 `localOnly`; `GET
+  /api/gitea/connection` still answers there with `available: false` and the
+  reason, and capabilities carry `giteaLocalConnection`. The routes read
+  nothing from the cluster: the repository and commit come from this
+  endpoint, which has its own access checks.
+- **Settings** are described in [Configuration](configuration.md#gitea-actions-connection).
+
 ## Applications: code by environment
 
 The application page reads this endpoint for every workload of every environment it groups (up to 24 workloads; beyond that the Environments panel keeps each environment's state and says that code isn't compared) and shows:
