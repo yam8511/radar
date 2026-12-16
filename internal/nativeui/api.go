@@ -154,11 +154,14 @@ func (c *Client) Connection(ctx context.Context) (ConnectionStatus, error) {
 }
 
 type ContextInfo struct {
-	Name      string `json:"name"`
-	Cluster   string `json:"cluster"`
-	Namespace string `json:"namespace"`
-	IsCurrent bool   `json:"isCurrent"`
-	Source    string `json:"source"`
+	Name string `json:"name"`
+	// OriginalName is the context's name in its own kubeconfig, where Radar
+	// renamed it because another file has the same one.
+	OriginalName string `json:"originalName"`
+	Cluster      string `json:"cluster"`
+	Namespace    string `json:"namespace"`
+	IsCurrent    bool   `json:"isCurrent"`
+	Source       string `json:"source"`
 }
 
 func (c *Client) Contexts(ctx context.Context) ([]ContextInfo, error) {
@@ -251,6 +254,7 @@ type APIResource struct {
 	Namespaced bool     `json:"namespaced"`
 	IsCRD      bool     `json:"isCrd"`
 	Verbs      []string `json:"verbs"`
+	ShortNames []string `json:"shortNames"`
 }
 
 func (c *Client) APIResources(ctx context.Context) ([]APIResource, error) {

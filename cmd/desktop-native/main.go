@@ -34,7 +34,10 @@ import (
 
 var version = "dev"
 
-const aiChoiceKey = "aiInvestigations"
+const (
+	aiChoiceKey = "aiInvestigations"
+	recentsKey  = "recentResources"
+)
 
 func main() {
 	fileCfg, err := config.LoadForStartup()
@@ -154,6 +157,11 @@ func main() {
 		state.SetAIChoice(choice)
 	}
 	state.SaveAIChoice = func(c nativeui.AIChoice) error { return preferences.Set(aiChoiceKey, c) }
+	var recents map[string][]nativeui.RecentResource
+	if preferences.Get(recentsKey, &recents) {
+		state.SetRecents(recents)
+	}
+	state.SaveRecents = func(r map[string][]nativeui.RecentResource) error { return preferences.Set(recentsKey, r) }
 	state.SaveText = func(name, text string) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
 		if err != nil || path == "" {

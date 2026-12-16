@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/ui"
 )
 
 // Detail tabs, by the order they show in.
@@ -109,6 +110,7 @@ type shellSession struct {
 	err        error
 	connecting bool
 	gen        int
+	input      ui.Handle
 }
 
 func (s *shellSession) close() {

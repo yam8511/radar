@@ -33,6 +33,8 @@ type AIAgent struct {
 	Supported       bool              `json:"supported"`
 	Profiles        []string          `json:"profiles"`
 	ConsentSurfaces map[string]string `json:"consentSurfaces"`
+	// Questions says the agent takes a question without a resource.
+	Questions bool `json:"questions"`
 }
 
 type AIAgents struct {
@@ -301,6 +303,9 @@ type aiView struct {
 	clearing        bool
 
 	question string
+	// scope is where the question starts looking when it came from the search
+	// box, which names its own namespaces; nil follows the picker.
+	scope    *[]string
 	starting bool
 	startErr error
 
@@ -476,7 +481,7 @@ func (a *App) startInvestigation(s aiStart) {
 				return
 			}
 			if s.Question != "" && s.Name == "" {
-				v.question = ""
+				v.question, v.scope = "", nil
 			}
 			a.showPage(pageAI)
 			a.openAIRun(run)

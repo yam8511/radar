@@ -165,7 +165,7 @@ func (a *App) terminalTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			})
 		default:
 			ui.Box(c).Grow(1).Basis(0).MinHeight(0).Padding(0, 8, 8, 8).Children(func() {
-				terminal.View(c.Key(fmt.Sprint("shell-", s.gen)), s.term).Fill().AutoFocus()
+				terminal.View(c.Key(fmt.Sprint("shell-", s.gen)), s.term).Fill().AutoFocus().Bind(&s.input)
 			})
 		}
 	})

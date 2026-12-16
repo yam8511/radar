@@ -31,6 +31,7 @@ func (a *App) View(c *ui.Context) {
 		feedback.ShowToast(c, feedback.ToastProps{Title: a.notice, Type: feedback.ToastSuccess})
 		a.notice = ""
 	}
+	a.globalShortcuts(c)
 	ui.Column(c).Fill().Background(a.pal().Base).Children(func() {
 		ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.navRail(c, tk)
@@ -41,6 +42,7 @@ func (a *App) View(c *ui.Context) {
 						a.resourcesSidebar(c)
 					}
 					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.main(c, tk) })
+					a.omnibarScrim(c)
 				})
 			})
 		})

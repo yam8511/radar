@@ -110,7 +110,7 @@ func (a *App) openView(view string) {
 		a.setKind(pageHome)
 	case viewResources:
 		if a.page != "" {
-			a.setKind(a.item.ID())
+			a.openKind(a.item)
 		}
 	case viewIssues:
 		a.setKind(pageIssues)
@@ -262,7 +262,7 @@ func (a *App) iconButton(c *ui.Context, icon *ui.SVG, label string, color ui.Col
 // the connection's dot, then the window's actions.
 func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 	p := a.pal()
-	ui.Row(c.Key("topbar")).Shrink(0).Height(headerRows).PaddingX(16).Gap(12).AlignItems(ui.Center).
+	ui.Row(c.Key("topbar")).Shrink(0).MinHeight(headerRows).PaddingX(16).Gap(12).AlignItems(ui.Center).
 		Background(p.Base.Alpha(0.9)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			ui.Row(c.Key("scope")).Radius(8).Border(1, p.Border).Background(p.Surface).AlignItems(ui.Stretch).
@@ -272,7 +272,7 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 					ctxOpts = append(ctxOpts, field.SelectOption{Value: x.Name, Label: x.Name})
 				}
 				chosen := a.context
-				ui.Box(c.Key("context")).Width(240).Children(func() {
+				ui.Box(c.Key("context")).Width(240).MinWidth(120).Shrink(1).Children(func() {
 					if field.Select(c, &chosen, field.SelectProps{
 						Options: ctxOpts, Placeholder: "Context", Variant: field.InputBorderless,
 						Disabled: a.switching,
@@ -286,7 +286,7 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 					nsOpts = append(nsOpts, field.SelectOption{Value: n, Label: n})
 				}
 				ns := a.namespace
-				ui.Box(c.Key("namespace")).Width(200).Children(func() {
+				ui.Box(c.Key("namespace")).Width(200).MinWidth(110).Shrink(1).Children(func() {
 					if field.Select(c, &ns, field.SelectProps{
 						Options: nsOpts, Variant: field.InputBorderless, Disabled: a.item.Cluster && a.page == "",
 					}).Changed() && ns != a.namespace {
@@ -314,7 +314,7 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 				ui.Text(c, note).FontSize(11).TextColor(p.Text3).SingleLine()
 			}
 		})
-		ui.Box(c).Grow(1)
+		a.omnibarField(c)
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if a.iconButton(c.Key("ai"), lucide.Sparkles(), "AI investigations", p.AccentText) {
 				a.setKind(pageAI)

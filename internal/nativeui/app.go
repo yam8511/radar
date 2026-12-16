@@ -93,6 +93,9 @@ type App struct {
 	// settings is the Settings dialog, nil until it is first opened.
 	settings *settingsDialog
 	rerun    *rerunState
+	omni     omnibar
+	// chordAt is when g was pressed, the first key of "g h" and the rest.
+	chordAt time.Time
 
 	toast  string
 	notice string
@@ -106,6 +109,8 @@ type App struct {
 	PinnedPort int
 	// SaveAIChoice keeps how investigations run for the next start.
 	SaveAIChoice func(AIChoice) error
+	// SaveRecents keeps the objects opened from the search box, by context.
+	SaveRecents func(map[string][]RecentResource) error
 
 	newTerminal func(*ExecConn) (*terminal.Terminal, error)
 }
@@ -323,6 +328,15 @@ func (a *App) setKind(id string) {
 	a.closeDetail()
 }
 
+// openKind lists a kind, one the sidebar leaves out too.
+func (a *App) openKind(item KindItem) {
+	if a.page != "" || item.ID() != a.item.ID() {
+		a.page = ""
+		a.showKind(item)
+	}
+	a.closeDetail()
+}
+
 func (a *App) showKind(item KindItem) {
 	a.item = item
 	a.list = ResourceList{}
@@ -336,6 +350,7 @@ func (a *App) showKind(item KindItem) {
 
 func (a *App) setNamespace(ns string) {
 	a.namespace = ns
+	a.ai.scope = nil
 	a.selected = -1
 	a.lastSelKey = ""
 	a.reloadList()

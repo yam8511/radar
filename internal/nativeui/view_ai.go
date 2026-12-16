@@ -145,6 +145,14 @@ func (a *App) aiSetupCard(c *ui.Context, tk *theme.Tokens) {
 	})
 }
 
+// askNamespaces are where a question starts looking.
+func (a *App) askNamespaces() []string {
+	if a.ai.scope != nil {
+		return *a.ai.scope
+	}
+	return a.selectedNamespaces()
+}
+
 func (a *App) aiAskCard(c *ui.Context, tk *theme.Tokens) {
 	v := a.ai
 	card(c.Key("ask"), tk, "Ask a question", func() {
@@ -152,7 +160,8 @@ func (a *App) aiAskCard(c *ui.Context, tk *theme.Tokens) {
 			Placeholder: "Why are the pods in shop restarting?", MinRows: 2, MaxRows: 6,
 		}).Label("Question")
 		scope := "Starts looking across the cluster."
-		if nss := a.selectedNamespaces(); len(nss) > 0 {
+		nss := a.askNamespaces()
+		if len(nss) > 0 {
 			scope = "Starts looking in " + strings.Join(nss, ", ") + "."
 		}
 		ui.Text(c, scope+" To investigate one object, open it and choose Investigate.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
@@ -164,7 +173,7 @@ func (a *App) aiAskCard(c *ui.Context, tk *theme.Tokens) {
 			if action.Button(c.Key("investigate"), "Investigate", action.ButtonProps{
 				Variant: action.Primary, Size: theme.Small,
 			}).Disabled(q == "" || v.starting).Clicked() {
-				a.startInvestigation(aiStart{Question: q, Namespaces: a.selectedNamespaces()})
+				a.startInvestigation(aiStart{Question: q, Namespaces: nss})
 			}
 			if v.starting {
 				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
