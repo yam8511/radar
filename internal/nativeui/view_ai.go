@@ -104,7 +104,9 @@ func (a *App) aiSetupCard(c *ui.Context, tk *theme.Tokens) {
 				name := ag.Name
 				ui.Box(c.Key("agent-pick")).Width(240).Children(func() {
 					if field.Select(c, &name, field.SelectProps{Options: opts, Size: theme.Small}).Changed() {
-						v.agent = name
+						// A model or effort belongs to the agent it was chosen for.
+						a.SetAIChoice(AIChoice{Agent: name})
+						_ = a.keepAIChoice() // logged there; the choice still holds for this run of the app
 					}
 				})
 				if len(ag.Profiles) > 1 {
@@ -117,7 +119,12 @@ func (a *App) aiSetupCard(c *ui.Context, tk *theme.Tokens) {
 						}
 					}
 					if action.Segmented(c.Key("profile"), &idx, labels, action.SegmentedProps{Size: theme.Small}).Changed() {
-						v.profile = ag.Profiles[idx]
+						next := AIChoice{Agent: ag.Name, Profile: ag.Profiles[idx]}
+						if ag.Name == v.agent {
+							next.Model, next.Effort = v.model, v.effort
+						}
+						a.SetAIChoice(next)
+						_ = a.keepAIChoice()
 					}
 				}
 			})

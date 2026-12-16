@@ -174,8 +174,8 @@ func (a *App) navRail(c *ui.Context, tk *theme.Tokens) {
 					log.Printf("[nativeui] Failed to open %s: %v", communityURL, err)
 				}
 			}
-			if a.railRow(c.Key("rail:settings"), p, lucide.Settings(), "Settings", a.page == pageGitea) {
-				a.setKind(pageGitea)
+			if a.railRow(c.Key("rail:settings"), p, lucide.Settings(), "Settings", a.settings != nil && a.settings.open) {
+				a.openSettings(settingsOverview)
 			}
 		})
 		ui.Column(c).Gap(2).PaddingX(8).PaddingTop(4).PaddingBottom(8).

@@ -60,7 +60,9 @@ type fakeAPI struct {
 	themePuts      []string
 	gpu            bool           // the cluster has GPUs
 	routes         map[string]any // extra GET answers a test adds, by path
-	gpuDevQuery    url.Values     // the last devices read
+	// answers replaces the answer of one write, keyed by "METHOD path".
+	answers     map[string]func(body string) (int, any)
+	gpuDevQuery url.Values // the last devices read
 }
 
 func newFakeAPI() *fakeAPI {
@@ -101,6 +103,12 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if p == "/mcp" || p == "/api/agents" || strings.HasPrefix(p, "/api/diagnose/") {
 		f.serveAI(w, r, p)
+		return
+	}
+	if answer, ok := f.answers[r.Method+" "+p]; ok {
+		status, v := answer(f.writes[len(f.writes)-1].body)
+		w.WriteHeader(status)
+		write(v)
 		return
 	}
 	if v, ok := f.routes[p]; ok && r.Method == http.MethodGet {

@@ -375,7 +375,7 @@ func (a *App) gpuPrometheus(c *ui.Context, ws *gpuWorkspace) {
 			ui.Icon(c, lucide.Info()).FontSize(12).TextColor(p.Text3)
 		}).Tooltip(tip)
 		if pr.State == "configured_failed" && gpuLink(c, p, "gpu-prom-settings", "Settings", true, false) {
-			a.setKind(pageGitea)
+			a.openSettings(settingsMetrics)
 		}
 	})
 }

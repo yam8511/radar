@@ -90,7 +90,9 @@ type App struct {
 
 	gitea *giteaState
 	ai    *aiView
-	rerun *rerunState
+	// settings is the Settings dialog, nil until it is first opened.
+	settings *settingsDialog
+	rerun    *rerunState
 
 	toast  string
 	notice string
@@ -102,6 +104,8 @@ type App struct {
 	// the same across launches; PinnedPort is the one saved when it started.
 	PinPort    func(port int) error
 	PinnedPort int
+	// SaveAIChoice keeps how investigations run for the next start.
+	SaveAIChoice func(AIChoice) error
 
 	newTerminal func(*ExecConn) (*terminal.Terminal, error)
 }

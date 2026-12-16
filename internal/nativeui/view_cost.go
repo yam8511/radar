@@ -85,6 +85,13 @@ func (a *App) costUnavailable(c *ui.Context, tk *theme.Tokens) {
 				a.loadCost()
 			}
 		}
+		switch reason {
+		case opencost.ReasonNoPrometheus, opencost.ReasonNoCostSource, opencost.ReasonSourceUnavailable:
+			section, label := costSettingsAction(reason)
+			if a.secondaryButton(c.Key("cost-settings"), label) {
+				a.openSettings(section)
+			}
+		}
 		back := ui.ButtonBase(c.Key("back-home")).Label("Back to Dashboard").Cursor(ui.CursorPointer)
 		back.Children(func() {
 			ui.Text(c, "Back to Dashboard").FontSize(12).TextColor(cond(back.Hovered(), p.Text, p.AccentText))

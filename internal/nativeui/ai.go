@@ -156,6 +156,8 @@ type aiStart struct {
 	Namespaces []string `json:"namespaces,omitempty"`
 	Agent      string   `json:"agent,omitempty"`
 	Profile    string   `json:"profile,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Effort     string   `json:"effort,omitempty"`
 }
 
 func (c *Client) AIAgents(ctx context.Context, versions bool) (AIAgents, error) {
@@ -287,6 +289,8 @@ type aiView struct {
 	agentsGen     int
 	agent         string
 	profile       string
+	model         string
+	effort        string
 
 	runs            []AIRun
 	runsErr         error
@@ -443,6 +447,10 @@ func (a *App) startInvestigation(s aiStart) {
 		return
 	}
 	s.Agent, s.Profile = ag.Name, profile
+	// The chosen agent may be gone; its model means nothing to another one.
+	if ag.Name == v.agent {
+		s.Model, s.Effort = v.model, cond(ag.Name == "codex", v.effort, "")
+	}
 	surface := ag.ConsentSurfaces[profile]
 	if surface == "" {
 		a.toast = "Radar cannot record consent for " + ag.Label

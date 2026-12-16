@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/preferences"
 	"github.com/egoist/mygo/plugins/updater"
 	updaternative "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
@@ -32,6 +33,8 @@ import (
 )
 
 var version = "dev"
+
+const aiChoiceKey = "aiInvestigations"
 
 func main() {
 	fileCfg, err := config.LoadForStartup()
@@ -146,6 +149,11 @@ func main() {
 		_, err := config.Update(func(c *config.Config) { c.Port = port })
 		return err
 	}
+	var choice nativeui.AIChoice
+	if preferences.Get(aiChoiceKey, &choice) {
+		state.SetAIChoice(choice)
+	}
+	state.SaveAIChoice = func(c nativeui.AIChoice) error { return preferences.Set(aiChoiceKey, c) }
 	state.SaveText = func(name, text string) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
 		if err != nil || path == "" {

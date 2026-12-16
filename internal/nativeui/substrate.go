@@ -604,7 +604,7 @@ func substrateTierNotice(t substrateapi.APITier) string {
 	}
 	msg := orDefault(t.Reason, "Radar is not connected to Substrate’s API.")
 	if t.Code == "notConfigured" {
-		msg += " Connect it in Settings → Agent Substrate in Radar’s web UI."
+		msg += " Connect it in Settings → Agent Substrate."
 	}
 	return sentence(msg) + " Actors, templates and workers are kept in Substrate’s API, so only WorkerPools from Kubernetes show here."
 }
