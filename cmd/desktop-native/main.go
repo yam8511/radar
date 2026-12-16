@@ -14,6 +14,7 @@ import (
 	"os"
 	"runtime"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/preferences"
@@ -37,6 +38,7 @@ var version = "dev"
 const (
 	aiChoiceKey = "aiInvestigations"
 	recentsKey  = "recentResources"
+	copyKey     = "terminalCopyOnSelect"
 )
 
 func main() {
@@ -162,6 +164,11 @@ func main() {
 		state.SetRecents(recents)
 	}
 	state.SaveRecents = func(r map[string][]nativeui.RecentResource) error { return preferences.Set(recentsKey, r) }
+	var copyOnSelect bool
+	if preferences.Get(copyKey, &copyOnSelect) {
+		state.SetCopyOnSelect(copyOnSelect)
+	}
+	state.SaveCopyOnSelect = func(on bool) error { return preferences.Set(copyKey, on) }
 	state.SaveText = func(name, text string) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
 		if err != nil || path == "" {
@@ -201,6 +208,7 @@ func main() {
 		state.Start(ctx)
 	})
 	mygo.App.OnQuit(func() {
+		state.Shutdown(5 * time.Second)
 		cancel()
 		app.Shutdown(srv)
 	})

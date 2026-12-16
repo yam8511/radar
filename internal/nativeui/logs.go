@@ -40,6 +40,9 @@ type logEntry struct {
 // logView is one object's log stream and what it showed. Its fields belong
 // to the UI thread; the stream goroutine hands lines over through inbox.
 type logView struct {
+	kind, namespace, name      string
+	containers, initContainers []string
+
 	code *editor.State
 
 	container  string // "" = the server's default (pods) or every container
@@ -56,14 +59,17 @@ type logView struct {
 
 	cancel context.CancelFunc
 	gen    int
+	closed bool
+	// gone says why the stream can not be opened again.
+	gone string
 
 	inboxMu sync.Mutex
 	inbox   []logEntry
 	flushAt bool
 }
 
-func newLogView() *logView {
-	lv := &logView{
+func newLogView(kind, namespace, name string) *logView {
+	lv := &logView{kind: kind, namespace: namespace, name: name,
 		code:   &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true, NoScrollPastEnd: true, SoftWrap: true, LineNumbers: editor.LineNumbersOff},
 		follow: true,
 	}
@@ -78,28 +84,45 @@ func (lv *logView) stop() {
 	lv.streaming = false
 }
 
-// logContainers names the containers of a pod, init containers first, as the
-// container picker lists them.
-func logContainers(pod map[string]any) []string {
+func (lv *logView) close() {
+	lv.closed = true
+	lv.stop()
+}
+
+// setPod gives the container picker what the pod holds.
+func (lv *logView) setPod(pod map[string]any) {
+	lv.containers, lv.initContainers = logContainers(pod), containerNames(pod, "initContainers")
+}
+
+func containerNames(pod map[string]any, key string) []string {
 	var out []string
-	for _, key := range []string{"initContainers", "containers", "ephemeralContainers"} {
-		for _, c := range list(pod, "spec", key) {
-			if n := str(c, "name"); n != "" {
-				out = append(out, n)
-			}
+	for _, c := range list(pod, "spec", key) {
+		if n := str(c, "name"); n != "" {
+			out = append(out, n)
 		}
 	}
 	return out
 }
 
-// startLogs (re)opens the open object's log stream with the view's options.
+// multiPod is whether lines come from several pods, and so name theirs.
+func (lv *logView) multiPod() bool { return lv.kind != "Pod" }
+
+// logContainers names the containers of a pod, init containers first, as the
+// container picker lists them.
+func logContainers(pod map[string]any) []string {
+	var out []string
+	for _, key := range []string{"initContainers", "containers", "ephemeralContainers"} {
+		out = append(out, containerNames(pod, key)...)
+	}
+	return out
+}
+
+// startLogs (re)opens a view's log stream with the view's options.
 // Lines already shown are dropped: the new stream sends its own tail.
-func (a *App) startLogs() {
-	d := a.detail
-	if d == nil || d.logs == nil {
+func (a *App) startLogs(lv *logView) {
+	if lv.closed || lv.gone != "" {
 		return
 	}
-	lv := d.logs
 	lv.stop()
 	lv.gen++
 	gen := lv.gen
@@ -113,18 +136,18 @@ func (a *App) startLogs() {
 		q.Set("container", lv.container)
 	}
 	var path string
-	if d.item.Kind == "Pod" {
-		path = "/pods/" + url.PathEscape(d.namespace) + "/" + url.PathEscape(d.name) + "/logs/stream"
+	if lv.kind == "Pod" {
+		path = "/pods/" + url.PathEscape(lv.namespace) + "/" + url.PathEscape(lv.name) + "/logs/stream"
 		if lv.previous {
 			q.Set("previous", "true")
 		}
 	} else {
-		path = "/workloads/" + logWorkloadKinds[d.item.Kind] + "/" + url.PathEscape(d.namespace) + "/" + url.PathEscape(d.name) + "/logs/stream"
+		path = "/workloads/" + logWorkloadKinds[lv.kind] + "/" + url.PathEscape(lv.namespace) + "/" + url.PathEscape(lv.name) + "/logs/stream"
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	lv.cancel = cancel
-	stale := func() bool { return a.detail != d || d.logs != lv || lv.gen != gen }
+	stale := func() bool { return lv.closed || lv.gen != gen }
 	go func() {
 		err := a.client.Stream(ctx, path, q, func(ev StreamEvent) {
 			switch ev.Name {
@@ -183,7 +206,7 @@ func (a *App) startLogs() {
 			}
 		})
 		if err != nil && ctx.Err() == nil {
-			log.Printf("[nativeui] Log stream for %s/%s ended: %v", d.namespace, d.name, err)
+			log.Printf("[nativeui] Log stream for %s/%s ended: %v", lv.namespace, lv.name, err)
 		}
 		a.post(func() {
 			if stale() {
@@ -216,18 +239,17 @@ func (a *App) flushLogs(lv *logView) {
 	if len(batch) == 0 {
 		return
 	}
-	multiPod := a.detail != nil && a.detail.item.Kind != "Pod"
 	lv.entries = append(lv.entries, batch...)
 	buf := lv.code.Buffer
 	if over := len(lv.entries) - maxLogLines; over > 0 {
 		lv.entries = lv.entries[over:]
-		buf.Set(renderLogs(lv.entries, lv.timestamps, multiPod))
+		buf.Set(renderLogs(lv.entries, lv.timestamps, lv.multiPod()))
 	} else {
 		var sb strings.Builder
 		if buf.Len() > 0 {
 			sb.WriteByte('\n')
 		}
-		sb.WriteString(renderLogs(batch, lv.timestamps, multiPod))
+		sb.WriteString(renderLogs(batch, lv.timestamps, lv.multiPod()))
 		end := buf.Len()
 		buf.EditRemote(editor.Edit{Start: end, End: end, Text: sb.String()})
 	}
@@ -241,8 +263,7 @@ func (a *App) flushLogs(lv *logView) {
 
 // rerenderLogs redraws the kept lines after a display option changed.
 func (a *App) rerenderLogs(lv *logView) {
-	multiPod := a.detail != nil && a.detail.item.Kind != "Pod"
-	lv.code.Buffer.Set(renderLogs(lv.entries, lv.timestamps, multiPod))
+	lv.code.Buffer.Set(renderLogs(lv.entries, lv.timestamps, lv.multiPod()))
 	if lv.follow {
 		lv.code.ScrollTo(lv.code.Buffer.LineCount() - 1)
 	}

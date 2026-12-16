@@ -112,7 +112,14 @@ type App struct {
 	// SaveRecents keeps the objects opened from the search box, by context.
 	SaveRecents func(map[string][]RecentResource) error
 
-	newTerminal func(*ExecConn) (*terminal.Terminal, error)
+	// SaveCopyOnSelect keeps the terminals' "Copy on select" for the next start.
+	SaveCopyOnSelect func(bool) error
+
+	dock dock
+	// localShell is whether Radar opens shells on this machine.
+	localShell bool
+
+	newTerminal func(terminal.Options) (*terminal.Terminal, error)
 }
 
 // detailState is the open object. It names its own kind, so a reference
@@ -136,7 +143,6 @@ type detailState struct {
 	eventsGen    int
 
 	logs    *logView
-	shell   *shellSession
 	ports   *portsView
 	metrics *metricsView
 	edit    *editState
@@ -161,7 +167,8 @@ func New(client *Client, version string, post func(func())) *App {
 		namespace:    allNamespaces,
 		selected:     -1,
 		sort:         ui.SortOrder{Column: "Name"},
-		newTerminal:  defaultNewTerminal,
+		newTerminal:  terminal.New,
+		dock:         dock{height: dockDefaultHeight},
 		home:         &homeView{},
 		overviewOpen: true,
 		topo:         newTopoView(),
@@ -266,6 +273,11 @@ func (a *App) refreshCluster() {
 		if nsErr != nil && !IsUnavailable(nsErr) {
 			log.Printf("[nativeui] Failed to list namespaces: %v", nsErr)
 		}
+		// Only the cluster's own grants need a connection to be known.
+		caps, capsErr := a.client.Capabilities(ctx, "")
+		if capsErr != nil {
+			log.Printf("[nativeui] Failed to read capabilities: %v", capsErr)
+		}
 		resources, resErr := a.client.APIResources(ctx)
 		if resErr != nil && !IsUnavailable(resErr) {
 			log.Printf("[nativeui] Failed to list API resources: %v", resErr)
@@ -273,6 +285,9 @@ func (a *App) refreshCluster() {
 		a.post(func() {
 			a.conn, a.connErr = st, connErr
 			a.contexts = ctxs
+			if capsErr == nil {
+				a.localShell = caps.LocalTerminal
+			}
 			a.caps = nil // another cluster, or access that changed while away
 			for _, c := range ctxs {
 				if c.IsCurrent {
@@ -409,7 +424,7 @@ func (a *App) followRef(r Ref) {
 
 func (a *App) openDetail(item KindItem, namespace, name string) {
 	tab := tabOverview
-	if a.detail != nil && slices.Contains(a.tabs(item, namespace), a.detail.tab) && a.detail.tab != tabTerminal {
+	if a.detail != nil && slices.Contains(tabsFor(item), a.detail.tab) {
 		tab = a.detail.tab
 	}
 	d := &detailState{item: item, namespace: namespace, name: name, tab: tab}

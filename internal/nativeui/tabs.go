@@ -5,9 +5,6 @@ import (
 	"log"
 	"slices"
 	"strconv"
-
-	"github.com/egoist/mygo/plugins/terminal"
-	"github.com/egoist/mygo/ui"
 )
 
 // Detail tabs, by the order they show in.
@@ -16,7 +13,6 @@ const (
 	tabRelated  = "related"
 	tabEvents   = "events"
 	tabLogs     = "logs"
-	tabTerminal = "terminal"
 	tabPorts    = "ports"
 	tabYAML     = "yaml"
 )
@@ -28,9 +24,6 @@ func tabsFor(item KindItem) []string {
 	if hasLogs(kind) {
 		tabs = append(tabs, tabLogs)
 	}
-	if kind == "Pod" {
-		tabs = append(tabs, tabTerminal)
-	}
 	if kind == "Pod" || kind == "Service" {
 		tabs = append(tabs, tabPorts)
 	}
@@ -40,19 +33,9 @@ func tabsFor(item KindItem) []string {
 	return append(tabs, tabYAML)
 }
 
-// tabs are the tabs an object in namespace shows: tabsFor, less what Radar
-// does not allow there.
-func (a *App) tabs(item KindItem, namespace string) []string {
-	tabs := tabsFor(item)
-	if !a.execAllowed(namespace) {
-		tabs = slices.DeleteFunc(tabs, func(t string) bool { return t == tabTerminal })
-	}
-	return tabs
-}
-
 func (a *App) setTab(tab string) {
 	d := a.detail
-	if d == nil || d.tab == tab || !slices.Contains(a.tabs(d.item, d.namespace), tab) {
+	if d == nil || d.tab == tab || !slices.Contains(tabsFor(d.item), tab) {
 		return
 	}
 	d.tab = tab
@@ -69,12 +52,8 @@ func (a *App) enterTab() {
 		}
 	case tabLogs:
 		if d.logs == nil {
-			d.logs = newLogView()
-			a.startLogs()
-		}
-	case tabTerminal:
-		if d.shell == nil {
-			a.openShell("")
+			d.logs = newLogView(d.item.Kind, d.namespace, d.name)
+			a.startLogs(d.logs)
 		}
 	case tabPorts:
 		a.loadPorts()
@@ -95,74 +74,8 @@ func (d *detailState) release() {
 		d.metrics.stopped = true
 	}
 	if d.logs != nil {
-		d.logs.stop()
+		d.logs.close()
 	}
-	if d.shell != nil {
-		d.shell.close()
-	}
-}
-
-// shellSession is a terminal in a container.
-type shellSession struct {
-	container  string
-	term       *terminal.Terminal
-	conn       *ExecConn
-	err        error
-	connecting bool
-	gen        int
-	input      ui.Handle
-}
-
-func (s *shellSession) close() {
-	if s.term != nil {
-		_ = s.term.Close()
-	} else if s.conn != nil {
-		_ = s.conn.Close()
-	}
-}
-
-// openShell starts a shell in the open pod's container ("" = the one the
-// server picks, as kubectl does: the default-container annotation first).
-func (a *App) openShell(container string) {
-	d := a.detail
-	if d == nil || d.item.Kind != "Pod" {
-		return
-	}
-	gen := 1
-	if d.shell != nil {
-		gen = d.shell.gen + 1
-		d.shell.close()
-	}
-	s := &shellSession{container: container, connecting: true, gen: gen}
-	d.shell = s
-	uid := str(d.read.Resource, "metadata", "uid")
-	go func() {
-		conn, err := a.client.DialExec(context.Background(), d.namespace, d.name, container, uid)
-		var term *terminal.Terminal
-		if err == nil {
-			term, err = a.newTerminal(conn)
-			if err != nil {
-				_ = conn.Close()
-				log.Printf("[nativeui] Failed to start the terminal view: %v", err)
-			}
-		}
-		a.post(func() {
-			if a.detail != d || d.shell != s {
-				if term != nil {
-					_ = term.Close()
-				} else if conn != nil {
-					_ = conn.Close()
-				}
-				return
-			}
-			s.connecting = false
-			s.conn, s.term, s.err = conn, term, err
-		})
-	}()
-}
-
-func defaultNewTerminal(conn *ExecConn) (*terminal.Terminal, error) {
-	return terminal.New(terminal.Options{Conn: conn, Scrollback: 2 << 20})
 }
 
 // portsView is the Ports tab: the ports the object declares.

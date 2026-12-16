@@ -2,9 +2,9 @@ package nativeui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/lobehub/lobe-mygo/pkg/action"
@@ -18,29 +18,29 @@ import (
 
 const allContainers = "All containers"
 
-func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
-	lv := d.logs
-	if lv == nil {
-		return
-	}
+func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, lv *logView) {
 	ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Row(c).Shrink(0).Padding(4, 16, 8, 16).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			if d.item.Kind == "Pod" {
+			if lv.kind == "Pod" {
 				opts := []field.SelectOption{{Value: "", Label: "Default container"}}
-				for _, n := range logContainers(d.read.Resource) {
-					opts = append(opts, field.SelectOption{Value: n, Label: n})
+				for _, n := range lv.containers {
+					label := n
+					if slices.Contains(lv.initContainers, n) {
+						label += " (init)"
+					}
+					opts = append(opts, field.SelectOption{Value: n, Label: label})
 				}
 				chosen := lv.container
 				ui.Box(c.Key("log-container")).Width(180).Children(func() {
 					if field.Select(c, &chosen, field.SelectProps{Options: opts, Size: theme.Small}).Changed() && chosen != lv.container {
 						lv.container = chosen
-						a.startLogs()
+						a.startLogs(lv)
 					}
 				})
 				prev := lv.previous
 				if choice.Checkbox(c.Key("log-previous"), &prev, "Previous", choice.CheckboxProps{}).Changed() {
 					lv.previous = prev
-					a.startLogs()
+					a.startLogs(lv)
 				}
 			}
 			ts := lv.timestamps
@@ -72,14 +72,18 @@ func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 				if action.ActionIcon(c, lucide.Pause(), action.ActionIconProps{Title: "Stop streaming"}).Clicked() {
 					lv.stop()
 				}
-			} else if action.ActionIcon(c, lucide.Play(), action.ActionIconProps{Title: "Stream again"}).Clicked() {
-				a.startLogs()
+			} else if lv.gone == "" && action.ActionIcon(c, lucide.Play(), action.ActionIconProps{Title: "Stream again"}).Clicked() {
+				a.startLogs(lv)
 			}
 			if a.SaveText != nil && action.ActionIcon(c, lucide.Download(), action.ActionIconProps{Title: "Save logs"}).Clicked() {
-				a.saveLogs(d, lv)
+				a.saveLogs(lv)
 			}
 		})
-		if lv.err != nil {
+		if lv.gone != "" {
+			ui.Box(c).Shrink(0).PaddingX(16).PaddingBottom(8).Children(func() {
+				feedback.Alert(c, lv.gone, feedback.AlertProps{Type: feedback.Warning})
+			})
+		} else if lv.err != nil {
 			ui.Box(c).Shrink(0).PaddingX(16).PaddingBottom(8).Children(func() {
 				feedback.Alert(c, "Logs unavailable", feedback.AlertProps{Type: feedback.Error, Description: lv.err.Error(), Selectable: true})
 			})
@@ -117,9 +121,9 @@ func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	})
 }
 
-func (a *App) saveLogs(d *detailState, lv *logView) {
-	text := renderLogs(lv.entries, true, d.item.Kind != "Pod")
-	name := d.name + ".log"
+func (a *App) saveLogs(lv *logView) {
+	text := renderLogs(lv.entries, true, lv.multiPod())
+	name := lv.name + ".log"
 	save := a.SaveText
 	go func() {
 		path, err := save(name, text+"\n")
@@ -132,57 +136,6 @@ func (a *App) saveLogs(d *detailState, lv *logView) {
 			}
 		})
 	}()
-}
-
-func (a *App) terminalTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
-	s := d.shell
-	if s == nil {
-		return
-	}
-	ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Row(c).Shrink(0).Padding(4, 16, 8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			opts := []field.SelectOption{{Value: "", Label: "Default container"}}
-			for _, n := range execContainers(d.read.Resource) {
-				opts = append(opts, field.SelectOption{Value: n, Label: n})
-			}
-			chosen := s.container
-			ui.Box(c.Key("shell-container")).Width(200).Children(func() {
-				if field.Select(c, &chosen, field.SelectProps{Options: opts, Size: theme.Small, Disabled: s.connecting}).Changed() && chosen != s.container {
-					a.openShell(chosen)
-				}
-			})
-			ui.Box(c).Grow(1)
-			if !s.connecting && action.ActionIcon(c, lucide.RotateCcw(), action.ActionIconProps{Title: "Reconnect"}).Clicked() {
-				a.openShell(s.container)
-			}
-		})
-		switch {
-		case s.connecting:
-			ui.Column(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-		case s.err != nil:
-			ui.Box(c).Padding(0, 16, 16, 16).Children(func() {
-				feedback.Alert(c, "Could not open a shell", feedback.AlertProps{Type: feedback.Error, Description: s.err.Error(), Selectable: true})
-			})
-		default:
-			ui.Box(c).Grow(1).Basis(0).MinHeight(0).Padding(0, 8, 8, 8).Children(func() {
-				terminal.View(c.Key(fmt.Sprint("shell-", s.gen)), s.term).Fill().AutoFocus().Bind(&s.input)
-			})
-		}
-	})
-}
-
-// execContainers lists the containers a shell can run in: running regular
-// and ephemeral containers, not init containers that have finished.
-func execContainers(pod map[string]any) []string {
-	var out []string
-	for _, key := range []string{"containers", "ephemeralContainers"} {
-		for _, c := range list(pod, "spec", key) {
-			if n := str(c, "name"); n != "" {
-				out = append(out, n)
-			}
-		}
-	}
-	return out
 }
 
 func (a *App) portsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {

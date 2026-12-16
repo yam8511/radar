@@ -197,15 +197,16 @@ func railItemFor(view string) railItem {
 // step aside while a field takes text.
 func (a *App) globalShortcuts(c *ui.Context) {
 	// A shell owns its keys: Ctrl+K there cuts the line.
-	inShell := a.detail != nil && a.detail.shell != nil && a.detail.shell.input.Focused(c)
+	inShell := a.dock.shellFocused(c)
 	if !inShell && c.Shortcut(ui.Cmd, ui.KeyK) {
 		a.omni.show(a, c.Now())
 		a.omni.input.SelectAll(c)
 	}
-	if c.FocusTakesText() {
+	if c.FocusTakesText() || inShell {
 		a.chordAt = time.Time{}
 		return
 	}
+	a.dockShortcuts(c)
 	if !a.chordAt.IsZero() {
 		if c.Now().Sub(a.chordAt) > chordTimeout {
 			a.chordAt = time.Time{}

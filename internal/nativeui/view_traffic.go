@@ -44,7 +44,8 @@ func (a *App) trafficPage(c *ui.Context, tk *theme.Tokens) {
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		a.trafficSidebar(c)
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
-			a.trafficMain(c, tk)
+			ui.Column(c).Grow(1).Basis(0).MinHeight(0).Clip().Children(func() { a.trafficMain(c, tk) })
+			a.dockPane(c)
 		})
 	})
 }
@@ -402,13 +403,13 @@ func (a *App) trafficMain(c *ui.Context, tk *theme.Tokens) {
 		a.trafficSourcePill(c)
 		ui.Box(c).Grow(1)
 		toggle := ui.ButtonBase(c.Key("flows-toggle")).Label("Flows").Row().Gap(6).Padding(5, 10).Radius(6).AlignItems(ui.Center).
-			Border(1, p.Border).Background(cond(v.listOpen, p.Elevated, p.Surface)).Cursor(ui.CursorPointer)
+			Border(1, p.Border).Background(cond(a.dock.flows() != nil, p.Elevated, p.Surface)).Cursor(ui.CursorPointer)
 		toggle.Children(func() {
 			ui.Icon(c, lucide.List()).FontSize(13).TextColor(p.Text2)
 			ui.Text(c, "Flows").FontSize(12).TextColor(p.Text)
 		})
 		if toggle.Clicked() {
-			v.listOpen = !v.listOpen
+			a.openTrafficFlows()
 		}
 		ui.Text(c, fmt.Sprintf("%d/%d", len(shown), len(v.data.Aggregated))).FontSize(11).TextColor(p.Text2).Padding(5, 10).Radius(6).Border(1, p.Border).
 			Tooltip(fmt.Sprintf("%d of the %d connections in this window are shown", len(shown), len(v.data.Aggregated)))
@@ -458,9 +459,6 @@ func (a *App) trafficMain(c *ui.Context, tk *theme.Tokens) {
 			a.trafficCanvas(c, tk)
 		}
 	})
-	if v.listOpen {
-		a.trafficFlowList(c, tk)
-	}
 }
 
 func trafficWarningTitle(kind string) string {
@@ -763,143 +761,6 @@ func (a *App) trafficZoom(c *ui.Context) {
 			})
 		}
 	})
-}
-
-// trafficFlowList is the web UI's TrafficFlowList: the newest records in the
-// window, narrowed to the selected node or edge.
-func (a *App) trafficFlowList(c *ui.Context, tk *theme.Tokens) {
-	v := a.traffic
-	p := a.pal()
-	rows := v.listedFlows()
-	ui.Column(c.Key("flow-list")).Height(320).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Background(p.Surface).Children(func() {
-		ui.Row(c).Shrink(0).Padding(6, 12).Gap(12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Row(c).Gap(6).Padding(4, 10).Radius(6).Background(p.Elevated).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, lucide.Activity()).FontSize(14).TextColor(p.Text)
-				ui.Text(c, "Traffic Flows").FontSize(13).FontWeight(500).TextColor(p.Text)
-			})
-			if v.selected != "" {
-				ui.Row(c).Gap(6).Padding(3, 8).Radius(6).Border(1, p.Accent.Alpha(0.4)).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, v.selected).FontSize(12).TextColor(p.AccentText).SingleLine()
-					if a.iconButton(c.Key("clear-sel"), lucide.X(), "Clear selection", p.Text2) {
-						v.selected = ""
-					}
-				})
-			}
-			ui.Box(c).Grow(1)
-			ui.Box(c.Key("flow-search")).Width(190).Children(func() {
-				field.SearchBar(c, &v.flowQuery, field.SearchBarProps{Placeholder: "Filter flows..."})
-			})
-			if a.iconButton(c.Key("close-flows"), lucide.ChevronDown(), "Hide flows", p.Text2) {
-				v.listOpen = false
-			}
-		})
-		cols := []ui.TableColumn{
-			{Title: "Time", ID: "time", Width: 110, Sortable: true},
-			{Title: "Source", MinWidth: 180},
-			{Title: "Destination", MinWidth: 180},
-			{Title: "Request", MinWidth: 160},
-			{Title: "Status", Width: 80},
-			{Title: "Latency", Width: 90},
-			{Title: "Verdict", Width: 110},
-		}
-		if v.sort.Column == "time" && !v.sort.Descending {
-			slices.Reverse(rows)
-		}
-		v.table.Key = func(i int) any { return i }
-		ui.Table(c, webTable(c, &v.table), webCols(cols), len(rows), func(row, col int) {
-			f := rows[row]
-			switch col {
-			case 0:
-				ui.Text(c, f.LastSeen.Local().Format("15:04:05")).Font(fontMono).FontSize(12).TextColor(p.Text2)
-			case 1:
-				ui.Text(c, flowEndpointName(f.Source, v.groupByWorkload)).SingleLine().TextColor(p.Text).Tooltip(f.Source.Namespace)
-			case 2:
-				ui.Text(c, orDefault(f.DestService, flowEndpointName(f.Destination, v.groupByWorkload))).SingleLine().TextColor(p.Text).Tooltip(f.Destination.Namespace)
-			case 3:
-				ui.Text(c, flowRequest(f)).SingleLine().TextColor(p.Text2)
-			case 4:
-				if f.HTTPStatus > 0 {
-					ui.Text(c, fmt.Sprint(f.HTTPStatus)).Font(fontMono).TextColor(cond(f.HTTPStatus >= 500, p.Error, cond(f.HTTPStatus >= 400, p.Warning, p.Success)))
-				} else {
-					ui.Text(c, "—").TextColor(p.Text3)
-				}
-			case 5:
-				if f.LatencyNs > 0 {
-					ui.Text(c, formatLatency(float64(f.LatencyNs)/1e6)).Font(fontMono).TextColor(p.Text2)
-				} else {
-					ui.Text(c, "—").TextColor(p.Text3)
-				}
-			case 6:
-				if f.Verdict != "" {
-					tone := map[string]ui.Color{"forwarded": p.Success, "dropped": p.Error, "error": p.Warning}[f.Verdict]
-					ui.Text(c, titleCase(f.Verdict)).FontSize(11).TextColor(tone).Padding(2, 8).Radius(4).Background(tone.Alpha(0.12)).Border(1, tone.Alpha(0.3))
-				}
-			}
-		}).Grow(1).Basis(0).MinHeight(0).Label("Traffic flows")
-		ui.Row(c).Shrink(0).Padding(6, 12).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-			ui.Text(c, plural(len(rows), "flow", "flows")).FontSize(11).TextColor(p.Text2)
-		})
-	})
-}
-
-func flowEndpointName(e traffic.Endpoint, byWorkload bool) string {
-	if byWorkload && e.Workload != "" {
-		return e.Workload
-	}
-	return e.Name
-}
-
-func flowRequest(f traffic.Flow) string {
-	switch {
-	case f.HTTPMethod != "":
-		return strings.TrimSpace(f.HTTPMethod + " " + f.HTTPPath)
-	case f.DNSQuery != "":
-		return "DNS " + f.DNSQuery
-	case f.L7Protocol != "":
-		return f.L7Protocol
-	}
-	s := strings.ToUpper(orDefault(f.Protocol, "tcp"))
-	if f.Port > 0 {
-		s += fmt.Sprintf(" :%d", f.Port)
-	}
-	return s
-}
-
-// listedFlows is the sample of records, through the sidebar's filters, the
-// selection and the search box, newest first.
-func (v *trafficView) listedFlows() []traffic.Flow {
-	q := strings.ToLower(strings.TrimSpace(v.flowQuery))
-	var out []traffic.Flow
-	for _, f := range v.data.Flows {
-		src := traffic.Endpoint{Name: flowEndpointName(f.Source, v.groupByWorkload), Namespace: f.Source.Namespace}
-		dst := traffic.Endpoint{Name: flowEndpointName(f.Destination, v.groupByWorkload), Namespace: f.Destination.Namespace}
-		switch {
-		case v.hideSystem && (isSystemEndpoint(f.Source) || isSystemEndpoint(f.Destination)):
-			continue
-		case alwaysFiltered(f.Source.Name) || alwaysFiltered(f.Destination.Name):
-			continue
-		case v.hideExternal && (isExternalKind(f.Source.Kind) || isExternalKind(f.Destination.Kind)):
-			continue
-		case v.focus == "" && (f.Source.Namespace != "" && v.hiddenNS[f.Source.Namespace] || f.Destination.Namespace != "" && v.hiddenNS[f.Destination.Namespace]):
-			continue
-		case len(v.verdicts) > 0 && !v.verdicts[f.Verdict]:
-			continue
-		}
-		if v.selected != "" {
-			s, d := endpointID(src), endpointID(dst)
-			if v.selected != s && v.selected != d && v.selected != s+"->"+d {
-				continue
-			}
-		} else if v.focus != "" && endpointID(src) != v.focus && endpointID(dst) != v.focus {
-			continue
-		}
-		if q != "" && !strings.Contains(strings.ToLower(src.Name+" "+dst.Name+" "+f.DestService+" "+flowRequest(f)+" "+f.Verdict), q) {
-			continue
-		}
-		out = append(out, f)
-	}
-	slices.SortStableFunc(out, func(a, b traffic.Flow) int { return b.LastSeen.Compare(a.LastSeen) })
-	return out
 }
 
 // trafficFocus is the web UI's TrafficFocusSearch: one endpoint and its

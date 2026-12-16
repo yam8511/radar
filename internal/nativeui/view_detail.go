@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -22,12 +21,8 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return // closed from the header
 		}
 
-		tabs := a.tabs(d.item, d.namespace)
-		if !slices.Contains(tabs, d.tab) {
-			// Opened before Radar said it is not allowed here.
-			d.tab = tabs[0]
-			a.enterTab()
-		}
+		a.dockActions(c, d)
+		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
 		for i, t := range tabs {
@@ -66,9 +61,10 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		case tabEvents:
 			a.eventsTab(c, tk, d)
 		case tabLogs:
-			a.logsTab(c, tk, d)
-		case tabTerminal:
-			a.terminalTab(c, tk, d)
+			if d.logs != nil {
+				d.logs.setPod(d.read.Resource)
+				a.logsTab(c, tk, d.logs)
+			}
 		case tabPorts:
 			a.portsTab(c, tk, d)
 		case tabAccess:
@@ -89,8 +85,6 @@ func (a *App) tabItem(d *detailState, t string) nav.TabItem {
 		return nav.TabItem{Label: countLabel("Events", d.eventsLoaded, len(d.events)), Icon: lucide.Activity()}
 	case tabLogs:
 		return nav.TabItem{Label: "Logs", Icon: lucide.ScrollText()}
-	case tabTerminal:
-		return nav.TabItem{Label: "Terminal", Icon: lucide.SquareTerminal()}
 	case tabPorts:
 		return nav.TabItem{Label: "Ports", Icon: lucide.Cable()}
 	case tabAccess:

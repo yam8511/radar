@@ -47,7 +47,7 @@ func TestTrafficPage(t *testing.T) {
 	h.settle()
 	h.wantTexts("the traffic page", "Traffic Filters", "Hide System", "Hide External", "Cluster Addons", "Namespace Colors",
 		"Collapse Internet", "Group by Workload", "Aggregate External", "Identify by Port", "L7 FILTERS", "NAMESPACES",
-		"istio", "Flows", "2/3", "shop-web", "db", "Internet", "Traffic Flows", "Legend", "Hot path (top 10%)", "GET /orders", "2 flows")
+		"istio", "Flows", "2/3", "shop-web", "db", "Internet", "Traffic Flows", "Legend", "Hot path (top 10%)", "GET", "/orders", "2 flows")
 	if h.tt.HasText("coredns") {
 		t.Error("traffic to a system namespace should be hidden while Hide System is on")
 	}

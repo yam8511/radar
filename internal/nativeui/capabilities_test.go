@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// --disable-exec, or RBAC in the pod's namespace, takes the Terminal tab away.
+// --disable-exec, or RBAC in the pod's namespace, takes the Terminal button away.
 func TestTerminalFollowsExecInThePodsNamespace(t *testing.T) {
 	h := newHarness(t)
 	h.api.mu.Lock()
@@ -21,9 +21,6 @@ func TestTerminalFollowsExecInThePodsNamespace(t *testing.T) {
 	h.api.mu.Unlock()
 	if !slices.Contains(asked, "default") {
 		t.Errorf("capabilities asked for %q, want the pod's namespace", asked)
-	}
-	if h.app.setTab(tabTerminal); h.app.detail.tab == tabTerminal {
-		t.Error("the Terminal tab could still be chosen")
 	}
 }
 

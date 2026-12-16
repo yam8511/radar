@@ -116,11 +116,13 @@ type trafficView struct {
 	zoom       float32
 	selected   string // a node or an edge ("src->dst")
 	flowQuery  string
-	listOpen   bool
 	legendOpen bool
-	table      ui.ListState
-	listSel    int
-	sort       ui.SortOrder
+	list       ui.ListState
+	sortBy     string
+	sortDesc   bool
+	openFlow   string // the record shown in full
+	policy     *flowPolicy
+	flowsShown bool // the records' tab opened by itself on this visit
 	focus      string
 
 	graph *trafficGraph
@@ -129,10 +131,9 @@ type trafficView struct {
 
 func newTrafficView() *trafficView {
 	v := &trafficView{rangeIdx: 1, hideSystem: true, nsColors: true, collapseInternet: true, groupByWorkload: true,
-		aggregate: true, detectServices: true, zoom: 1, listOpen: true, legendOpen: true, listSel: -1,
+		aggregate: true, detectServices: true, zoom: 1, legendOpen: true,
 		verdicts: map[string]bool{}, statuses: map[string]bool{}, hiddenNS: map[string]bool{},
-		sort: ui.SortOrder{Column: "time", Descending: true}}
-	v.table.Selected, v.table.Sort = &v.listSel, &v.sort
+		sortBy: "time", sortDesc: true}
 	return v
 }
 
@@ -226,6 +227,10 @@ func (a *App) loadTrafficFlows() {
 			}
 			v.data, v.err, v.loaded, v.at = d, nil, true, time.Now()
 			v.graph = nil
+			if len(d.Flows) > 0 && !v.flowsShown && a.page == pageTraffic {
+				v.flowsShown = true
+				a.openTrafficFlows()
+			}
 		})
 	}()
 }

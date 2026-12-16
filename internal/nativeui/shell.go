@@ -319,6 +319,14 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 			if a.iconButton(c.Key("ai"), lucide.Sparkles(), "AI investigations", p.AccentText) {
 				a.setKind(pageAI)
 			}
+			if a.localShell {
+				// The shell is opened for a context, so there must be one.
+				ui.Box(c.Key("local-shell")).Opacity(cond[float32](a.context == "", 0.5, 1)).IgnoreInput(a.context == "").Children(func() {
+					if a.iconButton(c, lucide.SquareTerminal(), "Open local terminal", ui.Color{}) {
+						a.openLocalTerminal()
+					}
+				})
+			}
 			icon, label := lucide.Sun(), "Switch to light theme"
 			if !a.shell.dark {
 				icon, label = lucide.Moon(), "Switch to dark theme"

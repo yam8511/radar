@@ -31,17 +31,24 @@ func (a *App) View(c *ui.Context) {
 		feedback.ShowToast(c, feedback.ToastProps{Title: a.notice, Type: feedback.ToastSuccess})
 		a.notice = ""
 	}
+	a.retireDockTabs()
+	a.leaveTrafficFlows()
 	a.globalShortcuts(c)
 	ui.Column(c).Fill().Background(a.pal().Base).Children(func() {
 		ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.navRail(c, tk)
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				a.topBar(c, tk)
-				ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-					if a.railView() == viewResources && a.page != pageCompare {
-						a.resourcesSidebar(c)
+				ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
+					ui.Row(c).Grow(1).Basis(0).MinHeight(0).Clip().AlignItems(ui.Stretch).Children(func() {
+						if a.railView() == viewResources && a.page != pageCompare {
+							a.resourcesSidebar(c)
+						}
+						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.main(c, tk) })
+					})
+					if !a.dockBesidePage() {
+						a.dockPane(c)
 					}
-					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.main(c, tk) })
 					a.omnibarScrim(c)
 				})
 			})

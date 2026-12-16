@@ -58,6 +58,7 @@ type fakeAPI struct {
 	capsAsked      []string        // the namespace of each capabilities read
 	theme          string          // the theme saved in /api/settings
 	themePuts      []string
+	localShell     bool           // Radar opens shells on this machine
 	gpu            bool           // the cluster has GPUs
 	routes         map[string]any // extra GET answers a test adds, by path
 	// answers replaces the answer of one write, keyed by "METHOD path".
@@ -132,7 +133,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/capabilities":
 		ns := r.URL.Query().Get("namespace")
 		f.capsAsked = append(f.capsAsked, ns)
-		write(map[string]any{"exec": !f.denied["exec/"+ns], "helmWrite": !f.denied["helmWrite/"+ns]})
+		write(map[string]any{"exec": !f.denied["exec/"+ns], "helmWrite": !f.denied["helmWrite/"+ns], "localTerminal": f.localShell})
 	case p == "/api/contexts":
 		write([]map[string]any{{"name": "kind-demo", "isCurrent": true}, {"name": "prod"}})
 	case strings.HasPrefix(p, "/api/contexts/") && r.Method == http.MethodPost:
@@ -732,7 +733,7 @@ func TestLogsTabStreamsThePodsLines(t *testing.T) {
 		t.Errorf("timestamps not shown: %q", lv.code.Buffer.String())
 	}
 	lv.container, lv.previous = "app", true
-	h.app.startLogs()
+	h.app.startLogs(lv)
 	h.settle()
 	h.api.mu.Lock()
 	last := h.api.logQuery[len(h.api.logQuery)-1]
@@ -783,7 +784,7 @@ func TestPortsTabForwardsAndStops(t *testing.T) {
 
 func TestTabsFollowTheKind(t *testing.T) {
 	for kind, want := range map[string]string{
-		"Pod":        "overview,related,events,logs,terminal,ports,access,yaml",
+		"Pod":        "overview,related,events,logs,ports,access,yaml",
 		"Deployment": "overview,related,events,logs,yaml",
 		"Service":    "overview,related,events,ports,yaml",
 		"ConfigMap":  "overview,related,events,yaml",

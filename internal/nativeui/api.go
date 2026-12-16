@@ -439,8 +439,9 @@ func (c *Client) StopPortForward(ctx context.Context, id string) error {
 
 // Capabilities is the part of GET /api/capabilities the window acts on.
 type Capabilities struct {
-	Exec      bool `json:"exec"`
-	HelmWrite bool `json:"helmWrite"`
+	Exec          bool `json:"exec"`
+	HelmWrite     bool `json:"helmWrite"`
+	LocalTerminal bool `json:"localTerminal"`
 }
 
 // Capabilities reads what Radar's settings and the cluster's RBAC allow in
