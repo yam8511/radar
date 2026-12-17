@@ -43,6 +43,7 @@ const (
 	nudgesKey   = "notices"
 	pinsKey     = "timelinePinnedRows"
 	vulnColsKey = "vulnerabilityColumns"
+	listsKey    = "resourceLists"
 )
 
 func main() {
@@ -195,6 +196,12 @@ func main() {
 		state.SetVulnColumns(vulnColumns)
 	}
 	state.SaveVulnColumns = func(keys []string) error { return preferences.Set(vulnColsKey, keys) }
+	var listPrefs map[string]nativeui.ListPrefs
+	if preferences.Get(listsKey, &listPrefs) {
+		state.SetListPrefs(listPrefs)
+	}
+	state.SaveListPrefs = func(p map[string]nativeui.ListPrefs) error { return preferences.Set(listsKey, p) }
+	state.OpenText = openText
 	state.SelfUpdateReady = func() bool { return updater.AvailableVersion() != "" }
 	state.FetchURL = fetchURL
 	state.SaveText = func(name, text string) (string, error) {

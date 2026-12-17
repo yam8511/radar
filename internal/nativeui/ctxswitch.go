@@ -414,7 +414,7 @@ func (a *App) leaveCluster() {
 		a.page = ""
 	}
 	a.ns = namespacePick{gen: a.ns.gen + 1}
-	a.list, a.listErr = ResourceList{}, nil
+	a.clearList()
 	a.listGen++
 	a.loading = false
 	a.shell.counts, a.shell.countsUnavailable = nil, nil

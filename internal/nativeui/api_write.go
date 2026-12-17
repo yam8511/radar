@@ -57,8 +57,12 @@ type Preview struct {
 // PreviewApply asks the server what applying yaml would do, by server-side
 // dry run, without changing anything.
 func (c *Client) PreviewApply(ctx context.Context, yaml string) (Preview, error) {
+	return c.PreviewYAML(ctx, yaml, applyOptions{})
+}
+
+func (c *Client) PreviewYAML(ctx context.Context, yaml string, opts applyOptions) (Preview, error) {
 	var out Preview
-	err := c.send(ctx, http.MethodPost, "/resources/preview", nil, map[string]any{"yaml": yaml, "mode": "apply"}, &out)
+	err := c.send(ctx, http.MethodPost, "/resources/preview", nil, map[string]any{"yaml": yaml, "mode": opts.mode(), "force": opts.force}, &out)
 	return out, err
 }
 
@@ -75,8 +79,15 @@ type ApplyResult struct {
 // Apply server-side applies yaml as reviewed: the server refuses it when the
 // context or any reviewed object changed since the review.
 func (c *Client) Apply(ctx context.Context, yaml string, p Preview) ([]ApplyResult, error) {
+	return c.ApplyYAML(ctx, yaml, p, applyOptions{})
+}
+
+func (c *Client) ApplyYAML(ctx context.Context, yaml string, p Preview, opts applyOptions) ([]ApplyResult, error) {
 	q := url.Values{}
-	q.Set("mode", "apply")
+	q.Set("mode", opts.mode())
+	if opts.force {
+		q.Set("force", "true")
+	}
 	if p.Context != "" {
 		q.Set("reviewedContext", p.Context)
 	}
@@ -96,6 +107,15 @@ func (c *Client) Apply(ctx context.Context, yaml string, p Preview) ([]ApplyResu
 	var out []ApplyResult
 	err := c.send(ctx, http.MethodPost, "/resources/apply", q, rawBody{data: []byte(yaml), contentType: "text/plain"}, &out)
 	return out, err
+}
+
+// appliedResults are the documents a refused apply had already written.
+func appliedResults(err error) []ApplyResult {
+	var ae *APIError
+	if errors.As(err, &ae) {
+		return ae.Applied
+	}
+	return nil
 }
 
 type DeleteResult struct {

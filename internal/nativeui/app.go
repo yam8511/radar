@@ -79,6 +79,7 @@ type App struct {
 
 	// Resource list.
 	list       ResourceList
+	lst        resourceRows
 	listErr    error
 	loading    bool
 	listGen    int
@@ -90,6 +91,8 @@ type App struct {
 
 	detail      *detailState
 	dlg         *actionDialog
+	bulk        *bulkAction
+	creating    *createDialog
 	actionsOpen bool
 	forwards    []PortForward
 	diag        diagnosticsDialog
@@ -140,6 +143,11 @@ type App struct {
 	SaveNudgeState func(NudgeState) error
 	// SavePinnedLanes keeps the Timeline's pinned rows for the next start.
 	SavePinnedLanes func([]PinnedLane) error
+	// SaveListPrefs keeps how the user arranged each kind's table, by kind.
+	SaveListPrefs func(map[string]ListPrefs) error
+	// OpenText asks for a file and reads it; name is empty when none was
+	// chosen.
+	OpenText func() (name, text string, err error)
 	// SaveVulnColumns keeps which optional columns the Vulnerabilities tables
 	// show for the next start.
 	SaveVulnColumns func([]string) error
@@ -210,7 +218,6 @@ func New(client *Client, version string, post func(func())) *App {
 		sidebarWidth: 240,
 		detailWidth:  560,
 		selected:     -1,
-		sort:         ui.SortOrder{Column: "Name"},
 		newTerminal:  terminal.New,
 		dock:         dock{height: dockDefaultHeight},
 		overviewOpen: true,
@@ -380,13 +387,21 @@ func (a *App) reloadList() {
 	gen, item, nss := a.listGen, a.item, a.selectedNamespaces()
 	a.loading = true
 	go func() {
-		list, err := a.client.ListResources(context.Background(), item.Resource, item.groupParam(), nss)
+		list, err := a.client.ListRows(context.Background(), item, nss)
+		rows := buildListRows(item, list, time.Now())
 		a.post(func() {
 			if gen != a.listGen {
 				return
 			}
 			a.loading = false
-			a.list, a.listErr = list, err
+			a.listErr = err
+			if err == nil {
+				a.setRows(item, list, rows)
+			} else if a.list.Items == nil || errorCode(err) == "list_too_large" {
+				a.clearList()
+				a.listErr = err
+				a.list.Coverage = list.Coverage
+			}
 		})
 	}()
 }
@@ -416,12 +431,13 @@ func (a *App) openKind(item KindItem) {
 
 func (a *App) showKind(item KindItem) {
 	a.item = item
-	a.list = ResourceList{}
-	a.listErr = nil
+	a.clearList()
 	a.selected = -1
 	a.lastSelKey = ""
 	a.query = ""
 	a.cmpMode, a.cmpPicks = false, nil
+	a.lst.picking = false
+	a.layColumns(item)
 	a.reloadList()
 }
 

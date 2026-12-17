@@ -110,8 +110,7 @@ func TestCompareModePicksTwoRowsAndCompares(t *testing.T) {
 	}
 	h.settle()
 	h.wantTexts("the tray", "COMPARE DEPLOYMENT", "0/2", "Pick a resource from the table…", "Pick a second resource from the table…")
-	rows := FilterRows(BuildRows(h.app.list, "Deployment"), "")
-	SortRows(rows, h.app.sort.Column, h.app.sort.Descending, VisibleColumnNames(h.app.list.Columns))
+	rows := h.app.visibleRows()
 	for _, want := range []compareRef{{"prod", "web"}, {"default", "api"}} {
 		for i, r := range rows {
 			if r.Namespace == want.Namespace && r.Name == want.Name {

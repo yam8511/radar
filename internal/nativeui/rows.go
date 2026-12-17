@@ -3,8 +3,6 @@ package nativeui
 import (
 	"fmt"
 	"maps"
-	"sort"
-	"strings"
 	"time"
 
 	"sigs.k8s.io/yaml"
@@ -15,10 +13,26 @@ type Row struct {
 	UID       string
 	Name      string
 	Namespace string
-	Status    string
-	Tone      Tone
 	Created   time.Time
-	Extra     []string // printer-column values, in ResourceList.Columns order
+
+	version     string
+	terminating bool
+	labels      map[string]string
+	annotations map[string]string
+	owners      []Ref
+
+	cells    map[string]listCell
+	squares  []podSquare
+	problems []string // the entries of the Problems menu it belongs under
+	rank     int      // its group in a list nobody sorted
+	order    float64  // its place in that group, before its name
+	inactive bool     // a ReplicaSet with no replicas
+
+	replicas    int64
+	podCapacity int64
+	// podBudget is whether the pod itself, not its containers, sets its CPU
+	// request and limit and its memory request and limit.
+	podBudget [4]bool
 }
 
 // Tone is the health a row's status reads as.
@@ -65,61 +79,6 @@ func dig(m map[string]any, path ...string) any {
 		cur = mm[p]
 	}
 	return cur
-}
-
-// BuildRows flattens a list's items, keeping printer-column cells when the
-// server sent them.
-func BuildRows(list ResourceList, kind string) []Row {
-	visible := visibleColumns(list.Columns)
-	rows := make([]Row, 0, len(list.Items))
-	for _, it := range list.Items {
-		r := Row{
-			UID:       str(it, "metadata", "uid"),
-			Name:      str(it, "metadata", "name"),
-			Namespace: str(it, "metadata", "namespace"),
-		}
-		if ts := str(it, "metadata", "creationTimestamp"); ts != "" {
-			r.Created, _ = time.Parse(time.RFC3339, ts)
-		}
-		r.Status, r.Tone = statusOf(it, kind)
-		if cells, ok := list.Cells[r.UID]; ok {
-			for _, i := range visible {
-				if i < len(cells) && cells[i] != nil {
-					r.Extra = append(r.Extra, fmt.Sprint(cells[i]))
-				} else {
-					r.Extra = append(r.Extra, "")
-				}
-			}
-		}
-		rows = append(rows, r)
-	}
-	return rows
-}
-
-// visibleColumns are the printer columns kubectl shows without -o wide, minus
-// the ones the table already has.
-func visibleColumns(cols []PrinterColumn) []int {
-	var out []int
-	for i, c := range cols {
-		if c.Priority > 0 {
-			continue
-		}
-		switch strings.ToLower(c.Name) {
-		case "name", "namespace", "age":
-			continue
-		}
-		out = append(out, i)
-	}
-	return out
-}
-
-func VisibleColumnNames(cols []PrinterColumn) []string {
-	idx := visibleColumns(cols)
-	out := make([]string, len(idx))
-	for i, j := range idx {
-		out[i] = cols[j].Name
-	}
-	return out
 }
 
 // statusOf reads an object's health. Objects from the typed informer caches
@@ -230,68 +189,6 @@ func waitingReason(obj map[string]any) string {
 		}
 	}
 	return ""
-}
-
-// FilterRows keeps the rows whose name or namespace contains every word of q.
-func FilterRows(rows []Row, q string) []Row {
-	words := strings.Fields(strings.ToLower(q))
-	if len(words) == 0 {
-		return rows
-	}
-	out := rows[:0:0]
-	for _, r := range rows {
-		hay := strings.ToLower(r.Namespace + "/" + r.Name + " " + r.Status)
-		match := true
-		for _, w := range words {
-			if !strings.Contains(hay, w) {
-				match = false
-				break
-			}
-		}
-		if match {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// SortRows sorts by a column title; ties fall back to namespace then name so
-// the order never shifts between refreshes.
-func SortRows(rows []Row, column string, desc bool, extraCols []string) {
-	extra := -1
-	for i, n := range extraCols {
-		if n == column {
-			extra = i
-		}
-	}
-	key := func(r Row) string {
-		switch column {
-		case "Namespace":
-			return r.Namespace
-		case "Status":
-			return r.Status
-		case "Age":
-			// Newer first when ascending reads as "youngest age first".
-			return fmt.Sprintf("%020d", -r.Created.Unix())
-		}
-		if extra >= 0 && extra < len(r.Extra) {
-			return r.Extra[extra]
-		}
-		return r.Name
-	}
-	sort.SliceStable(rows, func(i, j int) bool {
-		a, b := key(rows[i]), key(rows[j])
-		if a != b {
-			if desc {
-				return a > b
-			}
-			return a < b
-		}
-		if rows[i].Namespace != rows[j].Namespace {
-			return rows[i].Namespace < rows[j].Namespace
-		}
-		return rows[i].Name < rows[j].Name
-	})
 }
 
 // Age prints a duration the way kubectl does: 45s, 12m, 5h, 3d.

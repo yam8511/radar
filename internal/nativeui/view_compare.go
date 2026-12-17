@@ -247,7 +247,7 @@ func (a *App) comparePickerView(c *ui.Context, tk *theme.Tokens) {
 				})
 				field.SearchBar(c, &pk.query, field.SearchBarProps{Placeholder: "Search by name or namespace…"})
 			})
-			if note := coverageNote(pk.coverage); note != "" {
+			if note := coverageNote(pk.coverage, pk.item.Resource); note != "" {
 				ui.Text(c, note).FontSize(12).TextColor(p.Warning).Padding(8, 16).Wrap()
 			}
 			a.comparePickerList(c, tk, pk)
@@ -279,7 +279,7 @@ func (a *App) comparePickerList(c *ui.Context, tk *theme.Tokens, pk *comparePick
 		switch {
 		case len(pk.list) > 1:
 			msg = "No matches."
-		case coverageNote(pk.coverage) != "":
+		case coverageNote(pk.coverage, pk.item.Resource) != "":
 			msg = "No other " + pk.item.Resource + " found in what Radar could read."
 		}
 		status(msg, p.Text3)

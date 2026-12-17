@@ -1,7 +1,9 @@
 package nativeui
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -83,7 +85,7 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 		if a.shell.favoritesOpen || filtering {
 			ui.Column(c).Gap(2).Children(func() {
 				if len(a.shell.pinned) == 0 {
-					ui.Text(c, "No pinned resources. Pin a resource type in the web UI to list it here.").
+					ui.Text(c, "No pinned resources. Use the star beside a resource type to list it here.").
 						FontSize(12).TextColor(p.TextDisabled).Padding(8, 12)
 				}
 				for _, it := range favs {
@@ -230,10 +232,56 @@ func (a *App) kindRow(c *ui.Context, p *palette, it KindItem) {
 		if known {
 			label = fmt.Sprint(n)
 		}
+		a.pinStar(c, p, it)
 		countPill(c, p, label, selected, !known)
 	}) {
 		a.setKind(it.ID())
 	}
+}
+
+// pinStar is the button that lists a kind under Favorites, or takes it off.
+func (a *App) pinStar(c *ui.Context, p *palette, it KindItem) {
+	on := a.pinned(it)
+	b := ui.ButtonBase(c.Key("pin")).Label(cond(on, "Unpin ", "Pin ") + it.Kind).Padding(2).Radius(4).Cursor(ui.CursorPointer).Shrink(0).
+		Tooltip(cond(on, "Remove from favorites", "Add to favorites"))
+	color := p.TextDisabled.Alpha(0.35)
+	switch {
+	case b.Hovered():
+		color = p.Text
+	case on:
+		color = p.Warning
+	}
+	b.Children(func() { ui.Icon(c, lucide.Star()).FontSize(13).TextColor(color) })
+	if b.Clicked() {
+		a.toggleFavorite(it)
+	}
+}
+
+func (a *App) pinned(it KindItem) bool {
+	return slices.ContainsFunc(a.shell.pinned, func(k PinnedKind) bool { return k.Kind == it.Kind && k.Group == it.Group })
+}
+
+// toggleFavorite changes the favorites, which the web UI shares.
+func (a *App) toggleFavorite(it KindItem) {
+	was := a.shell.pinned
+	same := func(k PinnedKind) bool { return k.Kind == it.Kind && k.Group == it.Group }
+	if a.pinned(it) {
+		a.shell.pinned = slices.DeleteFunc(slices.Clone(was), same)
+	} else {
+		a.shell.pinned = append(slices.Clone(was), PinnedKind{Name: it.Resource, Kind: it.Kind, Group: it.Group})
+	}
+	list := a.shell.pinned
+	if list == nil {
+		list = []PinnedKind{}
+	}
+	go func() {
+		if err := a.client.PutSettings(context.Background(), map[string]any{"pinnedKinds": list}); err != nil {
+			a.post(func() {
+				a.shell.pinned = was
+				a.toast = "Could not save the favorites: " + err.Error()
+			})
+		}
+	}()
 }
 
 // navRow is a row of the Resources sidebar: a 32px pill, brand-tinted when

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -51,6 +52,8 @@ type APIError struct {
 	// how many run at once, and the cluster it was asked in.
 	Limit   int
 	Context string
+	// Applied are the documents written before the one that failed.
+	Applied []ApplyResult
 }
 
 func (e *APIError) Error() string {
@@ -133,13 +136,22 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 			Code    string `json:"code"`
 			Limit   int    `json:"limit"`
 			Context string `json:"context"`
+			// Apply lists what it wrote here; other routes use the name for
+			// something else.
+			Results json.RawMessage `json:"results"`
 		}
 		_ = json.Unmarshal(respBody, &payload)
 		msg := payload.Error
 		if msg == "" {
 			msg = strings.TrimSpace(string(respBody))
 		}
-		return &APIError{Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
+		var applied []ApplyResult
+		if path == "/resources/apply" && len(payload.Results) > 0 {
+			if err := json.Unmarshal(payload.Results, &applied); err != nil {
+				log.Printf("[nativeui] Failed to read what was applied: %v", err)
+			}
+		}
+		return &APIError{Applied: applied, Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
 	}
 	if raw, ok := out.(*rawOut); ok {
 		raw.data = respBody
@@ -214,6 +226,8 @@ type PrinterColumn struct {
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Priority int32  `json:"priority"`
+	// Description is what the CRD says the column is.
+	Description string `json:"description"`
 }
 
 // ResourceList is the `?table=1` envelope of GET /api/resources/{kind}.
@@ -484,6 +498,9 @@ type Capabilities struct {
 	LocalShell string `json:"localShell"`
 	// ConfigManagement is who owns Radar's settings: "local" or "operator".
 	ConfigManagement string `json:"configManagement"`
+	// SecretCollection is "disabled-by-policy" where Radar keeps no Secrets
+	// and reads them for each request as the caller.
+	SecretCollection string `json:"secretCollection"`
 	// CloudConnect is how this cluster can be connected to Radar Cloud, nil
 	// where there is nothing to offer.
 	CloudConnect *k8s.CloudConnectCapability `json:"cloudConnect"`

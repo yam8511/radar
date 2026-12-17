@@ -30,6 +30,15 @@ func (k KindItem) ID() string {
 	return k.Resource + "." + k.Group
 }
 
+// Plural names several objects of the kind ("Deployments").
+func (k KindItem) Plural() string {
+	// "Endpoints" names one and many alike.
+	if strings.EqualFold(k.Kind, k.Resource) {
+		return k.Kind
+	}
+	return pluralLabel(k.Kind)
+}
+
 // APIVersion is the object's apiVersion, as written YAML names it.
 func (k KindItem) APIVersion() string {
 	v := k.Version

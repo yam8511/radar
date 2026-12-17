@@ -47,44 +47,6 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
-func TestBuildRowsKeepsPrinterColumnsInOrderAndSkipsWideOnes(t *testing.T) {
-	list := ResourceList{
-		Kind:  "pods",
-		Items: []map[string]any{pod("web", "default", "Running", "")},
-		Columns: []PrinterColumn{
-			{Name: "Name"}, {Name: "Ready"}, {Name: "Node", Priority: 1}, {Name: "Restarts"},
-		},
-		Cells: map[string][]any{"default/web": {"web", "1/1", "n1", float64(2)}},
-	}
-	if got := VisibleColumnNames(list.Columns); strings.Join(got, ",") != "Ready,Restarts" {
-		t.Fatalf("visible columns %v", got)
-	}
-	rows := BuildRows(list, "Pod")
-	if len(rows) != 1 || strings.Join(rows[0].Extra, ",") != "1/1,2" {
-		t.Fatalf("rows %+v", rows)
-	}
-}
-
-func TestFilterAndSortAreStable(t *testing.T) {
-	rows := BuildRows(ResourceList{Items: []map[string]any{
-		pod("b", "ns2", "Running", ""), pod("a", "ns2", "Running", ""), pod("a", "ns1", "Failed", ""),
-	}}, "Pod")
-	SortRows(rows, "Status", false, nil)
-	got := []string{}
-	for _, r := range rows {
-		got = append(got, r.Namespace+"/"+r.Name)
-	}
-	if strings.Join(got, " ") != "ns1/a ns2/a ns2/b" {
-		t.Fatalf("sorted %v", got)
-	}
-	if f := FilterRows(rows, "NS2 b"); len(f) != 1 || f[0].Name != "b" {
-		t.Fatalf("filtered %+v", f)
-	}
-	if f := FilterRows(rows, "  "); len(f) != 3 {
-		t.Fatalf("blank query dropped rows: %d", len(f))
-	}
-}
-
 func TestAge(t *testing.T) {
 	now := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	for d, want := range map[time.Duration]string{

@@ -249,7 +249,7 @@ func (a *App) setNamespaces(picks []string) {
 			}
 			a.applyScope(s)
 			if s.CacheScoped {
-				a.list = ResourceList{}
+				a.clearList()
 				a.newPageViews()
 				a.refreshCluster()
 			}

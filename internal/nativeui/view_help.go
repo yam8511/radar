@@ -37,6 +37,19 @@ func (a *App) shortcutGroups() []shortcutGroup {
 		{"Open settings", []string{"g s"}},
 		{"Open diagnostics", []string{"Cmd+Shift+D"}},
 	}}}
+	if a.page == "" {
+		out = append(out, shortcutGroup{"Resource list", []shortcutEntry{
+			{"Search", []string{"/"}},
+			{"Next / previous row", []string{"j", "k"}},
+			{"First row", []string{"g g"}},
+			{"Last row", []string{"Shift+G"}},
+			{"YAML of the open resource", []string{"y"}},
+			{"Logs of the open resource", []string{"l"}},
+			{"Sort by name, age or status", []string{"Shift+N", "Shift+A", "Shift+S"}},
+			{"Selection checkboxes", []string{"b"}},
+			{"Previous / next kind", []string{"[", "]"}},
+		}})
+	}
 	if a.page == pageTopology {
 		out = append(out, shortcutGroup{"Topology", []shortcutEntry{
 			{"Search topology", []string{"/"}},
