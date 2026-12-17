@@ -40,7 +40,7 @@ func (a *App) dockShortcuts(c *ui.Context) {
 // dockBesidePage is whether the open page places the dock itself, beside its
 // own sidebar.
 func (a *App) dockBesidePage() bool {
-	return a.page == pageTraffic && a.traffic != nil && trafficAvailable(a.traffic.sources)
+	return a.connectionScreen() == screenNone && !a.firstSync() && a.page == pageTraffic && a.traffic != nil && trafficAvailable(a.traffic.sources)
 }
 
 // dockPane is the web UI's BottomDock.

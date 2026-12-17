@@ -44,6 +44,8 @@ type APIError struct {
 	Status  int
 	Message string
 	Code    string
+	// ErrorType is the server's class of a failed connection.
+	ErrorType string
 }
 
 func (e *APIError) Error() string {
@@ -99,6 +101,9 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 	// The handler's same-origin guard treats a request the user started
 	// inside the app as same-origin.
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if ctx.Value(automaticKey{}) != nil {
+		req.Header.Set("X-Radar-Request-Origin", "auto")
+	}
 	if method != http.MethodGet {
 		if id := c.ConnectionID(); id != "" {
 			req.Header.Set(connectionHeader, id)
@@ -116,13 +121,14 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 		var payload struct {
 			Error     string `json:"error"`
 			ErrorCode string `json:"error_code"`
+			ErrorType string `json:"errorType"`
 		}
 		_ = json.Unmarshal(respBody, &payload)
 		msg := payload.Error
 		if msg == "" {
 			msg = strings.TrimSpace(string(respBody))
 		}
-		return &APIError{Status: res.StatusCode, Message: msg, Code: payload.ErrorCode}
+		return &APIError{Status: res.StatusCode, Message: msg, Code: payload.ErrorCode, ErrorType: payload.ErrorType}
 	}
 	if raw, ok := out.(*rawOut); ok {
 		raw.data = respBody
@@ -142,11 +148,21 @@ type ConnectionStatus struct {
 	ErrorType    string `json:"errorType"`
 	Progress     string `json:"progressMessage"`
 	ConnectionID string `json:"connectionId"`
+	// DisconnectedAt is when the outage began.
+	DisconnectedAt string `json:"disconnectedAt"`
+	// APIUnreachableSince is set while Radar stays connected on what it last
+	// received from an API server that stopped answering.
+	APIUnreachableSince string `json:"apiUnreachableSince"`
+	AutoRetryStopped    bool   `json:"autoRetryStopped"`
+	// AuthRecoveryOwed is set while the server itself retries the sign-in.
+	AuthRecoveryOwed bool           `json:"authRecoveryOwed"`
+	SyncStatus       *SyncStatus    `json:"syncStatus"`
+	ContextSwitch    *ContextSwitch `json:"contextSwitch"`
 }
 
 func (c *Client) Connection(ctx context.Context) (ConnectionStatus, error) {
 	var s ConnectionStatus
-	err := c.do(ctx, http.MethodGet, "/connection", nil, &s)
+	err := c.do(ctx, http.MethodGet, "/connection", url.Values{"contexts": {"0"}}, &s)
 	if err == nil {
 		c.connID.Store(s.ConnectionID)
 	}
@@ -162,16 +178,14 @@ type ContextInfo struct {
 	Namespace    string `json:"namespace"`
 	IsCurrent    bool   `json:"isCurrent"`
 	Source       string `json:"source"`
+	// AWSProfile is the profile the context's credential command names.
+	AWSProfile string `json:"awsProfile"`
 }
 
 func (c *Client) Contexts(ctx context.Context) ([]ContextInfo, error) {
 	var out []ContextInfo
 	err := c.do(ctx, http.MethodGet, "/contexts", nil, &out)
 	return out, err
-}
-
-func (c *Client) SwitchContext(ctx context.Context, name string) error {
-	return c.do(ctx, http.MethodPost, "/contexts/"+url.PathEscape(name), nil, nil)
 }
 
 type Namespace struct {
@@ -442,6 +456,8 @@ type Capabilities struct {
 	Exec          bool `json:"exec"`
 	HelmWrite     bool `json:"helmWrite"`
 	LocalTerminal bool `json:"localTerminal"`
+	// ConfigManagement is who owns Radar's settings: "local" or "operator".
+	ConfigManagement string `json:"configManagement"`
 }
 
 // Capabilities reads what Radar's settings and the cluster's RBAC allow in

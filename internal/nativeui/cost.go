@@ -77,11 +77,10 @@ func (a *App) loadCost() {
 	v := a.cost
 	v.gen++
 	gen := v.gen
-	nss := a.selectedNamespaces()
 	v.loading = true
 	go func() {
 		ctx := context.Background()
-		s, err := a.client.CostSummary(ctx, nss)
+		s, err := a.client.CostSummary(ctx, nil)
 		var n *opencost.NodeCostResponse
 		if err == nil && s.Available {
 			if nr, nerr := a.client.CostNodes(ctx); nerr == nil {

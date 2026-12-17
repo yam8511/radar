@@ -65,6 +65,9 @@ type dockTab struct {
 
 	logs *logView
 
+	// command is typed into the shell once, when it first connects.
+	command string
+
 	shell *shellSession
 	// ended is set once the tab's connection closed.
 	ended bool
@@ -317,6 +320,31 @@ func (a *App) openLocalTerminal() {
 	a.startShell(t)
 }
 
+// runLocalCommand opens a terminal of its own and runs command in it.
+func (a *App) runLocalCommand(title, command string) {
+	t, opened := a.openDockTab(&dockTab{kind: dockLocal, title: title, wanted: a.context, command: command})
+	if opened {
+		a.startShell(t)
+	}
+}
+
+// shellSettles is how long a shell gets to draw its prompt before a command
+// is typed into it.
+const shellSettles = 300 * time.Millisecond
+
+func (a *App) typeCommand(t *dockTab, s *shellSession) {
+	if t.command == "" {
+		return
+	}
+	command := t.command
+	t.command = ""
+	time.AfterFunc(shellSettles, func() {
+		if _, err := s.conn.Write([]byte(command + "\r")); err != nil {
+			log.Printf("[nativeui] Failed to run a command in the terminal: %v", err)
+		}
+	})
+}
+
 func (a *App) openTrafficFlows() {
 	if _, opened := a.openDockTab(&dockTab{kind: dockFlows, title: "Traffic Flows"}); opened {
 		a.dock.height = dockFlowsHeight
@@ -444,6 +472,7 @@ func (a *App) startShell(t *dockTab) {
 				s.err, s.closed = err.Error(), true
 				return
 			}
+			a.typeCommand(t, s)
 			go func() {
 				<-term.Done()
 				a.post(func() { s.closed = true })

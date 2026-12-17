@@ -196,7 +196,7 @@ func (a *App) homeCapacity(c *ui.Context, d Dashboard) {
 			if all.Clicked() {
 				a.setKind("nodes")
 			}
-			ui.Text(c, requestsScope(a.namespace)).FontSize(12).TextColor(p.Text3).SingleLine()
+			ui.Text(c, requestsScope(a.ns.picks)).FontSize(12).TextColor(p.Text3).SingleLine()
 		})
 		ui.Box(c)
 		a.requestBar(c.Key("all-cpu"), m.CPU, m.UsageAvailable, m.RequestsUnavailable || m.RequestsLoading, func(v int64) string { return trimFloat(float64(v) / 1000) }, func(v int64) string { return formatCPUAmount(v) })
@@ -228,11 +228,11 @@ func versionsLabel(vs []string) []string {
 	return []string{strings.Join(vs, ", ")}
 }
 
-func requestsScope(ns string) string {
-	if ns == "" || ns == allNamespaces {
+func requestsScope(picks []string) string {
+	if len(picks) == 0 {
 		return "requests in all namespaces"
 	}
-	return "requests in " + ns
+	return "requests in " + pickLabel(picks)
 }
 
 func formatCPUAmount(millis int64) string {

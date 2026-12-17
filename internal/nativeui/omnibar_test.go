@@ -94,7 +94,7 @@ func TestOmnibarFindsResources(t *testing.T) {
 
 func TestOmnibarSearchNamesOnlyItsOwnNamespaces(t *testing.T) {
 	h := omniHarness(t)
-	h.app.setNamespace("default")
+	h.app.setNamespaces([]string{"default"})
 	h.settle()
 	h.ctrlK()
 	if got := h.app.omni.query(); got != "ns:default" {
@@ -205,8 +205,8 @@ func TestOmnibarCommands(t *testing.T) {
 	h.tt.Type("kube-sys")
 	h.settle()
 	h.click("kube-system")
-	if h.app.namespace != "kube-system" {
-		t.Errorf("namespace %q", h.app.namespace)
+	if got := h.app.ns.picks; len(got) != 1 || got[0] != "kube-system" {
+		t.Errorf("namespaces %q", got)
 	}
 }
 
@@ -219,8 +219,9 @@ func TestOmnibarAsksAnInvestigation(t *testing.T) {
 		t.Fatal("offers a question without an agent that takes one")
 	}
 	h.app.ai.agents.Agents = []AIAgent{{Name: "claude", Present: true, Supported: true, Profiles: []string{"p"}, Questions: true}}
-	h.app.setNamespace("default")
+	h.app.setNamespaces([]string{"default"})
 	h.settle()
+	h.api.writes = nil
 	h.wantTexts("results", "Investigate “why slow”", "as a question")
 	h.click("Investigate why slow")
 	if h.app.page != pageAI || h.app.ai.question != "why slow" {

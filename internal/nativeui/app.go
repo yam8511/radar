@@ -14,8 +14,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-const allNamespaces = "All namespaces"
-
 // App is the window's state. Everything here is read and written on the UI
 // thread; background loads hand their results back through post.
 type App struct {
@@ -66,9 +64,15 @@ type App struct {
 	contexts   []ContextInfo
 	context    string
 	namespaces []string
-	namespace  string
-	switching  bool
+	ns         namespacePick
 	live       bool // the event stream is open
+	sw         contextSwitcher
+	retry      retrier
+	// Reads of the connection are numbered as they start; connApplied is the
+	// latest one whose answer was taken.
+	connSeq, connApplied, pollGen int
+	clusterGen                    int
+	configManaged                 bool // by an operator: contexts are not the user's to switch
 
 	// Resource list.
 	list       ResourceList
@@ -114,6 +118,9 @@ type App struct {
 
 	// SaveCopyOnSelect keeps the terminals' "Copy on select" for the next start.
 	SaveCopyOnSelect func(bool) error
+
+	nsMenu  namespaceMenu
+	ctxMenu contextMenu
 
 	dock dock
 	// localShell is whether Radar opens shells on this machine.
@@ -164,36 +171,41 @@ func New(client *Client, version string, post func(func())) *App {
 		sectionsOpen: map[string]*bool{},
 		sidebarWidth: 240,
 		detailWidth:  560,
-		namespace:    allNamespaces,
 		selected:     -1,
 		sort:         ui.SortOrder{Column: "Name"},
 		newTerminal:  terminal.New,
 		dock:         dock{height: dockDefaultHeight},
-		home:         &homeView{},
 		overviewOpen: true,
-		topo:         newTopoView(),
-		tl:           newTimelineView(),
-		helm:         newHelmView(),
-		audit:        newAuditView(),
-		upgrade:      newUpgradeView(),
-		velero:       newVeleroView(),
-		cnpg:         newCNPGView(),
-		capacity:     newCapacityView(),
-		kagent:       newKagentView(),
-		sandbox:      newSandboxView(),
-		substrate:    newSubstrateView(),
-		issues:       newIssuesView(),
-		apps:         newAppsView(),
-		traffic:      newTrafficView(),
-		cost:         newCostView(),
-		rs:           newRightsizingView(),
-		gpu:          newGPUsView(),
 		ai:           newAIView(),
 	}
+	a.newPageViews()
 	a.item, _ = a.catalog.ByID("pods")
 	a.table.Selected = &a.selected
 	a.table.Sort = &a.sort
 	return a
+}
+
+// newPageViews starts every page over, as for another cluster. An answer
+// still on its way lands in the view it was asked for, which nobody shows.
+func (a *App) newPageViews() {
+	a.home = &homeView{}
+	a.topo = newTopoView()
+	a.tl = newTimelineView()
+	a.helm = newHelmView()
+	a.audit = newAuditView()
+	a.upgrade = newUpgradeView()
+	a.velero = newVeleroView()
+	a.cnpg = newCNPGView()
+	a.capacity = newCapacityView()
+	a.kagent = newKagentView()
+	a.sandbox = newSandboxView()
+	a.substrate = newSubstrateView()
+	a.issues = newIssuesView()
+	a.apps = newAppsView()
+	a.traffic = newTrafficView()
+	a.cost = newCostView()
+	a.rs = newRightsizingView()
+	a.gpu = newGPUsView()
 }
 
 func (a *App) sectionOpen(s KindSection) *bool {
@@ -214,11 +226,10 @@ func (a *App) Start(ctx context.Context) {
 		a.loadGitea()
 		a.loadAIAgents(false)
 		a.refreshCluster()
-		a.reloadList()
 		if a.page == "" {
 			a.page = pageHome
 		}
-		a.loadPage()
+		a.loadScope(true)
 	})
 	go a.watch(ctx)
 	go func() {
@@ -231,7 +242,9 @@ func (a *App) Start(ctx context.Context) {
 			case <-t.C:
 				a.post(func() {
 					a.refreshConnection()
-					a.reloadList()
+					if a.conn.State == "connected" && !a.switching() {
+						a.reloadList()
+					}
 				})
 			}
 		}
@@ -239,32 +252,20 @@ func (a *App) Start(ctx context.Context) {
 }
 
 func (a *App) selectedNamespaces() []string {
-	if a.namespace == "" || a.namespace == allNamespaces || (a.item.Cluster && a.page == "") {
+	if len(a.ns.picks) == 0 || (a.item.Cluster && a.page == "") {
 		return nil
 	}
-	return []string{a.namespace}
-}
-
-func (a *App) refreshConnection() {
-	go func() {
-		st, err := a.client.Connection(context.Background())
-		a.post(func() {
-			wasConnected := a.conn.State == "connected"
-			a.conn, a.connErr = st, err
-			if !wasConnected && st.State == "connected" {
-				a.refreshCluster()
-				a.reloadList()
-			}
-		})
-	}()
+	return a.ns.picks
 }
 
 // refreshCluster reloads the connection, contexts, namespaces and the kinds
 // the API serves.
 func (a *App) refreshCluster() {
+	a.refreshConnection()
+	a.clusterGen++
+	gen := a.clusterGen
 	go func() {
 		ctx := context.Background()
-		st, connErr := a.client.Connection(ctx)
 		ctxs, ctxErr := a.client.Contexts(ctx)
 		if ctxErr != nil {
 			log.Printf("[nativeui] Failed to list contexts: %v", ctxErr)
@@ -283,23 +284,27 @@ func (a *App) refreshCluster() {
 			log.Printf("[nativeui] Failed to list API resources: %v", resErr)
 		}
 		a.post(func() {
-			a.conn, a.connErr = st, connErr
-			a.contexts = ctxs
+			if gen != a.clusterGen {
+				return
+			}
+			if ctxErr == nil {
+				a.contexts = ctxs
+			}
 			if capsErr == nil {
 				a.localShell = caps.LocalTerminal
+				a.configManaged = caps.ConfigManagement == "operator"
 			}
 			a.caps = nil // another cluster, or access that changed while away
 			for _, c := range ctxs {
-				if c.IsCurrent {
+				if c.IsCurrent && a.context == "" {
 					a.context = c.Name
 				}
 			}
-			a.namespaces = a.namespaces[:0]
-			for _, n := range nss {
-				a.namespaces = append(a.namespaces, n.Name)
-			}
-			if a.namespace != allNamespaces && !slices.Contains(a.namespaces, a.namespace) && nsErr == nil {
-				a.namespace = allNamespaces
+			if nsErr == nil {
+				a.namespaces = nil
+				for _, n := range nss {
+					a.namespaces = append(a.namespaces, n.Name)
+				}
 			}
 			// Keep the CRDs already shown while discovery is not ready.
 			if resErr == nil {
@@ -361,37 +366,6 @@ func (a *App) showKind(item KindItem) {
 	a.query = ""
 	a.cmpMode, a.cmpPicks = false, nil
 	a.reloadList()
-}
-
-func (a *App) setNamespace(ns string) {
-	a.namespace = ns
-	a.ai.scope = nil
-	a.selected = -1
-	a.lastSelKey = ""
-	a.reloadList()
-	a.loadCounts()
-	a.loadPage()
-}
-
-func (a *App) switchContext(name string) {
-	if name == "" || a.switching {
-		return
-	}
-	a.switching = true
-	a.closeDetail()
-	go func() {
-		err := a.client.SwitchContext(context.Background(), name)
-		a.post(func() {
-			a.switching = false
-			if err != nil {
-				a.toast = "Could not switch context: " + err.Error()
-				log.Printf("[nativeui] Failed to switch context to %s: %v", name, err)
-			}
-			a.namespace = allNamespaces
-			a.refreshCluster()
-			a.reloadList()
-		})
-	}()
 }
 
 // selectRow opens the row the table chose, once per new choice.
@@ -522,6 +496,7 @@ func (a *App) closeDetail() {
 // Refresh reloads what the window shows, as the header's refresh button does.
 func (a *App) Refresh() {
 	a.refreshCluster()
+	a.loadScope(false)
 	a.reloadList()
 	if a.page != "" {
 		a.loadPage()

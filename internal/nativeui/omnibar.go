@@ -228,6 +228,12 @@ func (a *App) globalShortcuts(c *ui.Context) {
 	if c.Shortcut(0, ui.KeyG) {
 		a.chordAt = c.Now()
 	}
+	if c.Shortcut(0, ui.KeyN) {
+		a.openNamespaceMenu()
+	}
+	if c.Shortcut(0, ui.KeyC) {
+		a.openContextMenu()
+	}
 	if c.Shortcut(0, ui.KeyT) {
 		a.setDark(!a.shell.dark)
 	}
@@ -272,10 +278,10 @@ func (a *App) omniCommands() []omniCommand {
 	}
 	out = append(out, a.contextCommands()...)
 	for _, ns := range a.namespaces {
-		out = append(out, omniCommand{id: "ns-" + ns, label: ns, category: catNamespaces, run: func() { a.setNamespace(ns) }})
+		out = append(out, omniCommand{id: "ns-" + ns, label: ns, category: catNamespaces, run: func() { a.setNamespaces([]string{ns}) }})
 	}
 	out = append(out,
-		omniCommand{id: "ns-all", label: "All Namespaces", category: catNamespaces, run: func() { a.setNamespace(allNamespaces) }},
+		omniCommand{id: "ns-all", label: "All Namespaces", category: catNamespaces, run: func() { a.setNamespaces(nil) }},
 		omniCommand{id: "action-theme", label: "Toggle Theme", category: catActions, icon: lucide.Sun(), shortcut: "t", run: func() { a.setDark(!a.shell.dark) }},
 	)
 	if a.OpenURL != nil {
@@ -342,9 +348,7 @@ func (a *App) contextCommands() []omniCommand {
 			id: "context-" + x.Name, label: l.name, sublabel: sub, category: catClusters, icon: lucide.Server(),
 			terms: []string{x.Name, parseContextName(orDefault(x.OriginalName, x.Name)).account},
 			run: func() {
-				if x.Name != a.context {
-					a.switchContext(x.Name)
-				}
+				a.switchContext(x.Name)
 			},
 		})
 	}
@@ -422,16 +426,18 @@ func (o *omnibar) addFilter(f searchFilter) {
 	}
 }
 
-// show opens the box. Empty, it starts with the namespace picked as a filter,
-// so a search narrowed to it says so and can be widened.
+// show opens the box. Empty, it starts with the namespaces picked as filters,
+// so a search narrowed to them says so and can be widened.
 func (o *omnibar) show(a *App, now time.Time) {
 	if o.open {
 		return
 	}
 	o.open, o.moved, o.exhausted, o.pointed = true, false, false, false
 	o.waitSince = time.Time{}
-	if len(o.pills) == 0 && o.text == "" && a.namespace != "" && a.namespace != allNamespaces {
-		o.pills = []searchFilter{{"ns", a.namespace}}
+	if len(o.pills) == 0 && o.text == "" {
+		for _, ns := range a.ns.picks {
+			o.pills = append(o.pills, searchFilter{"ns", ns})
+		}
 	}
 	if o.result != nil && now.Sub(o.resultAt) > omniFreshFor {
 		o.wanted = ""

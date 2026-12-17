@@ -34,13 +34,20 @@ func (a *App) View(c *ui.Context) {
 	a.retireDockTabs()
 	a.leaveTrafficFlows()
 	a.globalShortcuts(c)
+	a.windowActive(c.WindowActive())
+	screen := a.connectionScreen()
 	ui.Column(c).Fill().Background(a.pal().Base).Children(func() {
 		ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.navRail(c, tk)
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				a.topBar(c, tk)
+				a.unreachableBanner(c)
 				ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 					ui.Row(c).Grow(1).Basis(0).MinHeight(0).Clip().AlignItems(ui.Stretch).Children(func() {
+						if screen != screenNone {
+							ui.Column(c.Key("connection")).Grow(1).Basis(0).MinWidth(0).Children(func() { a.connectionPane(c, screen) })
+							return
+						}
 						if a.railView() == viewResources && a.page != pageCompare {
 							a.resourcesSidebar(c)
 						}
@@ -54,6 +61,7 @@ func (a *App) View(c *ui.Context) {
 			})
 		})
 		a.actionDialogView(c, tk)
+		a.switchConfirm(c)
 		a.comparePickerView(c, tk)
 		a.rerunDialog(c, tk)
 		a.aiConsentDialog(c, tk)
@@ -64,6 +72,11 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) main(c *ui.Context, tk *theme.Tokens) {
+	// A list works as soon as its own kind is here; pages need them all.
+	if a.page != "" && a.firstSync() {
+		a.syncPane(c)
+		return
+	}
 	first := func() { a.listPane(c, tk) }
 	if a.page != "" {
 		first = func() { a.pagePane(c, tk) }
@@ -101,19 +114,6 @@ func (a *App) listPane(c *ui.Context, tk *theme.Tokens) {
 			a.compareModeButton(c)
 		})
 		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Gap(12).Children(func() {
-
-			if a.connErr == nil && a.conn.State != "" && a.conn.State != "connected" {
-				msg := "Connecting to " + a.conn.Context
-				typ := feedback.Info
-				if a.conn.State == "disconnected" {
-					msg, typ = "Not connected to "+a.conn.Context, feedback.Error
-				}
-				desc := a.conn.Error
-				if desc == "" {
-					desc = a.conn.Progress
-				}
-				feedback.Alert(c, msg, feedback.AlertProps{Type: typ, Description: desc, Selectable: true})
-			}
 			if a.listErr != nil && !(IsUnavailable(a.listErr) && a.conn.State != "connected") {
 				feedback.Alert(c, "Could not list "+item.Label, feedback.AlertProps{Type: feedback.Error, Description: a.listErr.Error(), Selectable: true})
 			}

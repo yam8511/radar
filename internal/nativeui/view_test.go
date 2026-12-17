@@ -28,6 +28,7 @@ type fakeAPI struct {
 	rsScan         *prometheus.RightsizingScanResponse // the scope's last scan; POST stores rightsizingFixture
 	promMissing    bool
 	switched       []string
+	nsPicks        []string
 	listHits       map[string]int
 	gets           map[string]int
 	push           chan string // frames written to open event streams
@@ -139,6 +140,15 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/api/contexts/") && r.Method == http.MethodPost:
 		f.switched = append(f.switched, strings.TrimPrefix(p, "/api/contexts/"))
 		write(map[string]any{"status": "ok"})
+	case p == "/api/sessions":
+		write(map[string]any{"portForwards": 0, "execSessions": 0})
+	case p == "/api/cluster/namespace-scope", p == "/api/cluster/namespace":
+		if r.Method == http.MethodPost {
+			var body struct{ Namespaces []string }
+			_ = json.Unmarshal([]byte(f.writes[len(f.writes)-1].body), &body)
+			f.nsPicks = body.Namespaces
+		}
+		write(map[string]any{"actives": f.nsPicks, "context": "kind-demo", "accessibleNamespaces": []string{"default", "kube-system"}, "authoritative": true, "canClearNamespace": true})
 	case p == "/api/namespaces":
 		write([]map[string]any{{"name": "default"}, {"name": "kube-system"}})
 	case p == "/api/api-resources":
@@ -656,7 +666,7 @@ func TestFilterNarrowsTheTable(t *testing.T) {
 
 func TestNamespaceFilterIsSentToTheList(t *testing.T) {
 	h := newHarness(t)
-	h.app.setNamespace("kube-system")
+	h.app.setNamespaces([]string{"kube-system"})
 	h.settle()
 	h.api.mu.Lock()
 	defer h.api.mu.Unlock()

@@ -5,7 +5,6 @@ import (
 	"log"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
@@ -265,49 +264,18 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 	ui.Row(c.Key("topbar")).Shrink(0).MinHeight(headerRows).PaddingX(16).Gap(12).AlignItems(ui.Center).
 		Background(p.Base.Alpha(0.9)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			ui.Row(c.Key("scope")).Radius(8).Border(1, p.Border).Background(p.Surface).AlignItems(ui.Stretch).
-				Clip().MinWidth(0).Children(func() {
-				ctxOpts := make([]field.SelectOption, 0, len(a.contexts))
-				for _, x := range a.contexts {
-					ctxOpts = append(ctxOpts, field.SelectOption{Value: x.Name, Label: x.Name})
-				}
-				chosen := a.context
-				ui.Box(c.Key("context")).Width(240).MinWidth(120).Shrink(1).Children(func() {
-					if field.Select(c, &chosen, field.SelectProps{
-						Options: ctxOpts, Placeholder: "Context", Variant: field.InputBorderless,
-						Disabled: a.switching,
-					}).Changed() && chosen != a.context {
-						a.switchContext(chosen)
-					}
-				})
-				ui.Box(c).Width(1).Background(p.Border)
-				nsOpts := []field.SelectOption{{Value: allNamespaces, Label: allNamespaces}}
-				for _, n := range a.namespaces {
-					nsOpts = append(nsOpts, field.SelectOption{Value: n, Label: n})
-				}
-				ns := a.namespace
-				ui.Box(c.Key("namespace")).Width(200).MinWidth(110).Shrink(1).Children(func() {
-					if field.Select(c, &ns, field.SelectProps{
-						Options: nsOpts, Variant: field.InputBorderless, Disabled: a.item.Cluster && a.page == "",
-					}).Changed() && ns != a.namespace {
-						a.setNamespace(ns)
-					}
-				})
-			})
-			dot, tip := p.TextDisabled, "Starting…"
-			switch a.conn.State {
-			case "connected":
-				dot, tip = p.Success, "Connected"
-				if !a.live {
-					tip = "Connected · refreshing every 30s (the live event stream is not open; Radar retries it)"
-				}
-			case "connecting":
-				dot, tip = p.Warning, "Connecting"
-			case "disconnected":
-				dot, tip = p.Error, "Disconnected"
+			a.scopePill(c)
+			dot, tip, label := a.connectionLabel(p)
+			ui.Box(c.Key("conn")).Size(10, 10).Radius(5).Shrink(0).Background(dot).Label(tip).Tooltip(tip).MarginLeft(4)
+			if w, _ := c.Size(); label != "" && w >= 1280 {
+				ui.Text(c.Key("conn-label"), label).FontSize(12).TextColor(p.Text2).SingleLine().MinWidth(0)
 			}
-			ui.Box(c.Key("conn")).Size(10, 10).Radius(5).Background(dot).Label(tip).Tooltip(tip).MarginLeft(4)
-			if a.iconButton(c.Key("reconnect"), lucide.RefreshCw(), "Refresh", p.Text2) {
+			// Settings are read at startup, so no retry clears their error.
+			if a.conn.State == "disconnected" && a.conn.ErrorType != "settings" && a.conn.ErrorType != errSwitchStopped {
+				if a.iconButton(c.Key("reconnect"), lucide.RefreshCw(), "Reconnect", p.Text2) {
+					a.retryConnection(false)
+				}
+			} else if a.iconButton(c.Key("refresh"), lucide.RefreshCw(), "Refresh", p.Text2) {
 				a.Refresh()
 			}
 			if note := forwardsNote(a.forwards); note != "" {

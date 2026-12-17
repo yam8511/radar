@@ -110,6 +110,11 @@ func (a *App) watch(ctx context.Context) {
 func (a *App) applyChanges(b changeBatch) {
 	a.pageChanged()
 	if b.cluster {
+		// Its progress comes as such changes too; the rest waits for the end.
+		if a.switching() || a.conn.State != "connected" {
+			a.refreshConnection()
+			return
+		}
 		a.refreshCluster()
 		a.reloadList()
 		if a.detail != nil {

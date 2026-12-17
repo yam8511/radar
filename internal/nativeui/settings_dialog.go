@@ -447,7 +447,7 @@ func (d *settingsDialog) busy() bool {
 // followContext moves the dialog to the cluster the window shows now, unless
 // a connection draft would be lost with it.
 func (d *settingsDialog) followContext(a *App) {
-	if a.switching || d.context == a.context {
+	if a.switching() || d.context == a.context {
 		return
 	}
 	if d.context == "" {

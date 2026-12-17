@@ -1587,8 +1587,7 @@ func (a *App) gpuWorkloadsTab(c *ui.Context, tk *theme.Tokens) {
 			chips = append(chips, gpuChip{"Scope: All namespaces", func() { v.wlScopeAll = false; reload() }})
 		case len(picked) > 0:
 			chips = append(chips, gpuChip{cond(len(picked) == 1, "Namespace: "+strings.Join(picked, ""), fmt.Sprintf("Namespaces: %d", len(picked))), func() {
-				a.setNamespace(allNamespaces)
-				reload()
+				a.setNamespaces(nil)
 			}})
 		}
 		if v.wlClass != "" {
