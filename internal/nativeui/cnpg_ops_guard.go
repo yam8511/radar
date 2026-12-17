@@ -451,6 +451,10 @@ func (g *pgOpGuard) satisfied(scope pgOpScope) bool {
 
 // readGuard asks what manages t, once per set of fields an open dialog writes.
 func (a *App) readGuard(g *pgOpGuard, t cnpgTarget, scope pgOpScope) {
+	a.readGuardOf(g, t, cnpgGroup, scope)
+}
+
+func (a *App) readGuardOf(g *pgOpGuard, t cnpgTarget, group string, scope pgOpScope) {
 	if scope.unguarded() {
 		return
 	}
@@ -460,7 +464,7 @@ func (a *App) readGuard(g *pgOpGuard, t cnpgTarget, scope pgOpScope) {
 	}
 	g.key, g.pending = key, true
 	go func() {
-		ev, err := a.client.GitOpsWriteEvidence(context.Background(), t.Kind, cnpgGroup, t.Namespace, t.Name, scope.paths)
+		ev, err := a.client.GitOpsWriteEvidence(context.Background(), t.Kind, group, t.Namespace, t.Name, scope.paths)
 		a.post(func() {
 			if g.key != key {
 				return

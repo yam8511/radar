@@ -48,7 +48,7 @@ func (a *App) actionDialogView(c *ui.Context, tk *theme.Tokens) {
 			ui.Text(c, title).Bold().FontSize(tk.FontSizeLG)
 			a.dialogBody(c, tk, dl)
 			if dl.err != nil {
-				feedback.Alert(c, "Nothing was changed", feedback.AlertProps{Type: feedback.Error, Description: dl.err.Error(), Selectable: true})
+				feedback.Alert(c, cond(dl.velero != nil && pgOpLocks(dl.err), "Radar could not tell whether this took effect", "Nothing was changed"), feedback.AlertProps{Type: feedback.Error, Description: dl.err.Error(), Selectable: true})
 			}
 			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 				if dl.busy {
@@ -88,7 +88,7 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 		return r.title, r.confirm, r.danger
 	}
 	if dl.velero != nil {
-		return veleroDialogText(dl)
+		return vlOpDeleteObject, vlOpDeleteObject, true
 	}
 	t := dl.target()
 	switch dl.verb {
@@ -125,7 +125,8 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 		return reviewedReady(dl)
 	}
 	if dl.velero != nil {
-		return veleroDialogReady(dl)
+		// Refused or unanswered: what was reviewed no longer stands.
+		return !dl.cascadeLoading && dl.err == nil
 	}
 	switch dl.verb {
 	case actDelete:
@@ -143,10 +144,6 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 	if dl.reviewed != nil {
 		a.reviewedBody(c, tk, dl)
-		return
-	}
-	if dl.velero != nil {
-		a.veleroDialogBody(c, tk, dl)
 		return
 	}
 	say := func(s string) { ui.Text(c, s).TextColor(tk.TextSecondary) }

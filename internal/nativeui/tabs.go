@@ -21,7 +21,7 @@ const (
 func tabsFor(item KindItem) []string {
 	kind := item.Kind
 	tabs := []string{tabOverview, tabRelated, tabEvents}
-	if isCNPG(item) {
+	if isCNPG(item) || isVeleroDetail(item) {
 		tabs = slices.Insert(tabs, 1, tabSpec)
 	}
 	if hasLogs(kind) || runsParent(item) {
@@ -49,6 +49,7 @@ func (a *App) setTab(tab string) {
 func (a *App) enterTab() {
 	d := a.detail
 	a.enterBatch(d)
+	a.enterVeleroTab(d)
 	switch d.tab {
 	case tabEvents:
 		if !d.eventsLoaded {

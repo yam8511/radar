@@ -23,12 +23,7 @@ func (a *App) cnpgNav() workspaceNav {
 
 func (a *App) veleroNav() workspaceNav {
 	v := a.velero
-	return workspaceNav{veleroTabs, v.tab, func(i int) {
-		if i != v.tab {
-			v.tab = i
-			a.loadVeleroRuns()
-		}
-	}}
+	return workspaceNav{veleroTabs, v.tab, a.veleroTab}
 }
 
 func (a *App) kagentNav() workspaceNav {

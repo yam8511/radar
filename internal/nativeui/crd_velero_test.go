@@ -1,6 +1,9 @@
 package nativeui
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestVelero(t *testing.T) {
 	const backups, schedules = "velero.io/backups", "velero.io/schedules"
@@ -60,13 +63,9 @@ func TestVeleroStorage(t *testing.T) {
 
 func TestVeleroStored(t *testing.T) {
 	var st veleroStored
-	st.Backups = append(st.Backups, struct {
-		Namespace  string `json:"namespace"`
-		Name       string `json:"name"`
-		Phase      string `json:"phase"`
-		Expiration string `json:"expiration"`
-		Completed  string `json:"completed"`
-	}{"velero", "nightly", "Completed", "2027-01-01T00:00:00Z", "2026-11-30T00:00:00Z"})
+	if err := json.Unmarshal([]byte(`{"backups":[{"namespace":"velero","name":"nightly","phase":"Completed","expiration":"2027-01-01T00:00:00Z","completed":"2026-11-30T00:00:00Z"}]}`), &st); err != nil {
+		t.Fatal(err)
+	}
 	st.Stored, st.Restorable, st.Expired = 3, 1, 2
 	for phase, want := range map[string][]string{
 		"Available":   {"1 of 3 backups stored here is completed and inside its retention.", "2 stored backups have passed their retention.", "Newest completed backup inside its retention"},

@@ -40,6 +40,7 @@ type App struct {
 	upgrade           *upgradeView
 	vulns             *vulnView
 	velero            *veleroView
+	veleroOps         vlOps
 	cnpg              *cnpgView
 	cnpgOps           cnpgOpsState
 	cnpgRestore       cnpgRestoreState
@@ -68,11 +69,13 @@ type App struct {
 	caps       map[string]*capsEntry // by namespace; see capsFor
 	contexts   []ContextInfo
 	context    string
-	namespaces []string
-	ns         namespacePick
-	live       bool // the event stream is open
-	sw         contextSwitcher
-	retry      retrier
+	namespaces []string // nil until read
+	// namespacesErr is why the last read of them failed.
+	namespacesErr error
+	ns            namespacePick
+	live          bool // the event stream is open
+	sw            contextSwitcher
+	retry         retrier
 	// Reads of the connection are numbered as they start; connApplied is the
 	// latest one whose answer was taken.
 	connSeq, connApplied, pollGen int
@@ -235,6 +238,7 @@ type detailState struct {
 	kueue   *kueueView
 	rollout *rolloutControl
 	cnpg    *cnpgObject
+	velero  *vlObject
 	// plain shows a Secret in the YAML tab with its values.
 	plain bool
 }
@@ -404,8 +408,9 @@ func (a *App) refreshCluster() {
 					a.context = c.Name
 				}
 			}
+			a.namespacesErr = nsErr
 			if nsErr == nil {
-				a.namespaces = nil
+				a.namespaces = []string{}
 				for _, n := range nss {
 					a.namespaces = append(a.namespaces, n.Name)
 				}
@@ -447,6 +452,10 @@ func (a *App) reloadList() {
 }
 
 func (a *App) setKind(id string) {
+	if id == pageVelero {
+		a.veleroTab(veleroTabOverview)
+		return
+	}
 	if isPage(id) {
 		a.showPage(id)
 		return
@@ -459,6 +468,10 @@ func (a *App) setKind(id string) {
 		a.cnpgScreen(cnpgTabClusters)
 		return
 	}
+	if tab, ok := vlScreenTabOf(item); ok {
+		a.veleroTab(tab)
+		return
+	}
 	a.page = ""
 	a.showKind(item)
 	a.closeDetail()
@@ -468,6 +481,10 @@ func (a *App) setKind(id string) {
 func (a *App) openKind(item KindItem) {
 	if isCNPGCluster(item) {
 		a.cnpgScreen(cnpgTabClusters)
+		return
+	}
+	if tab, ok := vlScreenTabOf(item); ok {
+		a.veleroTab(tab)
 		return
 	}
 	if a.page != "" || item.ID() != a.item.ID() {
@@ -507,7 +524,9 @@ func (a *App) followRef(r Ref) {
 		a.toast = "Radar can't open " + r.Kind + " objects here"
 		return
 	}
-	if _, listed := a.catalog.ByID(item.ID()); listed && item.ID() != a.item.ID() {
+	if tab, ok := vlScreenTabOf(item); ok && a.page == "" && (a.detail == nil || !a.detail.full) {
+		a.veleroTab(tab)
+	} else if _, listed := a.catalog.ByID(item.ID()); listed && item.ID() != a.item.ID() {
 		a.showKind(item)
 	}
 	ns := r.Namespace

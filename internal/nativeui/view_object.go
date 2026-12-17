@@ -22,6 +22,7 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 	p := a.pal()
 	ui.Column(c.Key("object:" + d.key())).Fill().Background(p.Base).Children(func() {
 		a.pollCNPGObject(c, d)
+		a.pollVeleroObject(c, d)
 		if isCNPGCluster(d.item) && d.cnpg != nil {
 			ui.Column(c.Key("cnpg-top")).Shrink(0).PaddingX(16).Children(func() {
 				a.cnpgOperatorBanner(c, p, &d.cnpg.cnpgSource, []string{d.namespace})
@@ -32,6 +33,7 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 			return
 		}
 		a.cnpgActionStrip(c, p, d)
+		a.veleroActionStrip(c, p, d)
 		a.dockActions(c, d)
 		a.objectTabStrip(c, p, d)
 		switch {
@@ -49,7 +51,7 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 }
 
 func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailState) {
-	if a.cnpgTab(c, p, d) {
+	if a.cnpgTab(c, p, d) || a.veleroTabBody(c, p, d) {
 		return
 	}
 	switch d.tab {
@@ -64,6 +66,10 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 		}
 		if isCNPG(d.item) {
 			a.cnpgObjectOverview(c, tk, p, d)
+			return
+		}
+		if isVeleroDetail(d.item) {
+			a.veleroObjectOverview(c, tk, p, d)
 			return
 		}
 		a.overviewTab(c, tk, d)
@@ -101,7 +107,9 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 		if isCNPG(d.item) {
 			a.cnpgCrumb(c, p, d)
 		}
-		if !cnpgNamesake(d.item) {
+		if isVeleroDetail(d.item) {
+			a.veleroCrumb(c, p, d)
+		} else if !cnpgNamesake(d.item) {
 			kindBadge(c, d.item.Kind)
 		}
 		ui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -117,8 +125,8 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 			if isCNPGCluster(d.item) {
 				a.cnpgHeaderFacts(c, p, d)
 			} else {
-				status, tone := statusFor(d.item, d.read.Resource)
-				statusTag(c, status, tone)
+				status, tone, tip := a.headerStatus(d)
+				ui.Row(c.Key("status")).Shrink(0).Tooltip(tip).Children(func() { statusTag(c, status, tone) })
 			}
 			shutdownBadge(c, d.read.Resource)
 			a.compareLauncher(c, d)
@@ -142,7 +150,7 @@ func (a *App) objectTabStrip(c *ui.Context, p *palette, d *detailState) {
 	tabs := make([]webTab, len(ids))
 	sel := max(0, slices.Index(ids, d.tab))
 	for i, id := range ids {
-		tabs[i] = webTab{label: a.objectTabLabel(d, id), mark: a.cnpgTabMark(d, id)}
+		tabs[i] = webTab{label: a.objectTabLabel(d, id), mark: cond(isVeleroDetail(d.item), a.veleroTabMark(d, id), a.cnpgTabMark(d, id))}
 	}
 	ui.ScrollHorizontal(c.Key("object-tabs")).Shrink(0).Background(p.Surface).PaddingX(12).Children(func() {
 		if a.webTabs(c, tabs, &sel) {
@@ -153,6 +161,9 @@ func (a *App) objectTabStrip(c *ui.Context, p *palette, d *detailState) {
 
 func (a *App) objectTabLabel(d *detailState, id string) string {
 	if l, ok := cnpgTabLabels[id]; ok && isCNPGCluster(d.item) {
+		return l
+	}
+	if l, ok := veleroTabLabels[id]; ok {
 		return l
 	}
 	switch id {
@@ -303,6 +314,10 @@ func (a *App) objectScroll(c *ui.Context, body func()) {
 // specTab is what the drawer shows of a workload whose page opens on a
 // summary instead.
 func (a *App) specTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
+	if isVeleroDetail(d.item) {
+		a.veleroSpecTab(c, d)
+		return
+	}
 	a.objectScroll(c, func() {
 		a.rolloutBar(c, d)
 		for i, s := range sectionsFor(d.item, d.read.Resource, time.Now()) {

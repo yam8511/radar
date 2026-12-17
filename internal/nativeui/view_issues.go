@@ -358,6 +358,9 @@ func (a *App) issueBody(c *ui.Context, tk *theme.Tokens, v *issuesView, is issue
 			if meta := issueMeta(is); meta != "" {
 				ui.Text(c, meta).FontSize(12).TextColor(p.Text3).Wrap()
 			}
+			if a.veleroIssueMessages(v, is) {
+				a.veleroRunMessages(c.Key("messages"), p, a.detail, "issue")
+			}
 		})
 	})
 	if v.corr != nil && v.corr.key == v.open {

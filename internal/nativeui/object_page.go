@@ -75,7 +75,7 @@ func (a *App) objectTabs(d *detailState) []string {
 	kind := d.item.Kind
 	has := map[string]bool{
 		tabOverview: true, tabYAML: true, tabHistory: true, tabTopology: true,
-		tabSpec:    summaryKind(d.item) || isCNPG(d.item),
+		tabSpec:    summaryKind(d.item) || isCNPG(d.item) || isVeleroDetail(d.item),
 		tabConfig:  kind == "Pod",
 		tabLogs:    hasLogs(kind) || runsParent(d.item),
 		tabMetrics: hasCharts(d.item),
@@ -88,7 +88,8 @@ func (a *App) objectTabs(d *detailState) []string {
 	if kind == "Pod" {
 		order = []string{tabOverview, tabLogs, tabMetrics, tabHistory, tabConfig, tabTopology, tabReach, tabCost, tabPorts, tabAccess, tabYAML}
 	}
-	return slices.DeleteFunc(order, func(t string) bool { return !has[t] })
+	order = slices.DeleteFunc(order, func(t string) bool { return !has[t] })
+	return slices.Insert(order, 1, veleroExtraTabs(d.item)...)
 }
 
 // setFull opens the object's own page, or goes back to the drawer.

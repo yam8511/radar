@@ -294,6 +294,7 @@ func pgScreenPill(c *ui.Context, p *palette, label, count, aria string, on, disa
 // pgScreenCol is as wide as width, or else takes its share of what is left.
 type pgScreenCol struct {
 	title string
+	tip   string // what the column says, on hover
 	share float32
 	width float32
 }
@@ -320,7 +321,10 @@ func pgScreenTable(c *ui.Context, p *palette, minWidth float32, cols []pgScreenC
 		ui.Row(c.Key("head")).Background(p.Base.Alpha(0.6)).Children(func() {
 			for i, k := range cols {
 				k.size(ui.Box(c.Key(i))).Padding(9, 12).Children(func() {
-					ui.Text(c, strings.ToUpper(k.title)).FontSize(11).FontWeight(500).LetterSpacing(0.3).TextColor(p.Text3).Wrap()
+					t := ui.Text(c, strings.ToUpper(k.title)).FontSize(11).FontWeight(500).LetterSpacing(0.3).TextColor(p.Text3).Wrap()
+					if k.tip != "" {
+						t.Tooltip(k.tip)
+					}
 				})
 			}
 		})

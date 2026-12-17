@@ -280,7 +280,13 @@ func (a *App) reloadView() {
 // namespaceFilterOff says why the open view ignores the picked namespaces, or
 // is empty where they apply.
 func (a *App) namespaceFilterOff() string {
-	switch a.page {
+	page := a.page
+	if d := a.detail; d != nil && d.full {
+		if _, ok := vlScreenTabOf(d.item); ok {
+			page = pageVelero
+		}
+	}
+	switch page {
 	case "":
 		if a.item.Cluster {
 			return a.item.Kind + " is a cluster-scoped resource — namespaces don’t apply."

@@ -25,7 +25,7 @@ var integrations = []workspaceLink{
 	{pageSubstrate, "Agent Substrate", lucide.Bot, nil, (*App).substrateInstalled, (*App).substrateNav},
 	{pageCNPG, "CloudNativePG", lucide.Database, []string{"CloudNativePG"}, (*App).cnpgInstalled, (*App).cnpgNav},
 	{pageKagent, "kagent", lucide.Bot, []string{"Agents"}, (*App).kagentInstalled, (*App).kagentNav},
-	{pageVelero, "Velero", lucide.ArchiveRestore, []string{"Velero"}, (*App).veleroInstalled, (*App).veleroNav},
+	{pageVelero, "Velero", lucide.Archive, []string{"Velero"}, (*App).veleroInstalled, (*App).veleroNav},
 }
 
 const (
@@ -106,9 +106,13 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 			claimed[cat] = true
 		}
 		match := !filtering || strings.Contains(strings.ToLower(in.label), filter)
-		if in.page == pageCNPG {
+		switch in.page {
+		case pageCNPG:
 			screens, kinds := a.pgScreenNavShown(filter)
 			match = len(screens)+len(kinds) > 0
+		case pageVelero:
+			tabs, kinds := a.vlScreenNavShown(filter)
+			match = len(tabs)+len(kinds) > 0
 		}
 		if match {
 			shown = append(shown, in)
@@ -121,6 +125,10 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 				for _, in := range shown {
 					if in.page == pageCNPG {
 						ui.Column(c.Key("int:" + in.page)).Gap(2).MinWidth(0).Children(func() { a.pgScreenNav(c, p, filter) })
+						continue
+					}
+					if in.page == pageVelero {
+						ui.Column(c.Key("int:" + in.page)).Gap(2).MinWidth(0).Children(func() { a.vlScreenNav(c, p, filter) })
 						continue
 					}
 					if a.navRow(c.Key("int:"+in.page), p, in.icon(), in.label, a.page == in.page, false, func() {}) {
@@ -234,7 +242,7 @@ func (a *App) categoryHeader(c *ui.Context, p *palette, title string, count int,
 
 // kindRow is one kind: its icon, its name and its count.
 func (a *App) kindRow(c *ui.Context, p *palette, it KindItem) {
-	selected := a.page == "" && it.ID() == a.item.ID()
+	selected := a.page == "" && it.ID() == a.item.ID() || a.vlScreenListed(it)
 	n, known := a.kindCount(it)
 	if a.navRow(c, p, kindIcon(it.Kind, it.Group), it.Kind, selected, true, func() {
 		label := "–"

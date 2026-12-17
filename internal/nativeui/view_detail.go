@@ -16,6 +16,7 @@ import (
 func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 	d := a.detail
 	ui.Column(c).Fill().Background(tk.BgContainer).Children(func() {
+		a.pollVeleroObject(c, d)
 		a.detailHeader(c, tk, d)
 		if a.detail != d || d.full {
 			return // closed from the header
@@ -23,6 +24,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 
 		a.dockActions(c, d)
 		a.cnpgActionStrip(c, a.pal(), d)
+		a.veleroActionStrip(c, a.pal(), d)
 		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
@@ -57,6 +59,9 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		switch {
 		case d.tab == tabOverview && isCNPG(d.item):
 			a.cnpgObjectOverview(c, tk, a.pal(), d)
+			return
+		case d.tab == tabOverview && isVeleroDetail(d.item):
+			a.veleroObjectOverview(c, tk, a.pal(), d)
 			return
 		case d.tab == tabSpec:
 			a.specTab(c, tk, d)
@@ -138,8 +143,8 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			ui.Text(c, sub).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
 		})
 		if d.loaded && d.err == nil {
-			status, tone := statusFor(d.item, d.read.Resource)
-			statusTag(c, status, tone)
+			status, tone, tip := a.headerStatus(d)
+			ui.Row(c.Key("status")).Shrink(0).Tooltip(tip).Children(func() { statusTag(c, status, tone) })
 		}
 		if d.loaded && d.err == nil {
 			a.compareLauncher(c, d)
@@ -166,7 +171,6 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			a.rolloutBar(c, d)
 			a.kueueSection(c.Key("kueue"), d)
 			a.secretSection(c, d)
-			a.veleroDetailSection(c, tk, d)
 			view, _ := viewOf(d.item, d.read.Resource)
 			live := func() {
 				if view.live != nil {

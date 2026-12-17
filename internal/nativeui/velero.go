@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -43,13 +43,13 @@ func (c *Client) VeleroRuns(ctx context.Context, plural, namespace string) (vele
 
 const (
 	veleroTabOverview = iota
-	veleroTabSchedules
 	veleroTabBackups
+	veleroTabSchedules
 	veleroTabRestores
 	veleroTabLocations
 )
 
-var veleroTabs = []string{"Overview", "Schedules", "Backups", "Restores", "Storage locations"}
+var veleroTabs = []string{"Overview", "Backups", "Schedules", "Restores", "Storage locations"}
 
 type veleroView struct {
 	data    velerosvc.WorkspaceResponse
@@ -57,18 +57,16 @@ type veleroView struct {
 	loaded  bool
 	loading bool
 	gen     int
+	at      time.Time // of the last good read
+	due     time.Time
+	context string
 
 	tab          int
-	installation string
-	scroll       ui.ScrollState
-	attentionAll bool
+	installation string // the namespace the screens are narrowed to, or "" for all
+	open         map[string]bool
+	width        float32 // of the screen, as last laid out
 
 	runs [2]*veleroRunList // backups, restores
-
-	schedTable ui.ListState
-	schedSel   int
-	locTable   ui.ListState
-	locSel     int
 }
 
 type veleroRunList struct {
@@ -78,23 +76,26 @@ type veleroRunList struct {
 	loaded     bool
 	loading    bool
 	gen        int
-	namespace  string
+	namespace  string // what the last request was narrowed to
+	due        time.Time
 	failedOnly bool
 	query      string
-	table      ui.ListState
-	selected   int
+	limit      int
+}
+
+const (
+	veleroInterval = 30 * time.Second
+	veleroRunPage  = 200
+)
+
+func (r *veleroRunList) reset() {
+	r.gen++
+	r.data, r.err, r.loaded, r.loading = velerosvc.RunsResponse{}, nil, false, false
+	r.due, r.limit = time.Time{}, veleroRunPage
 }
 
 func newVeleroView() *veleroView {
-	v := &veleroView{schedSel: -1, locSel: -1}
-	v.schedTable.Selected = &v.schedSel
-	v.locTable.Selected = &v.locSel
-	for i, p := range []string{"backups", "restores"} {
-		r := &veleroRunList{plural: p, selected: -1}
-		r.table.Selected = &r.selected
-		v.runs[i] = r
-	}
-	return v
+	return &veleroView{open: map[string]bool{}, runs: [2]*veleroRunList{{plural: "backups", limit: veleroRunPage}, {plural: "restores", limit: veleroRunPage}}}
 }
 
 // veleroInstalled says whether the cluster serves Velero's kinds, so the
@@ -104,11 +105,35 @@ func (a *App) veleroInstalled() bool {
 	return ok
 }
 
+// pollVelero keeps a.velero.data current while something that shows it is
+// drawn, at the web UI's refetch interval.
+func (a *App) pollVelero(c *ui.Context) {
+	if a.switching() {
+		return
+	}
+	c.After(homeStep)
+	if v := a.velero; v.context != a.context || !v.loading && !time.Now().Before(v.due) {
+		a.loadVelero()
+	}
+}
+
+// loadVelero reads the workspace now. What another cluster answered is
+// dropped, never shown while this one's loads.
 func (a *App) loadVelero() {
 	v := a.velero
+	if v.context != a.context {
+		v.context = a.context
+		v.data, v.loaded, v.err = velerosvc.WorkspaceResponse{}, false, nil
+		for _, r := range v.runs {
+			r.reset()
+		}
+	}
 	v.gen++
 	gen := v.gen
-	v.loading = true
+	v.loading, v.due = true, time.Now().Add(veleroInterval)
+	if r := v.runList(); r != nil {
+		r.due = time.Time{} // read again too, as the next frame polls it
+	}
 	go func() {
 		d, err := a.client.VeleroWorkspace(context.Background())
 		a.post(func() {
@@ -118,43 +143,58 @@ func (a *App) loadVelero() {
 			v.loading = false
 			v.err = err
 			if err == nil {
-				v.data, v.loaded = d, true
-				v.pickInstallation()
+				v.data, v.loaded, v.at = d, true, time.Now()
+				v.keepInstallation()
 			}
-			a.loadVeleroRuns()
 		})
 	}()
 }
 
-// pickInstallation keeps the chosen installation while it still exists:
-// several installations are read one at a time, as the web views do.
-func (v *veleroView) pickInstallation() {
-	for _, in := range v.data.Installations {
-		if in.Namespace == v.installation {
-			return
-		}
-	}
-	v.installation = ""
-	if len(v.data.Installations) > 0 {
-		v.installation = v.data.Installations[0].Namespace
+// keepInstallation drops the narrowing to an installation that is no longer
+// read, rather than show an empty screen.
+func (v *veleroView) keepInstallation() {
+	if !slices.ContainsFunc(v.data.Installations, func(in velerosvc.Installation) bool { return in.Namespace == v.installation }) {
+		v.installation = ""
 	}
 }
 
-// loadVeleroRuns reads the open run list, which the workspace does not carry.
-func (a *App) loadVeleroRuns() {
-	v := a.velero
-	var r *veleroRunList
+// runList is the run list the open screen shows, or nil.
+func (v *veleroView) runList() *veleroRunList {
 	switch v.tab {
 	case veleroTabBackups:
-		r = v.runs[0]
+		return v.runs[0]
 	case veleroTabRestores:
-		r = v.runs[1]
-	default:
+		return v.runs[1]
+	}
+	return nil
+}
+
+// pollVeleroRuns keeps the open run list current. The installation narrows
+// the read on the server, so its cap counts only that installation's runs.
+func (a *App) pollVeleroRuns() {
+	r := a.velero.runList()
+	if r == nil || a.switching() || a.velero.context != a.context {
 		return
 	}
+	if r.namespace != a.velero.installation {
+		r.reset()
+	}
+	if !r.loading && !time.Now().Before(r.due) {
+		a.loadVeleroRuns()
+	}
+}
+
+func (a *App) loadVeleroRuns() {
+	r := a.velero.runList()
+	if r == nil {
+		return
+	}
+	if r.namespace != a.velero.installation {
+		r.reset()
+	}
 	r.gen++
-	gen, ns := r.gen, v.installation
-	r.loading = true
+	gen, ns := r.gen, a.velero.installation
+	r.namespace, r.loading, r.due = ns, true, time.Now().Add(veleroInterval)
 	go func() {
 		d, err := a.client.VeleroRuns(context.Background(), r.plural, ns)
 		a.post(func() {
@@ -163,7 +203,7 @@ func (a *App) loadVeleroRuns() {
 			}
 			r.loading, r.err = false, err
 			if err == nil {
-				r.data, r.loaded, r.namespace = d, true, ns
+				r.data, r.loaded = d, true
 			}
 		})
 	}()
@@ -190,21 +230,9 @@ func inInstallation[T any](rows []T, ns string, nsOf func(T) string) []T {
 	return out
 }
 
-func (v *veleroView) server() (velerosvc.Installation, bool) {
-	for _, in := range v.data.Installations {
-		if in.Namespace == v.installation {
-			return in, true
-		}
-	}
-	return velerosvc.Installation{}, false
-}
-
 // readInPart says a kind was not read everywhere it may live, so counts over
 // it are lower bounds and an empty answer proves nothing.
-func (v *veleroView) readInPart(key string) bool {
-	cov, ok := v.data.Coverage[key]
-	return !ok || cov.State != "full"
-}
+func (v *veleroView) readInPart(key string) bool { return vlScreenInPart(v.data, key) }
 
 // veleroRef names an object a reading is about.
 type veleroRef struct{ Kind, Group, Namespace, Name string }
@@ -213,6 +241,7 @@ type veleroRef struct{ Kind, Group, Namespace, Name string }
 // an Issue Velero's objects raise.
 type veleroProblem struct {
 	ID       string
+	Category string
 	Title    string
 	Detail   string
 	Raw      string // Velero's own text, when Detail is Radar's reading of it
@@ -221,6 +250,7 @@ type veleroProblem struct {
 	Related  []veleroRef
 	Lead     string
 	Tone     Tone
+	IsIssue  bool // ID is an Issue's, rather than a reading of Radar's
 }
 
 // veleroAttention is the Overview's Needs attention list. One fault is one
@@ -251,10 +281,10 @@ func veleroAttention(d velerosvc.WorkspaceResponse, inst string) []veleroProblem
 		}
 		detail := "No pods, so no new scheduled backups are submitted and no storage location is validated."
 		if len(late) > 0 {
-			detail += fmt.Sprintf(" %s missed runs: %s.", map[bool]string{true: "1 schedule has", false: fmt.Sprintf("%d schedules have", len(late))}[len(late) == 1], namesAndMore(late, 3))
+			detail += fmt.Sprintf(" %s missed runs: %s.", plural(len(late), "schedule has", "schedules have"), namesAndMore(late, 3))
 		}
 		out = append(out, veleroProblem{
-			ID: "server:" + in.Namespace, Title: "Velero server not running", Detail: detail,
+			ID: "server:" + in.Namespace, Category: "server", Title: "Velero server not running", Detail: detail,
 			NextStep: veleroStartServer, Tone: ToneUnhealthy,
 			Subject: veleroRef{"Deployment", "apps", in.Namespace, orDefault(in.Server.Deployment, "velero")},
 		})
@@ -274,9 +304,9 @@ func veleroAttention(d velerosvc.WorkspaceResponse, inst string) []veleroProblem
 		}
 		disabled[in.Namespace] = true
 		out = append(out, veleroProblem{
-			ID: "backups-disabled:" + in.Namespace, Title: "Velero backups disabled",
-			Detail: fmt.Sprintf("The server runs without its backup controller (--restore-only, or --disable-controllers naming backup or backup-queue), so no backup runs: %s back up nothing.",
-				namesAndMore(names, 3)),
+			ID: "backups-disabled:" + in.Namespace, Category: "server", Title: "Velero backups disabled",
+			Detail: fmt.Sprintf("The server runs without its backup controller (--restore-only, or --disable-controllers naming backup or backup-queue), so no backup runs: %s %s %s up nothing.",
+				cond(len(names) == 1, "schedule", fmt.Sprintf("%d schedules,", len(names))), namesAndMore(names, 3), cond(len(names) == 1, "backs", "back")),
 			NextStep: "Enable the backup controller on the Velero server, or pause the schedules",
 			Tone:     ToneUnhealthy,
 			Subject:  veleroRef{"Deployment", "apps", in.Namespace, orDefault(in.Server.Deployment, "velero")},
@@ -298,7 +328,9 @@ func veleroAttention(d velerosvc.WorkspaceResponse, inst string) []veleroProblem
 		if inst != "" && is.Namespace != inst {
 			continue
 		}
-		out = append(out, issueProblem(is))
+		p := issueProblem(is)
+		p.NextStep = "" // said on the object's own page
+		out = append(out, p)
 	}
 	return out
 }
@@ -323,7 +355,7 @@ func veleroCapped(d velerosvc.WorkspaceResponse, inst string) int {
 
 func scheduleProblem(s vel.ScheduleReading, serverShown bool) veleroProblem {
 	p := veleroProblem{
-		ID: "schedule:" + s.Namespace + "/" + s.Name, Title: scheduleStateLabel(s.State),
+		ID: "schedule:" + s.Namespace + "/" + s.Name, Category: "schedule", Title: scheduleStateLabel(s.State),
 		Detail: scheduleReasonText(s, serverShown), NextStep: scheduleNextStep(s),
 		Subject: veleroRef{"Schedule", veleroGroup, s.Namespace, s.Name},
 		Tone:    scheduleTone(s),
@@ -348,7 +380,7 @@ func locationProblem(l vel.LocationReading) veleroProblem {
 		step = veleroStartServer
 	}
 	return veleroProblem{
-		ID: "location:" + l.Namespace + "/" + l.Name, Title: title, Detail: locationReasonText(l),
+		ID: "location:" + l.Namespace + "/" + l.Name, Category: "location", Title: title, Detail: locationReasonText(l),
 		NextStep: step, Subject: veleroRef{"BackupStorageLocation", veleroGroup, l.Namespace, l.Name},
 		Tone: ToneDegraded,
 	}
@@ -359,18 +391,18 @@ func issueProblem(is velerosvc.Issue) veleroProblem {
 	plain := veleroPlainReason(msg)
 	var parts []string
 	if plain != "" {
-		parts = append(parts, sentence(plain))
+		parts = append(parts, vlScreenSentence(plain))
 	} else if msg != "" {
-		parts = append(parts, sentence(msg))
+		parts = append(parts, vlScreenSentence(msg))
 	}
 	if c := strings.TrimSpace(is.Cause); c != "" {
-		parts = append(parts, sentence(c))
+		parts = append(parts, vlScreenSentence(c))
 	}
 	p := veleroProblem{
-		ID: is.ID, Title: veleroIssueTitle(is), Detail: strings.Join(parts, " "),
+		ID: is.ID, Category: string(is.Category), Title: veleroIssueTitle(is), Detail: strings.Join(parts, " "),
 		NextStep: veleroIssueNextStep(is),
 		Subject:  veleroRef{is.Kind, orDefault(is.Group, veleroGroup), is.Namespace, is.Name},
-		Tone:     ToneDegraded,
+		Tone:     ToneDegraded, IsIssue: true,
 	}
 	if plain != "" {
 		p.Raw = msg
@@ -379,7 +411,7 @@ func issueProblem(is velerosvc.Issue) veleroProblem {
 		p.Tone = ToneUnhealthy
 	}
 	if len(is.Affected) > 0 {
-		p.Lead = "Rejected because of it:"
+		p.Lead = "Velero rejected " + plural(len(is.Affected), "run", "runs") + " because of it:"
 		for _, r := range is.Affected {
 			p.Related = append(p.Related, veleroRef{r.Kind, orDefault(r.Group, veleroGroup), orDefault(r.Namespace, is.Namespace), r.Name})
 		}
@@ -425,6 +457,7 @@ const (
 	veleroStartServer   = "Start the Velero server Deployment, or find out why its pods don’t run"
 	veleroCheckServer   = "Check that the Velero server is running, and read its logs"
 	veleroCheckHeld     = "Check that the Velero server is running with its backup controller enabled, and inspect its logs for the queued backup."
+	veleroDropQueued    = "Check that the Velero server is running with its backup controller enabled, or open the queued backup and use Delete object: nothing of it is in storage."
 	veleroShortenName   = "Recreate the schedule with a name of 63 characters or fewer"
 	veleroWritable      = "Point the schedule at a writable storage location, or set its location back to ReadWrite"
 	veleroCheckSchedCtl = "Check that the Velero server is running with its schedule controller, and read its logs"
@@ -486,7 +519,7 @@ func scheduleBadge(s vel.ScheduleReading) (string, Tone, string) {
 		return "Last run failed", ToneDegraded, fmt.Sprintf("Its newest run, %s, %s.", n.Name, what)
 	}
 	if !zoneConfirmed(s.Zone) || s.DayMatch == "unknown" {
-		return "On schedule", ToneNeutral, "Radar couldn’t confirm the Velero server’s time zone or how it matches days, so times are estimates."
+		return "On schedule", ToneNeutral, ""
 	}
 	return "On schedule", ToneHealthy, ""
 }
@@ -505,6 +538,7 @@ func scheduleReasonText(s vel.ScheduleReading, serverShown bool) string {
 	if isDown && !serverShown {
 		serverDown = " " + serverDownSentence
 	}
+	zoneToo := cond(zoneConfirmed(s.Zone), "", " Radar also couldn’t confirm the Velero server’s time zone.")
 	switch s.State {
 	case vel.StatePaused:
 		return "Paused. Velero submits no backups for it until it is resumed."
@@ -527,7 +561,10 @@ func scheduleReasonText(s vel.ScheduleReading, serverShown bool) string {
 		if isDown {
 			return "Velero hasn’t validated this schedule." + serverDown
 		}
-		return fmt.Sprintf("Velero hasn’t validated this schedule since it was created %s, so its controller may not be processing schedules.", ago(s.Created))
+		if s.Created.IsZero() {
+			return "Velero hasn’t validated this schedule. It validates a new schedule as soon as it sees it, so its controller may not be processing schedules."
+		}
+		return fmt.Sprintf("Velero hasn’t validated this schedule since it was created %s ago, so its controller may not be processing schedules.", vlScreenAge(s.Created))
 	case vel.StateUnknown:
 		return "Radar can’t read this cron expression the way Velero does, so it can’t say when the schedule runs next."
 	case vel.StateAlwaysDue:
@@ -537,17 +574,17 @@ func scheduleReasonText(s vel.ScheduleReading, serverShown bool) string {
 	case vel.StateHeld:
 		if b := s.Blocker; b != nil {
 			if s.Reason == vel.ReasonUnstartedBlocker {
-				return fmt.Sprintf("Its backup hasn’t started for %s; Velero submits nothing new until it does.", strings.TrimSuffix(ago(b.Created), " ago"))
+				return fmt.Sprintf("Its backup hasn’t started for %s; Velero submits nothing new until it does.", vlScreenAge(b.Created))
 			}
 			if b.Phase == "" || b.Phase == "New" {
-				return fmt.Sprintf("Its backup was submitted %s and hasn’t started; Velero submits nothing new until it does.", ago(b.Created))
+				return fmt.Sprintf("Its backup was submitted %s and hasn’t started; Velero submits nothing new until it does.", vlScreenAgo(b.Created))
 			}
 		}
 		return "A backup from this schedule is still running; Velero submits the next one after it finishes."
 	case vel.StateLate:
 		since := "since the schedule was created"
 		if s.LastSubmitted != nil {
-			since = fmt.Sprintf("since %s (%s)", localTime(*s.LastSubmitted), ago(*s.LastSubmitted))
+			since = fmt.Sprintf("since %s (%s)", localTime(*s.LastSubmitted), vlScreenAgo(*s.LastSubmitted))
 		}
 		cause := " Velero does not catch up on missed runs."
 		if isDown {
@@ -559,7 +596,7 @@ func scheduleReasonText(s vel.ScheduleReading, serverShown bool) string {
 			return "Past its scheduled time." + serverDown
 		}
 		if s.Reason == vel.ReasonDayMatchUnconfirmed {
-			return "Looks late whichever days Velero runs it on. " + dayMatchUnknown
+			return "Looks late whichever days Velero runs it on. " + dayMatchUnknown + zoneToo
 		}
 		return "Looks late, but Radar couldn’t confirm the Velero server’s time zone."
 	case vel.StateLateOrHeld:
@@ -569,12 +606,12 @@ func scheduleReasonText(s vel.ScheduleReading, serverShown bool) string {
 		return "Past its scheduled time. Radar can’t read this namespace’s backups, so a running backup may be holding it."
 	case vel.StatePossiblyLate:
 		if s.Reason == vel.ReasonDayMatchUnconfirmed {
-			return "Past its estimated time, but it may not be due yet. " + dayMatchUnknown
+			return "Past its estimated time, but it may not be due yet. " + dayMatchUnknown + zoneToo
 		}
 		return "Past its estimated time, but Radar couldn’t confirm the Velero server’s time zone, so it may not be due yet."
 	case vel.StateDue:
 		if isDown {
-			return "Due now, but nothing submits it until the server starts."
+			return cond(serverShown, "Due now, but nothing submits it until the server starts.", "Due now, but the Velero server has no pods, so nothing will submit it.")
 		}
 		return "Due now. Velero normally submits it within a few minutes."
 	}
@@ -608,6 +645,10 @@ func scheduleNextStep(s vel.ScheduleReading) string {
 	case vel.StateRejected:
 		return "Fix what Velero rejected in the schedule; Velero validates it again when it changes"
 	case vel.StateHeld:
+		// A run Velero never started nor gave a location has nothing in storage.
+		if b := s.Blocker; b != nil && (b.Phase == "" || b.Phase == "New") && b.StorageLocation == "" {
+			return veleroDropQueued
+		}
 		return veleroCheckHeld
 	case vel.StateLate, vel.StateProbablyLate, vel.StateLateOrHeld:
 		return veleroCheckSchedCtl
@@ -626,8 +667,8 @@ func locationReasonText(l vel.LocationReading) string {
 		return "Velero has never validated this location; it validates a new location as soon as it sees it." + cause
 	}
 	if l.ValidationOverdue && l.LastValidation != nil && l.Frequency != nil {
-		return fmt.Sprintf("Velero last validated this location %s; it validates every %s.%s",
-			ago(*l.LastValidation), shortDuration(time.Duration(l.Frequency.Seconds)*time.Second), cause)
+		return fmt.Sprintf("Velero last validated this location %s ago; it validates every %s.%s",
+			vlScreenAge(*l.LastValidation), vlScreenSpan(time.Duration(l.Frequency.Seconds)*time.Second), cause)
 	}
 	return ""
 }
@@ -800,49 +841,10 @@ func cadenceText(cron string) string {
 	if rest, ok := strings.CutPrefix(bare, "@every "); ok {
 		return "Every " + strings.TrimSpace(rest)
 	}
-	f := strings.Fields(bare)
-	if len(f) != 5 {
-		return ""
-	}
-	min, hour, dom, mon, dow := f[0], f[1], f[2], f[3], f[4]
-	if mon != "*" {
-		return ""
-	}
-	if n, ok := strings.CutPrefix(min, "*/"); ok && hour == "*" && dom == "*" && dow == "*" {
-		if v, err := strconv.Atoi(n); err == nil && v > 0 {
-			return "Every " + plural(v, "minute", "minutes")
-		}
-		return ""
-	}
-	m, err := strconv.Atoi(min)
-	if err != nil || m < 0 || m > 59 {
-		return ""
-	}
-	if hour == "*" && dom == "*" && dow == "*" {
-		return fmt.Sprintf("Every hour at :%02d", m)
-	}
-	if n, ok := strings.CutPrefix(hour, "*/"); ok && dom == "*" && dow == "*" {
-		if v, err := strconv.Atoi(n); err == nil && v > 0 {
-			return fmt.Sprintf("Every %s at :%02d", plural(v, "hour", "hours"), m)
-		}
-		return ""
-	}
-	h, err := strconv.Atoi(hour)
-	if err != nil || h < 0 || h > 23 {
-		return ""
-	}
-	at := fmt.Sprintf("%d:%02d", h, m)
-	switch {
-	case dom == "*" && dow == "*":
-		return "Daily at " + at
-	case dom == "*":
-		if d, err := strconv.Atoi(dow); err == nil && d >= 0 && d <= 7 {
-			return "Weekly on " + time.Weekday(d%7).String() + " at " + at
-		}
-	case dow == "*":
-		if d, err := strconv.Atoi(dom); err == nil && d >= 1 && d <= 31 {
-			return fmt.Sprintf("Monthly on the %s at %s", ordinal(d), at)
-		}
+	// The one wording the lists of every cron share.
+	bare = strings.Join(strings.Fields(bare), " ")
+	if words := cronWords(bare); words != bare {
+		return words
 	}
 	return ""
 }
@@ -870,9 +872,9 @@ func nextRunText(s vel.ScheduleReading, now time.Time) string {
 	}
 	var t string
 	if !s.NextRun.After(now) {
-		t = "was due " + ago(*s.NextRun)
+		t = "was due " + vlScreenAgo(*s.NextRun)
 	} else {
-		t = "in " + shortDuration(s.NextRun.Sub(now))
+		t = "in " + vlScreenSpan(s.NextRun.Sub(now))
 	}
 	if !s.NextRunCertain {
 		t = "~" + t
@@ -887,16 +889,14 @@ func newestSuccessText(s vel.ScheduleReading) string {
 	case s.Runs.Read == vel.RunsReadUnknown:
 		return "Unknown — backups were not read"
 	case s.Runs.NewestCompleted != nil:
-		r := s.Runs.NewestCompleted
-		if r.Completed != nil {
-			return ago(*r.Completed)
-		}
-		return ago(r.RanAt)
+		return vlScreenAgo(runTime(*s.Runs.NewestCompleted))
 	case s.LastSubmitted == nil && s.Runs.Newest == nil:
 		return "Never"
 	}
 	return "None kept"
 }
+
+var veleroHours = regexp.MustCompile(`^(\d+)h0m0s$`)
 
 // retentionText says a Go duration ttl as people say it; "" is the server's
 // default, which Velero also substitutes for an explicit zero.
@@ -904,12 +904,15 @@ func retentionText(ttl string) string {
 	if ttl == "" {
 		return "Server default"
 	}
-	d, err := time.ParseDuration(ttl)
-	if err != nil || d <= 0 || d%time.Hour != 0 {
+	m := veleroHours.FindStringSubmatch(ttl)
+	if m == nil {
 		return ttl
 	}
-	h := int(d / time.Hour)
-	if h%24 == 0 {
+	h, err := strconv.Atoi(m[1])
+	switch {
+	case err != nil:
+		return ttl
+	case h > 0 && h%24 == 0:
 		return plural(h/24, "day", "days")
 	}
 	return plural(h, "hour", "hours")
@@ -930,41 +933,6 @@ func shortDuration(d time.Duration) string {
 
 func localTime(t time.Time) string { return t.Local().Format("Jan 2, 15:04") }
 
-// serverText is how an installation's server reads in the status line.
-func serverText(in velerosvc.Installation) (string, Tone) {
-	s := in.Server
-	switch {
-	case s.Source == vel.ServerUnread:
-		return "Unknown", ToneNeutral
-	case s.Source == vel.ServerNotFound:
-		return "Not found", ToneUnhealthy
-	case s.Replicas != nil && *s.Replicas == 0:
-		return "No pods", ToneUnhealthy
-	case s.ReadyReplicas != nil && *s.ReadyReplicas > 0:
-		return "Running", ToneHealthy
-	case s.Source == vel.ServerRolloutInProgress:
-		return "Rolling out", ToneDegraded
-	}
-	return "Not ready", ToneDegraded
-}
-
-// newestScheduled is the newest successful run of any schedule, and its
-// schedule.
-func newestScheduled(scheds []vel.ScheduleReading) (*vel.ScheduleRun, string) {
-	var best *vel.ScheduleRun
-	var from string
-	for _, s := range scheds {
-		r := s.Runs.NewestCompleted
-		if r == nil {
-			continue
-		}
-		if best == nil || runTime(*r).After(runTime(*best)) {
-			best, from = r, s.Name
-		}
-	}
-	return best, from
-}
-
 func runTime(r vel.ScheduleRun) time.Time {
 	if r.Completed != nil {
 		return *r.Completed
@@ -972,30 +940,24 @@ func runTime(r vel.ScheduleRun) time.Time {
 	return r.RanAt
 }
 
-// runShown filters a run list by its query and the Failed segment.
-func (r *veleroRunList) shown() []velerosvc.RunRow {
-	q := strings.ToLower(strings.TrimSpace(r.query))
-	var out []velerosvc.RunRow
+// shown filters a run list by its search and the Failed segment, and counts
+// what the search alone leaves.
+func (r *veleroRunList) shown() (rows []velerosvc.RunRow, all, failed int) {
+	q := strings.ToLower(r.query)
 	for _, row := range r.data.Runs {
-		if r.failedOnly && !veleroFailedPhases[row.Phase] {
+		if q != "" && !strings.Contains(strings.ToLower(row.Name), q) && !(r.plural == "restores" && strings.Contains(strings.ToLower(row.BackupName), q)) {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(row.Name+" "+row.Schedule+" "+row.BackupName), q) {
-			continue
+		bad := veleroFailedPhases[row.Phase]
+		all++
+		if bad {
+			failed++
 		}
-		out = append(out, row)
-	}
-	return out
-}
-
-func (r *veleroRunList) failedCount() int {
-	n := 0
-	for _, row := range r.data.Runs {
-		if veleroFailedPhases[row.Phase] {
-			n++
+		if bad || !r.failedOnly {
+			rows = append(rows, row)
 		}
 	}
-	return n
+	return rows, all, failed
 }
 
 func runPhaseTone(phase string) Tone {
@@ -1010,64 +972,47 @@ func runPhaseTone(phase string) Tone {
 	return ToneNeutral
 }
 
-// runPhaseLabel says a run's phase; an empty phase is one Velero has not
-// picked up yet, which it treats as New.
-func runPhaseLabel(phase string) string {
-	switch phase {
-	case "":
-		return "New"
-	case "FailedValidation":
-		return "Rejected"
-	case "WaitingForPluginOperations":
-		return "Waiting for plugins"
-	case "WaitingForPluginOperationsPartiallyFailed":
-		return "Partially failed (plugins)"
-	case "FinalizingPartiallyFailed":
-		return "Partially failed (finalizing)"
-	case "PartiallyFailed":
-		return "Partially failed"
-	case "ReadyToStart":
-		return "Ready to start"
-	case "InProgress":
-		return "In progress"
-	}
-	return phase
-}
+func runPhaseLabel(phase string) string { return veleroLabel(phase) }
 
-// restoredInto says where a restore put things: its included namespaces with
-// each mapped one's destination, or every namespace in the backup.
+// restoredInto says where a restore put things: every namespace in the backup
+// or the ones it includes, each mapped one with its destination, and what it
+// excludes. A mapping for an excluded namespace does nothing.
 func restoredInto(r velerosvc.RunRow) string {
 	if r.Phase == "FailedValidation" {
 		return "Nothing — rejected"
 	}
-	var inc []string
+	var inc, exc []string
 	if r.IncludedNamespaces != nil {
 		inc = *r.IncludedNamespaces
 	}
-	if len(inc) == 0 || (len(inc) == 1 && inc[0] == "*") {
-		if len(r.NamespaceMapping) == 0 {
-			return "Every namespace in the backup"
-		}
-		keys := make([]string, 0, len(r.NamespaceMapping))
-		for k := range r.NamespaceMapping {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		parts := []string{}
-		for _, k := range keys {
-			parts = append(parts, k+" → "+r.NamespaceMapping[k])
-		}
-		return "Every namespace; " + strings.Join(parts, ", ")
+	if r.ExcludedNamespaces != nil {
+		exc = *r.ExcludedNamespaces
 	}
-	parts := make([]string, 0, len(inc))
-	for _, ns := range inc {
-		if to, ok := r.NamespaceMapping[ns]; ok && to != ns {
-			parts = append(parts, ns+" → "+to)
-		} else {
-			parts = append(parts, ns)
+	every := len(inc) == 0 || slices.Contains(inc, "*")
+	if every {
+		inc = nil
+		for ns := range r.NamespaceMapping {
+			if !slices.Contains(exc, ns) {
+				inc = append(inc, ns)
+			}
+		}
+		slices.Sort(inc)
+	}
+	parts := make([]string, len(inc))
+	for i, ns := range inc {
+		parts[i] = ns
+		if to := r.NamespaceMapping[ns]; to != "" {
+			parts[i] += " → " + to
 		}
 	}
-	return strings.Join(parts, ", ")
+	text := strings.Join(parts, ", ")
+	if every {
+		text = "Every namespace in the backup" + cond(text == "", "", ", with "+text)
+	}
+	if len(exc) > 0 {
+		text += ", except " + strings.Join(exc, ", ")
+	}
+	return text
 }
 
 func parseTime(s string) time.Time {

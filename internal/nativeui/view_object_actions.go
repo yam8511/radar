@@ -195,10 +195,11 @@ const maxCascadeNames = 8
 func (a *App) deleteBody(c *ui.Context, p *palette, dl *actionDialog) {
 	say := func(s string, color ui.Color) { ui.Text(c, s).FontSize(13).TextColor(color).Wrap() }
 	kind := dl.item.Kind
-	backup := kind == "Backup" && dl.item.Group == veleroGroup
 	switch {
-	case backup:
-		say("This deletes only the Backup object. Its files stay in the bucket, and Velero’s backup sync recreates the object from them; use Delete backup to delete the backup itself.", p.Text2)
+	case dl.velero != nil:
+		say(fmt.Sprintf("Are you sure you want to delete %q?", dl.name), p.Text)
+		say("Deletes the Backup object. Nothing of it is in storage.", p.Text2)
+		overviewAlert(c, p, &Alert{Title: dl.velero.title, Text: dl.velero.text})
 	case kind == "Namespace" && dl.item.Group == "":
 		say(fmt.Sprintf("This will permanently delete the namespace %q and all resources in it.", dl.name), p.Text2)
 	case kind == "CustomResourceDefinition":
@@ -212,7 +213,7 @@ func (a *App) deleteBody(c *ui.Context, p *palette, dl *actionDialog) {
 		say("If it changed since you opened it, it is not deleted.", p.Text3)
 	}
 	a.cascadeView(c, p, dl)
-	if !backup {
+	if dl.velero == nil {
 		choice.Checkbox(c.Key("force-delete"), &dl.force, "Force delete (strips finalizers and bypasses grace period)", choice.CheckboxProps{})
 	}
 }

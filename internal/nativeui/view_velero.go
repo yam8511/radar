@@ -1,739 +1,508 @@
 package nativeui
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
-	velerosvc "github.com/skyhook-io/radar/internal/velero"
 	vel "github.com/skyhook-io/radar/pkg/velero"
 )
 
-// veleroAttentionShown is how many Needs attention rows show before "Show
-// all": a cluster of failed runs would otherwise push the schedules off screen.
-const veleroAttentionShown = 8
+// vlScreenWideAt is the width the Velero tables show every column at. Below
+// it each folds its secondary columns into the cell they qualify.
+const vlScreenWideAt = 980
 
-func (a *App) veleroPage(c *ui.Context, tk *theme.Tokens) {
+func (v *veleroView) wide() bool { return v.width == 0 || v.width >= vlScreenWideAt }
+
+// veleroTab shows one of the workspace's screens.
+func (a *App) veleroTab(tab int) {
 	v := a.velero
-	sub := ""
-	if v.installation != "" && len(v.data.Installations) <= 1 {
-		sub = "Installation in namespace " + v.installation
+	if v.tab != tab {
+		v.tab = tab
+		if r := v.runList(); r != nil {
+			r.query, r.failedOnly, r.limit, r.due = "", false, veleroRunPage, time.Time{}
+		}
 	}
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		a.workspaceHeader(c, lucide.ArchiveRestore(), "Velero", veleroTabs[v.tab], sub, v.loading, nil)
-		if v.err != nil {
-			feedback.Alert(c, "Could not read Velero", feedback.AlertProps{Type: feedback.Error, Description: v.err.Error(), Selectable: true})
+	if a.page == pageVelero {
+		a.closeDetail()
+		return
+	}
+	a.showPage(pageVelero)
+}
+
+func (a *App) veleroPage(c *ui.Context, _ *theme.Tokens) {
+	a.pollVelero(c)
+	a.pollVeleroRuns()
+	v := a.velero
+	p := a.pal()
+	root := ui.Column(c).Fill()
+	v.width = root.LayoutBounds().W
+	was := v.wide()
+	root.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if was != (r.W >= vlScreenWideAt) {
+			c.Invalidate()
 		}
-		if !v.loaded {
-			if v.err == nil {
-				ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-			}
+	})
+	root.Children(func() {
+		ready := v.loaded && v.data.Installed
+		sub := ""
+		if ready && v.data.ForcedNamespace != "" {
+			sub = "Radar is limited to namespace " + v.data.ForcedNamespace + ", so only a Velero installation there is shown."
+		}
+		ui.Box(c.Key("head")).Padding(16, 16, 10, 16).Shrink(0).Children(func() {
+			a.workspaceHeader(c, lucide.Archive(), "Velero", veleroTabs[v.tab], sub, v.loading && v.loaded, nil)
+		})
+		switch {
+		case !v.loaded && v.err == nil:
+			pgScreenLoading(c, p, "Loading Velero…")
 			return
-		}
-		if !v.data.Installed || len(v.data.Installations) == 0 {
-			ui.Box(c).Grow(1).Center().Children(func() {
-				display.Empty(c, display.EmptyProps{Icon: lucide.ArchiveRestore(), Title: "No Velero installation",
-					Description: "Radar found no Velero objects you can read in this cluster."})
+		case !v.loaded:
+			vlScreenEmpty(c, p, "Velero data unavailable", v.err.Error(), func() {
+				if a.settingsButton(c, cond(v.loading, "Retrying…", "Retry"), setSecondary, v.loading) {
+					a.loadVelero()
+				}
 			})
+			return
+		case !v.data.Installed:
+			vlScreenEmpty(c, p, "Velero is not installed", "No velero.io resources are served in "+orDefault(a.context, "this cluster")+".", nil)
 			return
 		}
 		if len(v.data.Installations) > 1 {
-			labels := make([]string, len(v.data.Installations))
-			sel := 0
-			for i, in := range v.data.Installations {
-				labels[i] = in.Namespace
-				if in.Namespace == v.installation {
-					sel = i
-				}
-			}
-			a.segments(c.Key("velero-inst"), labels, nil, &sel)
-			if ns := v.data.Installations[sel].Namespace; ns != v.installation {
-				v.installation = ns
-				a.loadVeleroRuns()
-			}
-		}
-		if v.data.ForcedNamespace != "" {
-			ui.Text(c, "Radar is limited to namespace "+v.data.ForcedNamespace+".").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-		}
-		if note := veleroCoverageNote(v); note != "" {
-			feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
-		}
-		switch v.tab {
-		case veleroTabOverview:
-			a.veleroOverview(c, tk)
-		case veleroTabSchedules:
-			a.veleroSchedules(c, tk, v.schedules(), true)
-		case veleroTabBackups:
-			a.veleroRunList(c, tk, v.runs[0])
-		case veleroTabRestores:
-			a.veleroRunList(c, tk, v.runs[1])
-		case veleroTabLocations:
-			a.veleroLocations(c, tk)
-		}
-	})
-}
-
-// veleroCoverageNote names the kinds read only in part: counts over them are
-// lower bounds, and an empty list proves nothing.
-func veleroCoverageNote(v *veleroView) string {
-	names := map[string]string{"schedules": "schedules", "backups": "backups", "restores": "restores",
-		"backupStorageLocations": "storage locations", "backupRepositories": "backup repositories"}
-	var partial []string
-	for _, k := range []string{"schedules", "backups", "restores", "backupStorageLocations", "backupRepositories"} {
-		if v.readInPart(k) {
-			partial = append(partial, names[k])
-		}
-	}
-	if len(partial) == 0 {
-		return ""
-	}
-	return "Radar could not read all the " + joinAnd(partial) + ", so counts are lower bounds and what is missing may need attention."
-}
-
-func (a *App) veleroOverview(c *ui.Context, tk *theme.Tokens) {
-	v := a.velero
-	problems := veleroAttention(v.data, v.installation)
-	capped := veleroCapped(v.data, v.installation)
-	ui.Scroll(c.Key("velero-overview")).TrackScroll(&v.scroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).Gap(12).PaddingBottom(16).Children(func() {
-			a.veleroStatusLine(c, tk)
-			card(c, tk, "", func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Needs attention").Bold()
-					n := fmt.Sprint(len(problems) + capped)
-					if veleroCoverageNote(v) != "" {
-						n = "≥" + n
-					}
-					display.Tag(c, n, display.TagProps{Size: theme.Small})
-				})
-				if len(problems) == 0 {
-					msg := "Nothing needs attention."
-					if veleroCoverageNote(v) != "" {
-						msg = "Nothing in what Radar can read needs attention."
-					}
-					ui.Text(c, msg).TextColor(tk.TextSecondary)
-					return
-				}
-				shown := problems
-				if !v.attentionAll && len(shown) > veleroAttentionShown {
-					shown = shown[:veleroAttentionShown]
-				}
-				ui.Column(c).Gap(8).Children(func() {
-					for _, p := range shown {
-						a.veleroProblemRow(c, tk, p)
-					}
-				})
-				if rest := len(problems) - len(shown); rest > 0 {
-					if action.Button(c.Key("attention-all"), fmt.Sprintf("Show all %d", len(problems)), action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
-						v.attentionAll = true
+			ui.Box(c.Key("installations")).Padding(0, 16, 10, 16).Shrink(0).AlignItems(ui.Start).Children(func() {
+				labels, sel := []string{"All installations"}, 0
+				for i, in := range v.data.Installations {
+					labels = append(labels, in.Namespace)
+					if in.Namespace == v.installation {
+						sel = i + 1
 					}
 				}
-				if capped > 0 {
-					ui.Text(c, fmt.Sprintf("%s more not shown: Radar sends the first 50 per installation.", plural(capped, "issue", "issues"))).
-						FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
+				if a.segments(c, labels, nil, &sel) {
+					v.installation = cond(sel == 0, "", labels[sel])
 				}
 			})
-			card(c, tk, "Schedules", func() {
-				scheds := v.schedules()
-				if len(scheds) == 0 {
-					ui.Text(c, "No schedules.").TextColor(tk.TextSecondary)
-					return
+		}
+		if v.err != nil {
+			ui.Box(c.Key("stale-box")).Padding(0, 16, 10, 16).Shrink(0).Children(func() { pgScreenStale(c, p, v.err, true, v.at) })
+		}
+		ui.Column(c.Key(v.tab)).Grow(1).Basis(0).MinHeight(0).Children(func() {
+			pgScreenBody(c, func() {
+				switch v.tab {
+				case veleroTabOverview:
+					a.vlScreenOverview(c, p)
+				case veleroTabBackups, veleroTabRestores:
+					a.vlScreenRuns(c, p, v.runList())
+				case veleroTabSchedules:
+					a.vlScreenSchedules(c, p)
+				case veleroTabLocations:
+					a.vlScreenLocations(c, p)
 				}
-				ui.Box(c).Height(float32(min(48+36*len(scheds), 360))).Children(func() {
-					a.veleroSchedules(c, tk, scheds, false)
-				})
 			})
 		})
 	})
 }
 
-// veleroStatusLine says whether Velero is working in one line of figures.
-func (a *App) veleroStatusLine(c *ui.Context, tk *theme.Tokens) {
-	v := a.velero
-	in, _ := v.server()
-	scheds := v.schedules()
-	locs := v.locations()
-	p := a.pal()
-	// figure is one fact of the summary strip: a dot, the label (a link to
-	// where it is listed), and the value.
-	figure := func(key, label string, body func(), onClick func()) {
-		b := ui.ButtonBase(c.Key(key)).Label(label).Row().Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-		b.Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(p.Text3)
-			ui.Text(c, label+":").FontSize(14).TextColor(cond(b.Hovered(), p.AccentText, p.Text3))
-			body()
+// vlScreenEmpty is a whole screen with nothing to show.
+func vlScreenEmpty(c *ui.Context, p *palette, title, detail string, action func()) {
+	ui.Column(c).Grow(1).Center().Padding(24).Children(func() {
+		ui.Column(c).MaxWidth(448).AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Icon(c, lucide.Archive()).FontSize(36).TextColor(p.Text3.Alpha(0.5))
+			ui.Text(c, title).FontSize(18).FontWeight(500).TextColor(p.Text).MarginTop(8).TextAlign(ui.Center).Wrap()
+			ui.Text(c, detail).FontSize(14).TextColor(p.Text2).Wrap().TextAlign(ui.Center).Selectable()
+			if action != nil {
+				ui.Row(c).MarginTop(12).Children(action)
+			}
 		})
-		if onClick != nil && b.Clicked() {
-			onClick()
-		}
+	})
+}
+
+func (a *App) vlScreenUnreadNotice(c *ui.Context, p *palette, keys ...string) {
+	if text := vlScreenUnread(a.velero.data, keys...); text != "" {
+		pgScreenNotice(c.Key("coverage"), p, func() { ui.Text(c, text).FontSize(14).TextColor(p.Text2).Wrap().MinWidth(0) })
 	}
-	ui.Row(c).Gap(28).Wrap().Shrink(0).AlignItems(ui.Center).Children(func() {
-		figure("server", "Velero server", func() {
-			text, tone := serverText(in)
-			ui.Text(c, text).FontSize(14).FontWeight(500).TextColor(toneText(tk, tone))
-		}, func() {
-			a.openRef("Deployment", "apps", in.Namespace, orDefault(in.Server.Deployment, "velero"))
-		})
-		figure("schedules", "Schedules", func() {
-			need := 0
-			for _, s := range scheds {
-				if s.Attention {
-					need++
-				}
-			}
-			t := fmt.Sprint(len(scheds))
-			if need > 0 {
-				t += fmt.Sprintf(" · %d need attention", need)
-			}
-			ui.Text(c, t).Bold().SingleLine()
-		}, func() { a.veleroTab(veleroTabSchedules) })
-		figure("newest", "Newest successful scheduled backup", func() {
-			if v.readInPart("backups") && len(scheds) > 0 {
-				if r, from := newestScheduled(scheds); r != nil {
-					ui.Text(c, ago(runTime(*r))+" · "+from).Bold().SingleLine()
-				} else {
-					ui.Text(c, "Unknown").Bold().TextColor(tk.TextTertiary)
-				}
-				return
-			}
-			if r, from := newestScheduled(scheds); r != nil {
-				ui.Text(c, ago(runTime(*r))+" · "+from).Bold().SingleLine().Tooltip(r.Name)
+}
+
+// vlScreenLink is a link in a line of text.
+func vlScreenLink(c *ui.Context, p *palette, label string, size float32) ui.Element {
+	l := ui.Text(c, label).FontSize(size).TextColor(p.AccentText).Cursor(ui.CursorPointer).Role(ui.RoleButton).Focusable().Label(label).
+		SingleLine().MinWidth(0)
+	if l.Hovered() {
+		l.Underline().UnderlineOffset(2)
+	}
+	return l
+}
+
+func vlScreenName(c *ui.Context, p *palette, name string) ui.Element {
+	return ui.Text(c, name).Font(fontMono).FontSize(14).TextColor(p.Text).SingleLine().MinWidth(0).MaxWidthPercent(100).Tooltip(name)
+}
+
+func vlScreenHeading(c *ui.Context, p *palette, title string) {
+	ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Text)
+}
+
+func vlScreenCard(c *ui.Context, p *palette, title string, body func()) {
+	ui.Column(c).Gap(8).Shrink(0).MinWidth(0).Children(func() {
+		vlScreenHeading(c, p, title)
+		ui.Column(c).Padding(12, 16).Gap(8).Radius(12).Border(1, p.Border).Background(p.Surface).MinWidth(0).Children(body)
+	})
+}
+
+// ---- Overview
+
+func (a *App) vlScreenOverview(c *ui.Context, p *palette) {
+	v := a.velero
+	scheds, locs := v.schedules(), v.locations()
+	a.vlScreenUnreadNotice(c, p, "schedules", "backups", "backupStorageLocations", "restores", "backupRepositories")
+	a.vlScreenSummary(c.Key("summary"), p, scheds, locs)
+	vlScreenCard(c.Key("attention"), p, "Needs attention", func() {
+		groups := vlScreenGroups(veleroAttention(v.data, v.installation))
+		if len(groups) == 0 {
+			ui.Text(c, cond(vlScreenAttentionPartial(v.data, v.installation), "Nothing in what Radar can read needs attention.", "Nothing needs attention.")).
+				FontSize(14).TextColor(p.Text3).Wrap()
+		}
+		for i, g := range groups {
+			a.vlScreenAttentionGroup(c.Key(g.id), p, g, i == 0)
+		}
+		for _, n := range vlScreenCappedNotes(v.data, v.installation) {
+			ui.Text(c.Key(n), n).FontSize(12).TextColor(p.Text3).Wrap()
+		}
+	})
+	a.vlScreenCoverage(c, p, scheds)
+	a.vlScreenProtection(c.Key("protection"), p, scheds, locs)
+}
+
+// vlScreenSummary is one line answering "is Velero working?".
+func (a *App) vlScreenSummary(c *ui.Context, p *palette, scheds []vel.ScheduleReading, locs []vel.LocationReading) {
+	v := a.velero
+	partial := v.readInPart("schedules")
+	figure := func(key, label, tip string, f fact, tab int, ref *veleroRef) {
+		ui.Row(c.Key(key)).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			cnpgDot(c, p, f)
+			if tab != 0 {
+				ui.Row(c).Shrink(0).Children(func() {
+					if vlScreenLink(c, p, label, 14).Tooltip(tip).Clicked() {
+						a.veleroTab(tab)
+					}
+					ui.Text(c, ":").FontSize(14).TextColor(p.Text3)
+				})
 			} else {
-				ui.Text(c, "None kept").Bold().TextColor(tk.Warning)
+				ui.Text(c, label+":").FontSize(14).TextColor(p.Text3).Shrink(0)
 			}
-		}, func() { a.veleroTab(veleroTabBackups) })
-		figure("storage", "Storage", func() {
-			avail := 0
-			for _, l := range locs {
-				if l.Phase == "Available" {
-					avail++
+			if ref != nil {
+				if vlScreenLink(c, p, f.Text, 14).FontWeight(500).Tooltip(f.Detail).Clicked() {
+					a.openRef(ref.Kind, ref.Group, ref.Namespace, ref.Name)
 				}
-			}
-			color := tk.Success
-			if avail < len(locs) {
-				color = tk.Warning
-			}
-			if avail == 0 {
-				color = tk.Error
-			}
-			ui.Text(c, fmt.Sprintf("%d of %d available", avail, len(locs))).Bold().TextColor(color).SingleLine()
-		}, func() { a.veleroTab(veleroTabLocations) })
-	})
-}
-
-func (a *App) veleroTab(tab int) {
-	a.velero.tab = tab
-	a.loadVeleroRuns()
-}
-
-func (a *App) veleroProblemRow(c *ui.Context, tk *theme.Tokens, p veleroProblem) {
-	ui.Column(c.Key(p.ID)).Gap(4).Padding(10).Radius(tk.BorderRadius).Background(tk.FillQuaternary).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			color := tk.Warning
-			switch p.Tone {
-			case ToneUnhealthy:
-				color = tk.Error
-			case ToneNeutral:
-				color = tk.TextTertiary
-			}
-			ui.Box(c).Size(8, 8).Radius(4).Background(color).Shrink(0)
-			ui.Text(c, p.Title).Bold().SingleLine()
-			if p.Subject.Name != "" {
-				a.veleroRefLink(c, tk, "subject", p.Subject)
-			}
-		})
-		if p.Detail != "" {
-			ui.Text(c, p.Detail).Selectable()
-		}
-		if p.NextStep != "" {
-			ui.Text(c, "Next step: "+p.NextStep).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Selectable()
-		}
-		if len(p.Related) > 0 {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, p.Lead).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-				for i, r := range p.Related {
-					a.veleroRefLink(c, tk, i, r)
-				}
-			})
-		}
-		if p.Raw != "" {
-			ui.Text(c, "Velero’s message: "+p.Raw).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary).
-				SingleLine().Tooltip(p.Raw).Selectable()
-		}
-	})
-}
-
-func (a *App) veleroRefLink(c *ui.Context, tk *theme.Tokens, key any, r veleroRef) {
-	label := r.Kind + " " + r.Name
-	if r.Kind == "BackupStorageLocation" {
-		label = "Storage location " + r.Name
-	}
-	if action.Button(c.Key(key), label, action.ButtonProps{Size: theme.Small, Variant: action.Text}).Clicked() {
-		a.openRef(r.Kind, r.Group, r.Namespace, r.Name)
-	}
-}
-
-func (a *App) veleroSchedules(c *ui.Context, tk *theme.Tokens, scheds []vel.ScheduleReading, full bool) {
-	v := a.velero
-	if len(scheds) == 0 {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			display.Empty(c, display.EmptyProps{Icon: lucide.CalendarClock(), Title: "No schedules",
-				Description: "This installation has no Velero schedules you can read."})
-		})
-		return
-	}
-	cols := []ui.TableColumn{
-		{Title: "Name", MinWidth: 180},
-		{Title: "State", Width: 130},
-		{Title: "Runs", MinWidth: 160},
-		{Title: "Next run", Width: 150},
-		{Title: "Newest success", Width: 150},
-		{Title: "Stored in", Width: 140},
-		{Title: "Kept for", Width: 130},
-	}
-	locPhase := map[string]string{}
-	for _, l := range v.locations() {
-		locPhase[l.Name] = l.Phase
-	}
-	v.schedTable.Key = func(i int) any { return scheds[i].Namespace + "/" + scheds[i].Name }
-	before := v.schedSel
-	now := time.Now()
-	t := ui.Table(c, webTable(c, &v.schedTable), webCols(cols), len(scheds), func(row, col int) {
-		s := scheds[row]
-		switch col {
-		case 0:
-			ui.Text(c, s.Name).SingleLine().TruncateMiddle().Tooltip(s.Name)
-		case 1:
-			label, tone, detail := scheduleBadge(s)
-			tip := detail
-			if s.State != vel.StateOnSchedule && s.State != vel.StateDue {
-				tip = scheduleReasonText(s, false)
-			}
-			ui.Box(c).Children(func() { statusTag(c, label, tone) }).Tooltip(tip)
-		case 2:
-			text := cadenceText(s.Cron)
-			if text == "" {
-				text = s.Cron
-			}
-			ui.Text(c, text).SingleLine().Tooltip(s.Cron + " · " + s.Zone.Name)
-		case 3:
-			ui.Text(c, nextRunText(s, now)).SingleLine().TextColor(tk.TextSecondary)
-		case 4:
-			text := newestSuccessText(s)
-			color := tk.TextSecondary
-			if text == "None kept" || text == "Never" {
-				color = tk.Warning
-			}
-			ui.Text(c, text).SingleLine().TextColor(color)
-		case 5:
-			name := s.Location.Name
-			if name == "" {
-				ui.Text(c, "Default (unknown)").SingleLine().TextColor(tk.TextTertiary)
 				return
 			}
-			color := tk.Text
-			tip := ""
-			if p := locPhase[name]; p != "" && p != "Available" {
-				color, tip = tk.Error, "This storage location is "+p
-			}
-			if s.Location.ReadOnly {
-				color, tip = tk.Error, "This storage location is read-only"
-			}
-			ui.Text(c, name).SingleLine().TextColor(color).Tooltip(tip)
-		case 6:
-			ui.Text(c, retentionText(s.TTL)).SingleLine().TextColor(tk.TextSecondary)
-		}
-	}).Label("Velero schedules")
-	if full {
-		t.Grow(1).Basis(0).MinHeight(0)
-	} else {
-		t.Fill()
-	}
-	if v.schedSel != before && v.schedSel >= 0 && v.schedSel < len(scheds) {
-		s := scheds[v.schedSel]
-		a.openRef("Schedule", veleroGroup, s.Namespace, s.Name)
-		v.schedSel = -1
-	}
-}
-
-func (a *App) veleroLocations(c *ui.Context, tk *theme.Tokens) {
-	v := a.velero
-	locs := v.locations()
-	if len(locs) == 0 {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			display.Empty(c, display.EmptyProps{Icon: lucide.Database(), Title: "No storage locations",
-				Description: "Velero rejects every backup in an installation without a storage location."})
-		})
-		return
-	}
-	cols := []ui.TableColumn{
-		{Title: "Name", MinWidth: 160},
-		{Title: "Availability", MinWidth: 220},
-		{Title: "Last validated", Width: 130},
-		{Title: "Bucket", MinWidth: 160},
-		{Title: "Backups", Width: 220},
-		{Title: "Schedules", Width: 90},
-	}
-	v.locTable.Key = func(i int) any { return locs[i].Namespace + "/" + locs[i].Name }
-	before := v.locSel
-	ui.Table(c, webTable(c, &v.locTable), webCols(cols), len(locs), func(row, col int) {
-		l := locs[row]
-		switch col {
-		case 0:
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, l.Name).SingleLine()
-				if l.Default {
-					display.Tag(c, "default", display.TagProps{Size: theme.Small})
-				}
-				if l.AccessMode == "ReadOnly" {
-					display.Tag(c, "read-only", display.TagProps{Size: theme.Small, Color: display.TagWarning})
-				}
-			})
-		case 1:
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				phase := orDefault(l.Phase, "Unknown")
-				tone := ToneNeutral
-				switch phase {
-				case "Available":
-					tone = ToneHealthy
-				case "Unavailable":
-					tone = ToneUnhealthy
-				}
-				ui.Box(c).Shrink(0).Children(func() { statusTag(c, phase, tone) })
-				if l.Phase == "Unavailable" {
-					why := veleroPlainReason(l.Message)
-					if why == "" {
-						why = l.Message
-					}
-					ui.Text(c, why).SingleLine().TextColor(tk.TextSecondary).Tooltip(l.Message)
-				}
-			})
-		case 2:
-			text := "Never"
-			if l.LastValidation != nil {
-				text = ago(*l.LastValidation)
-			}
-			color := tk.TextSecondary
-			if l.ValidationOverdue || l.NeverValidated {
-				color = tk.Warning
-			}
-			ui.Text(c, text).SingleLine().TextColor(color).Tooltip(locationReasonText(l))
-		case 3:
-			ui.Text(c, bucketText(l)).SingleLine().TextColor(tk.TextSecondary)
-		case 4:
-			if l.Backups == nil {
-				ui.Text(c, "Unknown").TextColor(tk.TextTertiary)
+			t := ui.Text(c, f.Text).FontSize(14).FontWeight(500).TextColor(p.Text).Wrap().MinWidth(0)
+			if tab == 0 {
 				return
 			}
-			b := l.Backups
-			ui.Text(c, fmt.Sprintf("%d · %d completed · %d expired", b.Targeting, b.CompletedNotExpired, b.Expired)).SingleLine().
-				Tooltip("Backups naming this location; completed means completed and not expired, not that the data is in the bucket.")
-		case 5:
-			if l.Schedules == nil {
-				ui.Text(c, "Unknown").TextColor(tk.TextTertiary)
-				return
+			t.Cursor(ui.CursorPointer)
+			if t.Hovered() {
+				t.Underline().UnderlineOffset(2)
 			}
-			names := make([]string, len(l.Schedules))
-			for i, s := range l.Schedules {
-				names[i] = s.Name
+			if t.Clicked() {
+				a.veleroTab(tab)
 			}
-			ui.Text(c, fmt.Sprint(len(l.Schedules))).SingleLine().Tooltip(strings.Join(names, "\n"))
-		}
-	}).Grow(1).Basis(0).MinHeight(0).Label("Velero storage locations")
-	if v.locSel != before && v.locSel >= 0 && v.locSel < len(locs) {
-		l := locs[v.locSel]
-		a.openRef("BackupStorageLocation", veleroGroup, l.Namespace, l.Name)
-		v.locSel = -1
-	}
-}
-
-func bucketText(l vel.LocationReading) string {
-	if l.Bucket == "" {
-		return l.Provider
-	}
-	switch l.Provider {
-	case "aws", "velero.io/aws":
-		return "s3://" + l.Bucket
-	case "gcp", "velero.io/gcp":
-		return "gs://" + l.Bucket
-	}
-	return strings.TrimPrefix(l.Provider+" ", " ") + l.Bucket
-}
-
-func (a *App) veleroRunList(c *ui.Context, tk *theme.Tokens, r *veleroRunList) {
-	backups := r.plural == "backups"
-	kind := "Restore"
-	noun := "restores"
-	if backups {
-		kind, noun = "Backup", "backups"
-	}
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
-		failed := r.failedCount()
-		sel := cond(r.failedOnly, 1, 0)
-		all := ""
-		if r.loaded {
-			all = fmt.Sprint(r.data.Total)
-		}
-		a.segments(c.Key("seg-"+r.plural), []string{"All", "Failed"}, []string{all, fmt.Sprint(failed)}, &sel)
-		r.failedOnly = sel == 1
-		if r.loaded {
-			total := fmt.Sprint(r.data.Total)
-			if r.data.Coverage.State != "full" {
-				total = "≥" + total
-			}
-			ui.Text(c, total+" "+noun).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-		}
-		if r.loading {
-			feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-		}
-		ui.Box(c).Grow(1)
-		ui.Box(c.Key("search-" + r.plural)).Width(240).Children(func() {
-			field.SearchBar(c, &r.query, field.SearchBarProps{Placeholder: "Filter " + noun, Size: theme.Small})
 		})
+	}
+	newest, ref := vlScreenNewestFact(scheds, partial)
+	ui.Row(c).GapX(28).GapY(8).Wrap().Shrink(0).AlignItems(ui.Center).Children(func() {
+		figure("server", "Velero server", "", vlScreenServerFact(vlScreenInstallations(v.data, v.installation)), 0, nil)
+		figure("schedules", "Schedules", "Every schedule, its next run and its newest runs", vlScreenSchedulesFact(scheds, partial), veleroTabSchedules, nil)
+		figure("newest", "Newest successful scheduled backup", "", newest, 0, ref)
+		figure("storage", "Storage", "Every storage location, the backups in it and the schedules writing to it",
+			vlScreenStorageFact(locs, v.readInPart("backupStorageLocations")), veleroTabLocations, nil)
 	})
-	if r.err != nil {
-		feedback.Alert(c, "Could not read Velero "+noun, feedback.AlertProps{Type: feedback.Error, Description: r.err.Error(), Selectable: true})
-	}
-	if !r.loaded {
-		if r.err == nil {
-			ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-		}
-		return
-	}
-	if r.data.Truncated {
-		ui.Text(c, fmt.Sprintf("Showing the newest %d of %d.", len(r.data.Runs), r.data.Total)).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-	}
-	rows := r.shown()
-	if len(rows) == 0 {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			title := "No " + noun
-			if r.failedOnly {
-				title = "No failed " + noun
-			}
-			display.Empty(c, display.EmptyProps{Icon: lucide.Archive(), Title: title,
-				Description: "Velero keeps runs until they expire, so older ones may have been removed."})
-		})
-		return
-	}
-	var cols []ui.TableColumn
-	if backups {
-		cols = []ui.TableColumn{
-			{Title: "Name", MinWidth: 180}, {Title: "Outcome", MinWidth: 220}, {Title: "Schedule", Width: 140},
-			{Title: "Started", Width: 90}, {Title: "Items", Width: 90}, {Title: "Errors", Width: 90},
-			{Title: "Stored in", Width: 120}, {Title: "Expires", Width: 90},
-		}
-	} else {
-		cols = []ui.TableColumn{
-			{Title: "Name", MinWidth: 180}, {Title: "Outcome", MinWidth: 220}, {Title: "Backup", MinWidth: 160},
-			{Title: "Restored into", MinWidth: 160}, {Title: "Started", Width: 90}, {Title: "Errors", Width: 90},
-		}
-	}
-	r.table.Key = func(i int) any { return rows[i].UID }
-	before := r.selected
-	now := time.Now()
-	ui.Table(c, webTable(c, &r.table), webCols(cols), len(rows), func(row, col int) {
-		run := rows[row]
-		if !backups && col >= 2 {
-			col += 10
-		}
-		switch col {
-		case 0:
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Text(c, run.Name).SingleLine().TruncateMiddle().Tooltip(run.Name)
-				if run.Manual {
-					display.Tag(c, "manual", display.TagProps{Size: theme.Small})
-				}
-			})
-		case 1:
-			ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Box(c).Shrink(0).Children(func() { statusTag(c, runPhaseLabel(run.Phase), runPhaseTone(run.Phase)) })
-				if run.Reason != "" {
-					why := veleroPlainReason(run.Reason)
-					if why == "" {
-						why = run.Reason
-					}
-					ui.Text(c, why).SingleLine().TextColor(tk.TextSecondary).Tooltip(run.Reason)
-				}
-			})
-		case 2:
-			ui.Text(c, orDefault(run.Schedule, "On demand")).SingleLine().TextColor(tk.TextSecondary)
-		case 3, 14:
-			at := parseTime(run.Started)
-			if at.IsZero() {
-				at = parseTime(run.Created)
-			}
-			ui.Text(c, Age(at, now)).SingleLine().TextColor(tk.TextSecondary).Tooltip(localTime(at))
-		case 4:
-			if run.ItemsTotal != nil {
-				done := int64(0)
-				if run.ItemsDone != nil {
-					done = *run.ItemsDone
-				}
-				ui.Text(c, fmt.Sprintf("%d/%d", done, *run.ItemsTotal)).SingleLine().TextColor(tk.TextSecondary)
-			}
-		case 5, 15:
-			errorsCell(c, tk, run)
-		case 6:
-			ui.Text(c, run.StorageLocation).SingleLine().TextColor(tk.TextSecondary)
-		case 7:
-			if exp := parseTime(run.Expiration); !exp.IsZero() {
-				text := "in " + shortDuration(exp.Sub(now))
-				if !exp.After(now) {
-					text = "expired"
-				}
-				ui.Text(c, text).SingleLine().TextColor(tk.TextSecondary).Tooltip(localTime(exp))
-			}
-		case 12:
-			name := run.BackupName
-			if name == "" && run.ScheduleName != "" {
-				name = "newest of " + run.ScheduleName
-			}
-			ui.Text(c, name).SingleLine().TruncateMiddle().Tooltip(name)
-		case 13:
-			text := restoredInto(run)
-			ui.Text(c, text).SingleLine().TextColor(tk.TextSecondary).Tooltip(text)
-		}
-	}).Grow(1).Basis(0).MinHeight(0).Label("Velero " + noun)
-	if r.selected != before && r.selected >= 0 && r.selected < len(rows) {
-		run := rows[r.selected]
-		a.openRef(kind, veleroGroup, run.Namespace, run.Name)
-		r.selected = -1
-	}
 }
 
-func errorsCell(c *ui.Context, tk *theme.Tokens, run velerosvc.RunRow) {
-	if run.Errors == 0 && run.Warnings == 0 {
-		return
-	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		if run.Errors > 0 {
-			ui.Text(c, fmt.Sprint(run.Errors)).TextColor(tk.Error).Tooltip(plural(int(run.Errors), "error", "errors"))
+// vlScreenFold is a small disclosure, whose label may change as it opens.
+func (a *App) vlScreenFold(c *ui.Context, p *palette, key, closed, opened string) bool {
+	open := a.velero.open[key]
+	label := cond(open, opened, closed)
+	b := ui.ButtonBase(c.Key("fold")).Label(label).Row().Gap(4).AlignItems(ui.Center).AlignSelf(ui.Start).Cursor(ui.CursorPointer)
+	b.Children(func() {
+		ui.Icon(c, cond(open, lucide.ChevronDown(), lucide.ChevronRight())).FontSize(12).TextColor(p.Text3)
+		t := ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(p.AccentText)
+		if b.Hovered() {
+			t.Underline().UnderlineOffset(2)
 		}
-		if run.Warnings > 0 {
-			ui.Text(c, fmt.Sprint(run.Warnings)).TextColor(tk.Warning).Tooltip(plural(int(run.Warnings), "warning", "warnings"))
+	})
+	if b.Clicked() {
+		a.velero.open[key] = !open
+	}
+	return open
+}
+
+func (a *App) vlScreenAttentionGroup(c *ui.Context, p *palette, g vlScreenGroup, first bool) {
+	ui.Column(c).Gap(8).MinWidth(0).MarginTop(cond[float32](first, 0, 8)).Children(func() {
+		ui.Row(c).Gap(4).Children(func() {
+			ui.Text(c, strings.ToUpper(g.title)).FontSize(12).FontWeight(600).LetterSpacing(0.3).TextColor(p.Text3)
+			ui.Text(c, fmt.Sprintf("· %d", len(g.rows))).FontSize(12).TextColor(p.Text3)
+		})
+		for _, x := range g.rows[:g.visible] {
+			a.vlScreenProblem(c.Key(x.ID), p, x)
+		}
+		if rest := g.rows[g.visible:]; len(rest) > 0 {
+			if a.velero.open["more:"+g.id] {
+				for _, x := range rest {
+					a.vlScreenProblem(c.Key(x.ID), p, x)
+				}
+			}
+			a.vlScreenFold(c, p, "more:"+g.id, fmt.Sprintf("Show %d more", len(rest)), "Show fewer")
 		}
 	})
 }
 
-// veleroDetailSection leads a Velero object's Overview with Radar's reading
-// of it: what needs attention, then the facts its kind is read by.
-func (a *App) veleroDetailSection(c *ui.Context, tk *theme.Tokens, d *detailState) {
+// vlScreenProblem is a row of Needs attention: its subject leads, then what
+// is wrong and what to do about it.
+func (a *App) vlScreenProblem(c *ui.Context, p *palette, x veleroProblem) {
+	to := func(r veleroRef) pgHARun { return pgTo(r.Kind, r.Group, r.Namespace, r.Name, "") }
+	ui.Column(c).Gap(2).MinWidth(0).Children(func() {
+		ink := toneInk(p, x.Tone)
+		if x.Tone == ToneNeutral {
+			ink = p.Text2
+		}
+		ui.Text(c, x.Title).FontSize(14).FontWeight(500).TextColor(ink).Wrap().MinWidth(0)
+		subject := []pgHARun{pgFaint(x.Subject.Kind + " "), to(x.Subject)}
+		if x.IsIssue {
+			subject = append(subject, pgTxt("   "), pgDo("See in Issues →", func() { a.openIssue(x.ID) }))
+		}
+		a.pgHADrawLine(c.Key("subject"), p, pgHALine{Small: true, Runs: subject})
+		if x.Detail != "" {
+			smallLines(c, x.Detail, p.Text2).Selectable()
+		}
+		if len(x.Related) > 0 {
+			shown := x.Related[:min(len(x.Related), 3)]
+			rest := len(x.Related) - len(shown)
+			runs := []pgHARun{pgDim(x.Lead + " ")}
+			for i, r := range shown {
+				if i > 0 {
+					runs = append(runs, pgDim(cond(i == len(shown)-1 && rest == 0, " and ", ", ")))
+				}
+				runs = append(runs, to(r))
+			}
+			runs = append(runs, pgDim(cond(rest > 0, fmt.Sprintf(" and %d more.", rest), ".")))
+			a.pgHADrawLine(c.Key("related"), p, pgHALine{Small: true, Runs: runs})
+		}
+		if x.NextStep != "" {
+			ui.RichText(c, ui.Span{Text: "Next step: ", Weight: 500}, ui.Span{Text: x.NextStep}).FontSize(12).TextColor(p.Text).Wrap().MinWidth(0).Selectable()
+		}
+		if x.Raw != "" && a.vlScreenFold(c, p, "raw:"+x.ID, "Velero’s message", "Velero’s message") {
+			smallLines(c.Key("raw"), x.Raw, p.Text2).PaddingLeft(16).Selectable()
+		}
+	})
+}
+
+// vlScreenCoverage is what the schedules leave out, as information: none of
+// it counts as needing attention.
+func (a *App) vlScreenCoverage(c *ui.Context, p *palette, scheds []vel.ScheduleReading) {
 	v := a.velero
-	if d.item.Group != veleroGroup || !v.loaded {
+	const label = "Namespaces not in any schedule"
+	tip := "Namespaces you can see that no schedule's template selects. A schedule counts even when it is paused or failing, or selects only some resources by label or kind."
+	var names []string
+	f, said := fact{Unknown: true}, true
+	switch {
+	case v.data.ForcedNamespace != "" || v.readInPart("schedules"):
+		f.Text = "unknown, Radar can’t read every schedule"
+	case a.namespacesErr != nil:
+		f.Text = "unknown, Radar couldn’t list namespaces"
+	case a.namespaces == nil:
+		said = false
+	case len(a.namespaces) == 0:
+		f.Text = "unknown, Radar listed no namespaces"
+	default:
+		// Every schedule Radar can see counts, whichever installation is
+		// picked: any of them backs a namespace up.
+		var leftOut int
+		names, leftOut = vlScreenUncovered(a.namespaces, v.data.Schedules, v.data.Installations)
+		tip += cond(leftOut > 0, " Kubernetes’ own namespaces and Velero’s are not listed.", "")
+		f = fact{Text: "none", Tone: ToneHealthy}
+		if len(names) > 0 {
+			f = fact{Text: namesAndMore(names, 8), Tone: ToneDegraded}
+		}
+	}
+	var paused, invalid []vel.ScheduleReading
+	for _, s := range scheds {
+		if s.State == vel.StatePaused {
+			paused = append(paused, s)
+		}
+	}
+	for _, s := range v.data.Schedules {
+		if vlScreenSelectionProblem(s) != "" {
+			invalid = append(invalid, s)
+		}
+	}
+	if !said && len(paused) == 0 && len(invalid) == 0 {
 		return
 	}
-	kind, ns, name := d.item.Kind, d.namespace, d.name
-	problems := veleroObjectProblems(v.data, kind, ns, name)
-	var facts [][2]string
-	tone := ToneNeutral
-	badge := ""
-	switch kind {
-	case "Schedule":
-		s, ok := v.schedule(ns, name)
-		if !ok {
-			break
+	row := func(key string, f fact, label, tip string, runs ...pgHARun) {
+		runs = append([]pgHARun{{Text: label + ":", Shade: shadeFaint, Tip: tip}, pgTxt(" ")}, runs...)
+		a.pgHADrawLine(c.Key(key), p, pgHALine{Dot: &f, Runs: runs})
+	}
+	to := func(s vel.ScheduleReading) pgHARun { return pgTo("Schedule", veleroGroup, s.Namespace, s.Name, "") }
+	vlScreenCard(c.Key("namespaces"), p, "Coverage", func() {
+		if said {
+			row("uncovered", f, label, tip, pgHARun{Text: f.Text, Tip: cond(len(names) > 8, strings.Join(names, ", "), "")})
 		}
-		badge, tone, _ = scheduleBadge(s)
-		cadence := cadenceText(s.Cron)
-		if cadence == "" {
-			cadence = s.Cron
-		} else {
-			cadence += " (" + s.Cron + ")"
+		if n := len(invalid); n > 0 {
+			var runs []pgHARun
+			for i, s := range invalid {
+				runs = append(runs, pgTxt(cond(i > 0, "; ", "")), to(s), pgTxt(": "+vlScreenSelectionProblem(s)))
+			}
+			runs = append(runs, pgTxt(cond(n == 1, " — Velero refuses this namespace selection, so it backs up nothing", " — Velero refuses these namespace selections, so they back up nothing")))
+			row("invalid", fact{Tone: ToneDegraded}, "Selects nothing", "", runs...)
 		}
-		zone := s.Zone.Name
-		if !zoneConfirmed(s.Zone) {
-			zone += ", estimated"
+		if n := len(paused); n > 0 {
+			var runs []pgHARun
+			for i, s := range paused {
+				runs = append(runs, pgTxt(cond(i > 0, ", ", "")), to(s))
+			}
+			row("paused", fact{}, "Paused", "", append(runs, pgTxt(" — no backups until "+cond(n == 1, "it is", "they are")+" resumed"))...)
 		}
-		facts = [][2]string{
-			{"Runs", cadence + " · " + zone},
-			{"Next run", nextRunText(s, time.Now())},
-			{"Newest success", newestSuccessText(s)},
-			{"Backs up", namespaceSelection(s.IncludedNamespaces, s.ExcludedNamespaces)},
-			{"Stored in", orDefault(s.Location.Name, "the default storage location")},
-			{"Kept for", retentionText(s.TTL)},
+	})
+}
+
+// vlScreenProtection is each schedule's protection in one row, so a healthy
+// installation shows its evidence rather than only the absence of problems.
+func (a *App) vlScreenProtection(c *ui.Context, p *palette, scheds []vel.ScheduleReading, locs []vel.LocationReading) {
+	v := a.velero
+	wide, now := v.wide(), time.Now()
+	w := func(wideW, narrow float32) float32 { return cond(wide, wideW, narrow) }
+	cols := []pgScreenCol{{title: "Schedule", share: 1}, {title: "State", width: w(140, 130)}, {title: "Last success", width: w(130, 110)},
+		{title: "Next run", width: w(130, 120)}, {title: "Stored in", width: w(170, 150)}}
+	if wide {
+		cols = append(cols, vlScreenKeptCol(pgScreenCol{width: 120}))
+	}
+	rows := make([]pgScreenRow, len(scheds))
+	for i, s := range scheds {
+		rows[i] = a.vlScreenRow("Schedule", s.Namespace, s.Name)
+		rows[i].cells = []func(){
+			func() { a.vlScreenNameCell(c, p, s.Name, s.Namespace) },
+			func() { vlScreenStateBadge(c, s, false) },
+			func() { vlScreenSuccess(c, p, s) },
+			func() { vlScreenNextCell(c, p, s, now) },
+			func() {
+				vlScreenStored(c, p, s, locs)
+				if !wide {
+					vlScreenKeptLine(c, p, s)
+				}
+			},
 		}
-		if s.Runs.Read != vel.RunsReadUnknown {
-			facts = append(facts, [2]string{"Runs kept", fmt.Sprint(s.Runs.Kept)})
+		if wide {
+			rows[i].cells = append(rows[i].cells, func() { vlScreenKept(c, p, s) })
 		}
-	case "BackupStorageLocation":
-		l, ok := v.location(ns, name)
-		if !ok {
-			break
+	}
+	pgScreenSection(c, p, "Schedules", pgCoverageEmpty(covOf(v.data.Coverage, "schedules"), "Velero schedules"), "", w(880, 640), cols, rows)
+}
+
+func vlScreenSuccess(c *ui.Context, p *palette, s vel.ScheduleReading) {
+	r := s.Runs.NewestCompleted
+	if r == nil || s.Runs.Read == vel.RunsReadUnknown {
+		pgScreenText(c, newestSuccessText(s), p.Text3)
+		return
+	}
+	tip := r.Name + " · " + localTime(runTime(*r)) + cond(r.Manual, " · "+vlScreenManualTitle, "")
+	ui.Row(c).GapX(6).Wrap().AlignItems(ui.Center).MinWidth(0).Tooltip(tip).Children(func() {
+		pgScreenText(c, newestSuccessText(s), p.Text)
+		if r.Manual {
+			small(c, vlScreenManual, p.Text2)
 		}
-		badge = orDefault(l.Phase, "Unknown")
+	})
+}
+
+func vlScreenStored(c *ui.Context, p *palette, s vel.ScheduleReading, locs []vel.LocationReading) {
+	if s.Location.Name == "" {
+		pgScreenText(c, "Unresolved", p.Text3)
+		return
+	}
+	f, state := fact{Unknown: true}, ""
+	for _, l := range locs {
+		if l.Namespace != s.Namespace || l.Name != s.Location.Name {
+			continue
+		}
 		switch l.Phase {
 		case "Available":
-			tone = ToneHealthy
+			f = fact{Tone: ToneHealthy}
 		case "Unavailable":
-			tone = ToneUnhealthy
+			f = fact{Tone: ToneUnhealthy}
 		}
-		validated := "Never"
-		if l.LastValidation != nil {
-			validated = ago(*l.LastValidation)
-		}
-		facts = [][2]string{{"Bucket", bucketText(l)}, {"Access", orDefault(l.AccessMode, "ReadWrite")}, {"Last validated", validated}}
-		if l.Default {
-			facts = append(facts, [2]string{"Default", "Yes"})
-		}
-		if b := l.Backups; b != nil {
-			facts = append(facts, [2]string{"Backups", fmt.Sprintf("%d · %d completed · %d expired", b.Targeting, b.CompletedNotExpired, b.Expired)})
-		}
-		if l.Phase == "Unavailable" && l.Message != "" {
-			why := veleroPlainReason(l.Message)
-			if why == "" {
-				why = l.Message
-			}
-			facts = append([][2]string{{"Why", why}}, facts...)
-		}
-	case "Backup", "Restore":
-		obj := d.read.Resource
-		phase := str(obj, "status", "phase")
-		badge, tone = runPhaseLabel(phase), runPhaseTone(phase)
-		if kind == "Backup" {
-			sched := str(obj, "metadata", "labels", vel.ScheduleNameLabel)
-			facts = append(facts, [2]string{"Made by", orDefault(sched, "On demand")})
-			if loc := str(obj, "spec", "storageLocation"); loc != "" {
-				facts = append(facts, [2]string{"Stored in", loc})
-			}
-			if exp := parseTime(str(obj, "status", "expiration")); !exp.IsZero() {
-				facts = append(facts, [2]string{"Expires", localTime(exp)})
-			}
-		} else if b := str(obj, "spec", "backupName"); b != "" {
-			facts = append(facts, [2]string{"From backup", b})
-		}
-		e, _ := num(obj, "status", "errors")
-		w, _ := num(obj, "status", "warnings")
-		if e > 0 || w > 0 {
-			facts = append(facts, [2]string{"Errors", fmt.Sprintf("%d errors · %d warnings", e, w)})
-		}
-	default:
-		if len(problems) == 0 {
-			return
+		if l.Phase != "Available" {
+			state = vlScreenPhase(l.Phase)
 		}
 	}
-	ui.Column(c.Key("velero")).Gap(8).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Velero").Bold().TextColor(tk.TextSecondary).FontSize(tk.FontSizeSM)
-			statusTag(c, badge, tone)
+	ui.Row(c).GapX(6).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
+		ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			cnpgDot(c, p, f)
+			vlScreenName(c, p, s.Location.Name)
 		})
-		for _, p := range problems {
-			if p.Subject.Kind == kind && p.Subject.Namespace == ns && p.Subject.Name == name {
-				p.Subject = veleroRef{}
-			}
-			a.veleroProblemRow(c, tk, p)
-		}
-		for _, f := range facts {
-			ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, f[0]).Width(140).Shrink(0).TextColor(tk.TextSecondary)
-				ui.Text(c, f[1]).Selectable().Grow(1).MinWidth(0)
-			})
+		if state != "" {
+			small(c, state, p.Text3)
 		}
 	})
+}
+
+// ---- What the tables' cells share
+
+func (a *App) vlScreenRow(kind, ns, name string) pgScreenRow {
+	return pgScreenRow{key: ns + "/" + name, label: name, active: a.pgScreenInspected(kind, veleroGroup, ns, name),
+		open: func() { a.openRef(kind, veleroGroup, ns, name) }}
+}
+
+// vlScreenNameCell is an object's name, with its namespace where several
+// installations are read.
+func (a *App) vlScreenNameCell(c *ui.Context, p *palette, name, ns string) {
+	vlScreenName(c, p, name)
+	if len(a.velero.data.Installations) > 1 {
+		pgScreenSub(c, p, ns)
+	}
+}
+
+func vlScreenStateBadge(c *ui.Context, s vel.ScheduleReading, why bool) {
+	label, tone, detail := scheduleBadge(s)
+	b := webBadge(c, label, tone)
+	if why {
+		detail = cmp.Or(detail, scheduleReasonText(s, false))
+	}
+	if detail != "" {
+		b.Tooltip(detail)
+	}
+}
+
+func vlScreenNextCell(c *ui.Context, p *palette, s vel.ScheduleReading, now time.Time) {
+	if s.NextRun == nil {
+		pgScreenText(c, "—", p.Text3)
+		return
+	}
+	pgScreenText(c, vlScreenNextRun(s, now), p.Text).Tooltip(vlScreenNextTip(s))
+	pgScreenSub(c, p, localTime(*s.NextRun))
+}
+
+const vlScreenDefaultTTL = "The schedule sets no retention, so the Velero server’s default applies (30 days unless it was changed)."
+
+func vlScreenKeptCol(k pgScreenCol) pgScreenCol {
+	k.title, k.tip = "Kept for", "The schedule’s setting: how long Velero keeps each run (spec.template.ttl)."
+	return k
+}
+
+func vlScreenKept(c *ui.Context, p *palette, s vel.ScheduleReading) {
+	if s.TTL == "" {
+		pgScreenText(c, "server default", p.Text2).Tooltip(vlScreenDefaultTTL)
+		return
+	}
+	pgScreenText(c, retentionText(s.TTL), p.Text)
+}
+
+// vlScreenKeptLine is vlScreenKept as a line under where the runs are stored,
+// for a narrow table.
+func vlScreenKeptLine(c *ui.Context, p *palette, s vel.ScheduleReading) {
+	if s.TTL == "" {
+		pgScreenSub(c, p, "kept for the server’s default").Tooltip(vlScreenDefaultTTL)
+		return
+	}
+	pgScreenSub(c, p, "kept for "+retentionText(s.TTL))
 }

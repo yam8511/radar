@@ -77,13 +77,13 @@ func actionsFor(d *detailState) []actionItem {
 		out = append(out, actionItem{Verb: actDrain, Label: "Drain", Danger: true})
 	}
 	out = append(out, extraActions(d)...)
-	out = append(out, veleroActions(d)...)
 	out = append(out, cnpgActions(d)...)
-	del := actionItem{Verb: actDelete, Label: "Delete", Danger: true}
-	if d.item.Kind == "Backup" && d.item.Group == veleroGroup {
-		del.Label = "Delete object"
+	if isVeleroBackup(d.item) {
+		// Deleting the object leaves the backup in storage and Velero recreates
+		// it; the header offers the delete that applies.
+		return out
 	}
-	return append(out, del)
+	return append(out, actionItem{Verb: actDelete, Label: "Delete", Danger: true})
 }
 
 // actionDialog is the review of one action. It names its object as it was
@@ -118,7 +118,7 @@ type actionDialog struct {
 	cascadeOpen    map[string]bool
 
 	reviewed *reviewedDialog
-	velero   *veleroDialog
+	velero   *vlOpObjectDelete
 
 	drainOpts   DrainOptions
 	plan        *DrainPlan
@@ -157,6 +157,10 @@ func (a *App) chooseAction(verb string) {
 		a.openCNPGAction(cnpgTarget{d.item.Kind, d.namespace, d.name}, op, nil)
 		return
 	}
+	if verb == actDelete && isVeleroBackup(d.item) {
+		a.openVeleroDelete(d)
+		return
+	}
 	if a.chooseReviewed(d, verb) {
 		return
 	}
@@ -177,8 +181,6 @@ func (a *App) chooseAction(verb string) {
 	case actDrain:
 		dl.drainOpts = DrainOptions{DeleteEmptyDirData: true}
 		a.loadDrainPlan(dl)
-	case actVeleroBackup, actVeleroPause, actVeleroResume, actVeleroDelete:
-		a.startVeleroAction(dl)
 	}
 	a.dlg = dl
 }
@@ -227,10 +229,13 @@ func (a *App) runAction(dl *actionDialog) {
 				if IsContextChanged(err) {
 					a.refreshCluster()
 				}
-				if dl.verb == actDelete && !dl.force && errorStatus(err) == http.StatusConflict {
+				if dl.verb == actDelete && !dl.force && dl.velero == nil && errorStatus(err) == http.StatusConflict {
 					a.rebindDelete(dl)
 				}
 				log.Printf("[nativeui] %s %s failed: %v", dl.verb, dl.target(), err)
+				if dl.velero != nil {
+					a.veleroChanged()
+				}
 				return
 			}
 			if a.dlg == dl {
@@ -259,9 +264,6 @@ func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 	c := a.client
 	if dl.reviewed != nil {
 		return a.performReviewed(ctx, dl)
-	}
-	if dl.velero != nil {
-		return a.performVelero(ctx, dl)
 	}
 	switch dl.verb {
 	case actDelete:

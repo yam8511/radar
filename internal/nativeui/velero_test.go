@@ -110,7 +110,7 @@ func TestVeleroAttentionFoldsIntoTheStoppedServer(t *testing.T) {
 	if !strings.Contains(got[0].Detail, "1 schedule has missed runs: nightly") {
 		t.Errorf("the stopped server does not name the schedule it leaves late: %q", got[0].Detail)
 	}
-	if got[2].Detail != "The bucket doesn’t exist." || got[2].Raw == "" || got[2].NextStep != "Create the bucket, or point the storage location at an existing one" {
+	if got[2].Detail != "The bucket doesn’t exist." || got[2].Raw == "" || got[2].NextStep != "" {
 		t.Errorf("unavailable location read as %+v", got[2])
 	}
 	if len(got[2].Related) != 1 || got[2].Related[0].Namespace != "velero" || got[2].Related[0].Name != "to-dr" {
@@ -131,7 +131,7 @@ func TestVeleroBackupsDisabledFoldsHeldSchedules(t *testing.T) {
 	d.Installations[0].Server.BackupsDisabled = true
 	d.Schedules[0].State, d.Schedules[0].Reason = vel.StateHeld, ""
 	got := veleroAttention(d, "")
-	if got[0].Title != "Velero backups disabled" || !strings.Contains(got[0].Detail, "nightly and too-long back up nothing") {
+	if got[0].Title != "Velero backups disabled" || !strings.Contains(got[0].Detail, "2 schedules, nightly and too-long back up nothing.") {
 		t.Fatalf("first row %+v", got[0])
 	}
 	for _, p := range got {
@@ -147,12 +147,12 @@ func TestCadenceText(t *testing.T) {
 		"@every 2m":           "Every 2m",
 		"*/15 * * * *":        "Every 15 minutes",
 		"5 * * * *":           "Every hour at :05",
-		"0 */6 * * *":         "Every 6 hours at :00",
+		"0 */6 * * *":         "Every 6 hours",
 		"0 1 * * *":           "Daily at 1:00",
 		"30 2 * * 0":          "Weekly on Sunday at 2:30",
-		"0 3 1 * *":           "Monthly on the 1st at 3:00",
+		"0 3 1 * *":           "",
 		"CRON_TZ=UTC 0 1 * *": "",
-		"0 1 * * 1-5":         "",
+		"0 1 * * 1-5":         "Weekdays at 1:00",
 		"0 0 31 2 *":          "",
 	} {
 		if got := cadenceText(cron); got != want {
@@ -224,14 +224,14 @@ func TestVeleroOverviewAndRunLists(t *testing.T) {
 	h.api.mu.Unlock()
 	h.app.refreshCluster()
 	h.settle()
-	if err := h.tt.Click("Velero"); err != nil {
+	if err := h.tt.Click("Backup & restore Velero"); err != nil {
 		t.Fatal(err)
 	}
 	h.until("the workspace", func() bool { return h.app.velero.loaded })
 	h.settle()
-	for _, want := range []string{"Needs attention", "Velero server not running", "No pods", "1 of 2 available",
-		"Backup target unavailable", "The bucket doesn’t exist.", "50 issues more not shown: Radar sends the first 50 per installation.",
-		"nightly", "Daily at 1:00", "30 days"} {
+	for _, want := range []string{"Needs attention", "Velero server not running", "not running", "1 of 2 locations available",
+		"Backup target unavailable", "The bucket doesn’t exist.", "Showing 2 of 52 issues in velero, the newest.",
+		"nightly", "30 days"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("Overview missing %q; texts %q", want, h.tt.Texts())
 		}
@@ -245,7 +245,7 @@ func TestVeleroOverviewAndRunLists(t *testing.T) {
 	}
 	h.until("the backups", func() bool { return h.app.velero.runs[0].loaded })
 	h.settle()
-	for _, want := range []string{"b-failed", "Velero restarted while this backup ran, so it was marked Failed", "On demand", "nightly-1", "Failed 1"} {
+	for _, want := range []string{"b-failed", "Velero restarted while this backup ran, so it was marked Failed", "On demand", "nightly-1", "schedule nightly", "Failed"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("Backups missing %q; texts %q", want, h.tt.Texts())
 		}
@@ -277,7 +277,8 @@ func TestVeleroOverviewAndRunLists(t *testing.T) {
 			t.Errorf("Restores missing %q; texts %q", want, h.tt.Texts())
 		}
 	}
-	if got := h.api.hits("/api/velero/runs/restores"); got != 1 {
+	// The open backup read its own restores as well.
+	if got := h.api.hits("/api/velero/runs/restores"); got != 2 {
 		t.Errorf("restores read %d times", got)
 	}
 }
@@ -293,119 +294,4 @@ func actionVerbs(d *detailState) []string {
 		out = append(out, a.Label)
 	}
 	return out
-}
-
-func TestVeleroBackupNowIsBoundToTheReviewedSchedule(t *testing.T) {
-	h := newHarness(t)
-	h.app.openDetail(veleroScheduleItem, "velero", "nightly")
-	h.settle()
-	for _, want := range []string{"Velero", "Late", "Schedule late", "Daily at 1:00 (0 1 * * *) · UTC", "Every namespace", "30 days"} {
-		if !h.tt.HasText(want) {
-			t.Errorf("schedule Overview missing %q; texts %q", want, h.tt.Texts())
-		}
-	}
-	if got := strings.Join(actionVerbs(h.app.detail), ","); got != "Edit YAML,Back up now,Pause schedule,Delete" {
-		t.Fatalf("schedule actions %q", got)
-	}
-	h.app.chooseAction(actVeleroBackup)
-	h.settle()
-	dl := h.app.dlg
-	for _, want := range []string{"Back up now from nightly?", "Every namespace", "default", "30 days"} {
-		if !h.tt.HasText(want) {
-			t.Errorf("confirmation missing %q; texts %q", want, h.tt.Texts())
-		}
-	}
-	if !strings.HasPrefix(dl.velero.backupName, "nightly-") || len(dl.velero.backupName) != len("nightly-")+14 {
-		t.Fatalf("backup name %q", dl.velero.backupName)
-	}
-	if err := h.tt.Click("Back up now"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	w, ok := h.api.lastWrite("/api/velero/schedules/velero/nightly/backup")
-	if !ok {
-		t.Fatal("Back up now never sent")
-	}
-	var body map[string]string
-	_ = json.Unmarshal([]byte(w.body), &body)
-	if body["resourceVersion"] != "7" || body["name"] != dl.velero.backupName || len(body["submission"]) < 8 {
-		t.Errorf("request %v", body)
-	}
-	if !h.tt.HasText("Created backup " + dl.velero.backupName) {
-		t.Errorf("no notice; texts %q", h.tt.Texts())
-	}
-}
-
-func TestVeleroBackupNowWaitsWhileTheServerIsStopped(t *testing.T) {
-	dl := &actionDialog{verb: actVeleroBackup, velero: &veleroDialog{activityOK: true,
-		activity: &velerosvc.ScheduleActivityResponse{ServerStopped: true}}}
-	if veleroDialogReady(dl) || !strings.Contains(veleroBlocked(dl), "stopped") {
-		t.Error("Back up now is offered while the Velero server is stopped")
-	}
-}
-
-func TestVeleroPauseThenResumeWithSkip(t *testing.T) {
-	h := newHarness(t)
-	h.app.openDetail(veleroScheduleItem, "velero", "nightly")
-	h.settle()
-	h.app.chooseAction(actVeleroPause)
-	h.settle()
-	h.app.runAction(h.app.dlg)
-	h.settle()
-	if w, ok := h.api.lastWrite("/api/velero/schedules/velero/nightly/pause"); !ok || !strings.Contains(w.body, `"resourceVersion":"7"`) || !strings.Contains(w.body, `"skipImmediately":null`) {
-		t.Fatalf("pause %+v %v", w, ok)
-	}
-	if got := strings.Join(actionVerbs(h.app.detail), ","); !strings.Contains(got, "Resume schedule") {
-		t.Fatalf("after pausing, actions %q", got)
-	}
-	h.app.chooseAction(actVeleroResume)
-	h.settle()
-	if !h.tt.HasText("A run is due, and Velero submits it at once.") {
-		t.Fatalf("no outlook; texts %q", h.tt.Texts())
-	}
-	if err := h.tt.Click("Skip the run that's due now"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if !h.tt.HasText("Velero skips the run due now and waits for the next one.") {
-		t.Errorf("the skip's outlook is not shown; texts %q", h.tt.Texts())
-	}
-	h.app.runAction(h.app.dlg)
-	h.settle()
-	if w, ok := h.api.lastWrite("/api/velero/schedules/velero/nightly/resume"); !ok || !strings.Contains(w.body, `"skipImmediately":true`) {
-		t.Fatalf("resume %+v %v", w, ok)
-	}
-}
-
-func TestVeleroDeleteBackupAsksForItsName(t *testing.T) {
-	h := newHarness(t)
-	h.app.openDetail(veleroBackupItem, "velero", "b-failed")
-	h.settle()
-	if got := strings.Join(actionVerbs(h.app.detail), ","); got != "Edit YAML,Delete backup,Delete object" {
-		t.Fatalf("backup actions %q", got)
-	}
-	h.app.chooseAction(actVeleroDelete)
-	h.settle()
-	dl := h.app.dlg
-	if veleroDialogReady(dl) {
-		t.Fatal("Delete backup is ready before its name is typed")
-	}
-	dl.velero.typed = "b-failed"
-	h.tt.Frame()
-	if err := h.tt.Click("Delete backup"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	w, ok := h.api.lastWrite("/api/velero/backups/velero/b-failed/delete")
-	if !ok || !strings.Contains(w.body, `"uid":"b-uid"`) {
-		t.Fatalf("delete %+v %v", w, ok)
-	}
-	if !h.tt.HasText("Asked Velero to delete backup b-failed (request b-failed-x7k2p)") {
-		t.Errorf("no notice; texts %q", h.tt.Texts())
-	}
-	h.app.chooseAction(actDelete)
-	h.settle()
-	if !h.tt.HasText("This deletes only the Backup object. Its files stay in the bucket, and Velero’s backup sync recreates the object from them; use Delete backup to delete the backup itself.") {
-		t.Errorf("Delete object does not say what it leaves; texts %q", h.tt.Texts())
-	}
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,10 +14,10 @@ import (
 )
 
 var veleroKinds = map[string]kindView{
-	"velero.io/backups":                 {status: veleroRunStatus, cells: veleroBackupCells, sections: veleroBackupSections, live: veleroBackupLive},
-	"velero.io/restores":                {status: veleroRunStatus, cells: veleroRestoreCells, sections: veleroRestoreSections, live: veleroRestoreLive},
+	"velero.io/backups":                 {status: veleroRunStatus, cells: veleroBackupCells, sections: veleroBackupSections},
+	"velero.io/restores":                {status: veleroRunStatus, cells: veleroRestoreCells, sections: veleroRestoreSections},
 	"velero.io/schedules":               {status: veleroScheduleStatus, cells: veleroScheduleCells, sections: veleroScheduleSections},
-	"velero.io/backupstoragelocations":  {status: veleroLocationStatus, cells: veleroLocationCells, sections: veleroLocationSections, live: veleroLocationLive},
+	"velero.io/backupstoragelocations":  {status: veleroLocationStatus, cells: veleroLocationCells, sections: veleroLocationSections},
 	"velero.io/volumesnapshotlocations": {cells: veleroSnapshotCells, sections: veleroSnapshotSections},
 	"velero.io/backuprepositories":      {status: veleroRepoStatus, cells: veleroRepoCells, sections: veleroRepoSections},
 }
@@ -208,12 +207,13 @@ func veleroBackupSections(obj map[string]any, now time.Time) []Section {
 	label, tone := veleroRunStatus(obj)
 	status := append(veleroPhaseFields(label, tone, str(obj, "status", "phase")), kv("Queue Position", val(obj, "status", "queuePosition")))
 	status = append(append(status, veleroRunTimes(obj, now)...), kv("Expiration", orDefault(veleroExpiry(obj, now), "-")))
+	status = append(status, veleroCounts(obj)...)
 	return infraShown(
 		veleroRunAlert(obj, "Backup", "Velero rejected this backup before it started — nothing was backed up.",
 			"some items were not backed up. Do not assume this backup is complete."),
 		factSection("Status", status...), veleroProgress(obj, "Items backed up", "itemsBackedUp"),
 		veleroScope(obj, kv("Label Selector", veleroSelectorText(veleroSelector(obj)))),
-		factSection("Options", kv("Kept for", retentionText(str(obj, "spec", "ttl"))),
+		factSection("Options", kv("Kept for", vlOpRetention(str(obj, "spec", "ttl"))),
 			kv("Item Operation Timeout", firstNonEmpty(str(obj, "spec", "itemOperationTimeout"), "default")),
 			kv("Snapshot Volumes", veleroSwitch(obj, "default", "spec", "snapshotVolumes")),
 			kv("Default FS Backup", veleroSwitch(obj, "No", "spec", "defaultVolumesToFsBackup"))))
@@ -237,9 +237,12 @@ func veleroRestoreSections(obj map[string]any, now time.Time) []Section {
 		}
 		matchAny = append(matchAny, text)
 	}
+	status := append(veleroPhaseFields(label, tone, str(obj, "status", "phase")),
+		refFact("Backup", "Backup", veleroGroup, str(obj, "metadata", "namespace"), str(obj, "spec", "backupName")))
+	status = append(append(status, veleroRunTimes(obj, now)...), veleroCounts(obj)...)
 	return infraShown(
 		veleroRunAlert(obj, "Restore", "Velero rejected this restore before it started — nothing was restored.", "some items were not restored."),
-		factSection("Status", append(veleroPhaseFields(label, tone, str(obj, "status", "phase")), veleroRunTimes(obj, now)...)...),
+		factSection("Status", status...),
 		veleroProgress(obj, "Items restored", "itemsRestored"),
 		veleroScope(obj, kv("Namespace Mapping", strings.Join(mapping, ", ")),
 			kv("Label Selector", veleroSelectorText(veleroSelector(obj))),
@@ -248,8 +251,6 @@ func veleroRestoreSections(obj map[string]any, now time.Time) []Section {
 			kv("Existing Resource Policy", firstNonEmpty(str(obj, "spec", "existingResourcePolicy"), "none"))))
 }
 
-// veleroCounts are the totals the Velero facts above an object also give once
-// that page has been read.
 func veleroCounts(obj map[string]any) []Field {
 	errors, warnings := n64(obj, "status", "errors"), n64(obj, "status", "warnings")
 	e, w := kv("Errors", fmt.Sprint(errors)), kv("Warnings", fmt.Sprint(warnings))
@@ -262,13 +263,36 @@ func veleroCounts(obj map[string]any) []Field {
 	return []Field{e, w}
 }
 
-func veleroRestoreLive(a *App, c *ui.Context, _ *palette, d *detailState) {
-	if a.velero.loaded {
-		return
+// veleroSpecTab is the Spec & status of an object with a page of its own: its
+// facts, with what Velero says of them and what needs a read of its own.
+func (a *App) veleroSpecTab(c *ui.Context, d *detailState) {
+	live := func() {}
+	switch d.item.Kind {
+	case "Backup":
+		live = func() { a.veleroBackupStorage(c.Key("storage"), d) }
+	case "BackupStorageLocation":
+		live = func() { a.veleroLocationStored(c.Key("stored"), d) }
 	}
-	obj := d.read.Resource
-	a.overviewSection(c, d, factSection("Result", append([]Field{
-		refFact("Backup", "Backup", veleroGroup, d.namespace, str(obj, "spec", "backupName"))}, veleroCounts(obj)...)...))
+	a.objectScroll(c, func() {
+		drawn := false
+		for i, s := range sectionsFor(d.item, d.read.Resource, time.Now()) {
+			if !drawn && (s.Title == "Options" || s.Title == "Metadata") {
+				drawn = true
+				live()
+			}
+			if s.Title == "Status" && (d.item.Kind == "Backup" || d.item.Kind == "Restore") {
+				ui.Column(c.Key(i)).MinWidth(0).Children(func() {
+					a.overviewSection(c, d, s)
+					a.veleroRunMessages(c.Key("messages"), a.pal(), d, "status")
+				})
+				continue
+			}
+			a.overviewSection(c.Key(i), d, s)
+		}
+		if !drawn {
+			live()
+		}
+	})
 }
 
 type veleroLocationRead struct {
@@ -276,9 +300,9 @@ type veleroLocationRead struct {
 	missing bool
 }
 
-// veleroBackupLive adds the health of the bucket, which the backup's own
+// veleroBackupStorage adds the health of the bucket, which the backup's own
 // phase does not reflect: it stays Completed when the location is gone.
-func veleroBackupLive(a *App, c *ui.Context, _ *palette, d *detailState) {
+func (a *App) veleroBackupStorage(c *ui.Context, d *detailState) {
 	obj := d.read.Resource
 	name := str(obj, "spec", "storageLocation")
 	var loc *veleroLocationRead
@@ -293,9 +317,6 @@ func veleroBackupLive(a *App, c *ui.Context, _ *palette, d *detailState) {
 		if st.ok && st.err == nil {
 			loc = &st.data
 		}
-	}
-	if !a.velero.loaded {
-		a.overviewSection(c, d, factSection("Result", veleroCounts(obj)...))
 	}
 	a.overviewSection(c, d, veleroStorage(obj, loc))
 }
@@ -401,8 +422,10 @@ func veleroScheduleSections(obj map[string]any, now time.Time) []Section {
 		rejected = issueAlert(ToneUnhealthy, "Validation Failed", text)
 		rejected.Alert.Items = texts(obj, "status", "validationErrors")
 	}
-	fields := []Field{toned("Phase", label, tone)}
-	if phase != "Enabled" || label != "Enabled" {
+	// Enabled only means Velero accepted the schedule; the header says whether
+	// it runs on time.
+	var fields []Field
+	if phase != "Enabled" {
 		fields = veleroPhaseFields(label, tone, phase)
 	}
 	last := "Never"
@@ -421,7 +444,7 @@ func veleroScheduleSections(obj map[string]any, now time.Time) []Section {
 		included.Value = orDefault(included.Value, "* (all)")
 		template = factSection("Backup Template",
 			refFact("Storage Location", "BackupStorageLocation", veleroGroup, str(obj, "metadata", "namespace"), str(obj, "spec", "template", "storageLocation")),
-			kv("Kept for", retentionText(str(obj, "spec", "template", "ttl"))), included, names("Excluded Namespaces", "excludedNamespaces"),
+			kv("Kept for", vlOpRetention(str(obj, "spec", "template", "ttl"))), included, names("Excluded Namespaces", "excludedNamespaces"),
 			names("Included Resources", "includedResources"), names("Excluded Resources", "excludedResources"),
 			kv("Snapshot Volumes", veleroSwitch(obj, "", "spec", "template", "snapshotVolumes")),
 			kv("Default FS Backup", veleroSwitch(obj, "", "spec", "template", "defaultVolumesToFsBackup")),
@@ -459,12 +482,14 @@ func veleroLocationSections(obj map[string]any, now time.Time) []Section {
 		alert = issueAlert(ToneUnhealthy, "Storage Location Unavailable", firstNonEmpty(str(obj, "status", "message"),
 			"Velero reported this location as unavailable and gave no reason. New backups cannot be written here, and backups already stored here cannot be restored from, while it stays that way."))
 	}
-	synced := str(obj, "status", "lastSyncedTime")
+	synced, validated := str(obj, "status", "lastSyncedTime"), str(obj, "status", "lastValidationTime")
 	return infraShown(alert,
 		factSection("Status", append(veleroPhaseFields(label, tone, str(obj, "status", "phase")),
+			kv("Last Validation", cond(validated != "", whenText(validated, now), "-")),
 			kv("Last Synced", cond(synced != "", whenText(synced, now), "-")), infraMono("Last Synced Revision", str(obj, "status", "lastSyncedRevision")))...),
-		factSection("Provider", kv("Provider", infraDash(obj, "spec", "provider")), kv("Prefix", infraDash(obj, "spec", "objectStorage", "prefix")),
-			kv("Region", infraDash(obj, "spec", "config", "region"))),
+		factSection("Provider", kv("Provider", infraDash(obj, "spec", "provider")), kv("Bucket", infraDash(obj, "spec", "objectStorage", "bucket")), kv("Prefix", infraDash(obj, "spec", "objectStorage", "prefix")),
+			kv("Region", infraDash(obj, "spec", "config", "region")), kv("Access Mode", firstNonEmpty(str(obj, "spec", "accessMode"), "ReadWrite")),
+			kv("Default", yesNo(dig(obj, "spec", "default") == true))),
 		infraTags("Config", pairs(strMap(obj, "spec", "config"))))
 }
 
@@ -475,6 +500,7 @@ type veleroStored struct {
 		Phase      string `json:"phase"`
 		Expiration string `json:"expiration"`
 		Completed  string `json:"completed"`
+		Manual     bool   `json:"manual"`
 	} `json:"backups"`
 	Stored     int  `json:"stored"`
 	Restorable int  `json:"restorable"`
@@ -482,22 +508,10 @@ type veleroStored struct {
 	Truncated  bool `json:"truncated"`
 }
 
-// veleroLocationLive lists what depends on the location: "Unavailable" is a
+// veleroLocationStored lists what depends on the location: "Unavailable" is a
 // fact about the bucket, and the backups in it are what it costs.
-func veleroLocationLive(a *App, c *ui.Context, _ *palette, d *detailState) {
-	obj := d.read.Resource
-	st := infraRead(a, d, func(ctx context.Context) (veleroStored, error) {
-		var out veleroStored
-		path := "/velero/backupstoragelocations/" + url.PathEscape(str(obj, "metadata", "namespace")) + "/" + url.PathEscape(str(obj, "metadata", "name")) + "/backups"
-		err := a.client.do(ctx, http.MethodGet, path, nil, &out)
-		return out, err
-	})
-	if _, known := a.velero.location(d.namespace, d.name); !a.velero.loaded || !known {
-		validated := str(obj, "status", "lastValidationTime")
-		a.overviewSection(c, d, factSection("Bucket", kv("Bucket", infraDash(obj, "spec", "objectStorage", "bucket")),
-			kv("Access Mode", firstNonEmpty(str(obj, "spec", "accessMode"), "ReadWrite")), kv("Default", yesNo(dig(obj, "spec", "default") == true)),
-			kv("Last Validation", cond(validated != "", whenText(validated, time.Now()), "-"))))
-	}
+func (a *App) veleroLocationStored(c *ui.Context, d *detailState) {
+	obj, st := d.read.Resource, &a.veleroObj(d).stored
 	switch {
 	case st.err != nil:
 		a.overviewSection(c, d, Section{Title: "Stored Here", Note: infraLookupNote("which backups are stored here", false, st.err)})
