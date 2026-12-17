@@ -127,6 +127,7 @@ func main() {
 	cfg = app.RegisterCallbacks(cfg, timelineCfg)
 	srv := app.CreateServer(cfg)
 	app.WatchCustomRelations(srv)
+	srv.SetSaveFileStreamFunc(saveStream)
 
 	ready := make(chan struct{})
 	go func() {
@@ -204,6 +205,7 @@ func main() {
 	state.OpenText = openText
 	state.SelfUpdateReady = func() bool { return updater.AvailableVersion() != "" }
 	state.FetchURL = fetchURL
+	state.PickFile = pickFile
 	state.SaveText = func(name, text string) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
 		if err != nil || path == "" {

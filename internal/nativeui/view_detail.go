@@ -135,6 +135,7 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 		a.investigateButton(c, d)
 		a.actionsMenu(c, d)
 		action.CopyButton(c, d.name, action.CopyButtonProps{})
+		a.shareLink(c, d)
 		if action.ActionIcon(c.Key("open-full"), lucide.Maximize2(), action.ActionIconProps{Title: "Open full view"}).Clicked() {
 			a.setFull(true)
 			return
@@ -150,6 +151,7 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(12, 16, 24, 16).Gap(20).Children(func() {
 			a.objectFactsStart(c, tk, d)
+			a.secretSection(c, d)
 			a.veleroDetailSection(c, tk, d)
 			a.cnpgDetailSection(c, tk, d)
 			for i, s := range sections {

@@ -486,6 +486,9 @@ func (a *App) shellError(c *ui.Context, p *palette, t *dockTab, s *shellSession)
 			case "shell_not_found":
 				line("Couldn't start a shell in container "+t.container, 14, p.Warning)
 				line(cond(s.executable != "", "This image may not include "+s.executable+".", "This image may not include a shell."), 12, p.Text3)
+				if t.kind == dockTerminal && !t.ended && a.brandButton(c.Key("debug-container"), "Start a debug container") {
+					a.debugFromShell(t)
+				}
 			default:
 				line("Failed to connect", 14, p.Error)
 				line(s.err, 12, p.Text2)
@@ -597,7 +600,8 @@ func (a *App) dockActions(c *ui.Context, d *detailState) {
 	pod := kind == "Pod"
 	shell := pod && canExec && podRunning(obj)
 	node := kind == "Node" && d.item.Group == "" && canExec
-	if !pod && !workload && !node {
+	service := kind == "Service" && d.item.Group == ""
+	if !pod && !workload && !node && !service {
 		return
 	}
 	ui.Row(c.Key("dock-actions")).Shrink(0).Padding(0, 16, 8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -612,6 +616,15 @@ func (a *App) dockActions(c *ui.Context, d *detailState) {
 		}
 		if pod {
 			a.podLogsAction(c, obj)
+		}
+		if service || (pod && podRunning(obj)) {
+			a.forwardAction(c.Key("forward"), d)
+		}
+		if shell && a.dockAction(c.Key("files"), lucide.FolderOpen(), "Files", false) {
+			a.openFiles(obj)
+		}
+		if shell && debuggable(obj) && a.dockAction(c.Key("debug-pod"), lucide.Bug(), "Debug", false) {
+			a.openPodDebug(obj, "")
 		}
 	})
 }

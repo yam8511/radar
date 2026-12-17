@@ -263,6 +263,8 @@ type ResourceRead struct {
 	HPADiagnosis  *hpadiag.Diagnosis         `json:"hpaDiagnosis"`
 	// RelatedFindings are about what the object refers to, not about itself.
 	RelatedFindings []issuesapi.RelatedFindingsGroup `json:"relatedFindings"`
+	// CertificateInfo is the certificates a Secret holds.
+	CertificateInfo *SecretCertificates `json:"certificateInfo"`
 }
 
 func (c *Client) GetResource(ctx context.Context, kind, group, namespace, name string) (ResourceRead, error) {
@@ -496,9 +498,12 @@ func (c *Client) AvailablePorts(ctx context.Context, typ, namespace, name string
 
 // Capabilities is the part of GET /api/capabilities the window acts on.
 type Capabilities struct {
-	Exec          bool `json:"exec"`
-	HelmWrite     bool `json:"helmWrite"`
-	LocalTerminal bool `json:"localTerminal"`
+	Exec      bool `json:"exec"`
+	HelmWrite bool `json:"helmWrite"`
+	// PodDebugImage is the image debug containers start from, empty where the
+	// caller may not add them.
+	PodDebugImage string `json:"podDebugImage"`
+	LocalTerminal bool   `json:"localTerminal"`
 	// LocalShell is the shell commands run in here: "powershell" or "posix".
 	LocalShell string `json:"localShell"`
 	// ConfigManagement is who owns Radar's settings: "local" or "operator".

@@ -95,6 +95,7 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 		a.investigateButton(c, d)
 		a.actionsMenu(c, d)
 		action.CopyButton(c, d.name, action.CopyButtonProps{})
+		a.shareLink(c, d)
 		if a.iconButton(c.Key("collapse"), lucide.Minimize2(), "Collapse to drawer", p.Text2) {
 			a.setFull(false)
 			return

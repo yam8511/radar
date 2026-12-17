@@ -58,6 +58,9 @@ type reviewedDialog struct {
 	effect  string // what the action does, shown before a preview answers
 	danger  bool
 	success string
+	note    string // always shown under the review
+	fixed   json.RawMessage
+	report  func(ra.ExecuteResponse) string
 
 	scale        bool
 	baseline     int64
@@ -73,7 +76,7 @@ type reviewedDialog struct {
 
 func (r *reviewedDialog) params() (json.RawMessage, string, bool) {
 	if !r.scale {
-		return nil, "", true
+		return r.fixed, "", true
 	}
 	n, err := strconv.ParseInt(strings.TrimSpace(r.replicasText), 10, 64)
 	if err != nil || n < 0 || n > 10000 {
@@ -147,6 +150,9 @@ func (a *App) performReviewed(ctx context.Context, dl *actionDialog) (string, er
 	if res.Outcome == ra.OutcomeNoop {
 		return "Nothing changed: " + r.title + " was already done.", nil
 	}
+	if r.report != nil {
+		return r.report(res), nil
+	}
 	if r.scale && r.replicas() == 0 && r.success != "" {
 		return r.success, nil
 	}
@@ -191,6 +197,12 @@ func (a *App) reviewedBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 		reviewedPreview(c, p, r.preview)
 	default:
 		say(r.effect)
+	}
+	if r.preview != nil && r.effect != "" && !r.scale {
+		say(r.effect)
+	}
+	if r.note != "" {
+		setHint(c, p, r.note)
 	}
 	if r.scale && ok && r.replicas() == 0 {
 		feedback.Alert(c, "Scaling to 0 stops every Pod", feedback.AlertProps{Type: feedback.Warning})

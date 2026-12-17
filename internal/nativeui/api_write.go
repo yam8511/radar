@@ -174,16 +174,14 @@ type Revision struct {
 	IsCurrent   bool   `json:"isCurrent"`
 	Replicas    int    `json:"replicas"`
 	ChangeCause string `json:"changeCause"`
+	// Template is the Pod template of the revision, as YAML.
+	Template string `json:"template"`
 }
 
 func (c *Client) Revisions(ctx context.Context, item KindItem, namespace, name string) ([]Revision, error) {
 	var out []Revision
 	err := c.do(ctx, http.MethodGet, workloadPath(item, namespace, name, "revisions"), nil, &out)
 	return out, err
-}
-
-func (c *Client) Rollback(ctx context.Context, item KindItem, namespace, name string, revision int64) error {
-	return c.send(ctx, http.MethodPost, workloadPath(item, namespace, name, "rollback"), nil, map[string]int64{"revision": revision}, nil)
 }
 
 // SetPaused pauses or resumes a Deployment's rollout.

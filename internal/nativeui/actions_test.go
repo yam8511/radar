@@ -97,7 +97,7 @@ func TestDeleteSendsPreconditionsAndClosesTheObject(t *testing.T) {
 	openWeb1(t, h)
 	h.app.detail.read.Resource["metadata"].(map[string]any)["resourceVersion"] = "9"
 	h.app.chooseAction(actDelete)
-	h.tt.Frame()
+	h.settle()
 	if !h.tt.HasText("Delete Pod default/web-1?") {
 		t.Fatalf("no confirmation; texts %q", h.tt.Texts())
 	}
@@ -161,11 +161,21 @@ func TestScaleRestartAndRollback(t *testing.T) {
 		t.Fatalf("%v; texts %q", err, h.tt.Texts())
 	}
 	h.tt.Frame()
-	if err := h.tt.Click("Roll back to 1"); err != nil {
-		t.Fatal(err)
+	h.wantTexts("the comparison", "#2 (current) vs #1")
+	h.answer("POST /api/resource-actions/apps/Deployment/rollback/preview", func(string) (int, any) {
+		return 200, map[string]any{"summary": "Roll back to revision 1", "fromPreview": map[string]any{"digest": "d1"},
+			"target": map[string]any{"namespace": "default", "name": "web", "uid": "dep-uid"}}
+	})
+	h.answer("POST /api/resource-actions/apps/Deployment/rollback/execute", func(string) (int, any) {
+		return 200, map[string]any{"outcome": "applied"}
+	})
+	h.click("Roll back to 1")
+	if h.app.dlg == nil || h.app.dlg.reviewed == nil {
+		t.Fatalf("no review; texts %q", h.tt.Texts())
 	}
+	h.app.runAction(h.app.dlg)
 	h.settle()
-	if w, _ := h.api.lastWrite("/api/workloads/deployments/default/web/rollback"); w.body != `{"revision":1}` {
+	if w, _ := h.api.lastWrite("/api/resource-actions/apps/Deployment/rollback/execute"); !strings.Contains(w.body, `"revision":1`) {
 		t.Fatalf("rollback body %q", w.body)
 	}
 }

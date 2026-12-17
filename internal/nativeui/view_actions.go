@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/lobehub/lobe-mygo/pkg/action"
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
@@ -41,7 +40,7 @@ func (a *App) actionDialogView(c *ui.Context, tk *theme.Tokens) {
 		return
 	}
 	ui.Modal(c.Key("action-dialog"), &dl.open, func() {
-		ui.Column(c).Width(480).MaxHeight(640).Gap(14).Children(func() {
+		ui.Column(c).Width(cond[float32](dl.verb == actRollback, 820, 480)).MaxHeight(cond[float32](dl.verb == actRollback, 760, 640)).Gap(14).Children(func() {
 			if dl.verb == actScale {
 				dl.parseReplicas()
 			}
@@ -63,6 +62,10 @@ func (a *App) actionDialogView(c *ui.Context, tk *theme.Tokens) {
 					btn.Background(tk.Error).Border(1, tk.Error)
 				}
 				if btn.Clicked() {
+					if dl.verb == actRollback {
+						a.reviewRollback(dl)
+						return
+					}
 					a.runAction(dl)
 				}
 			})
@@ -93,7 +96,7 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 	t := dl.target()
 	switch dl.verb {
 	case actDelete:
-		return "Delete " + t + "?", "Delete", true
+		return "Delete " + t + "?", cond(dl.force, "Force Delete", "Delete"), true
 	case actScale:
 		if dl.replicas < 0 {
 			return "Scale " + t, "Scale", false
@@ -103,9 +106,9 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 		return "Restart " + t + "?", "Restart", false
 	case actRollback:
 		if dl.revision > 0 {
-			return "Roll back " + t, fmt.Sprintf("Roll back to %d", dl.revision), false
+			return "Revisions · " + dl.name, fmt.Sprintf("Roll back to %d", dl.revision), false
 		}
-		return "Roll back " + t, "Roll back", false
+		return "Revisions · " + dl.name, "Roll back", false
 	case actPause:
 		return "Pause the rollout of " + t + "?", "Pause", false
 	case actResume:
@@ -131,6 +134,8 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 		return cnpgDialogReady(dl)
 	}
 	switch dl.verb {
+	case actDelete:
+		return !dl.cascadeLoading
 	case actScale:
 		return dl.replicas >= 0
 	case actRollback:
@@ -157,10 +162,7 @@ func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 	say := func(s string) { ui.Text(c, s).TextColor(tk.TextSecondary) }
 	switch dl.verb {
 	case actDelete:
-		say("Kubernetes deletes it in the background, with its dependents. If it changed since you opened it, it is not deleted.")
-		if dl.item.Kind == "Backup" && dl.item.Group == veleroGroup {
-			say("This deletes only the Backup object. Its files stay in the bucket, and Velero’s backup sync recreates the object from them; use Delete backup to delete the backup itself.")
-		}
+		a.deleteBody(c, a.pal(), dl)
 	case actScale:
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "Replicas")
@@ -175,6 +177,9 @@ func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 		say("Pods are replaced one by one, as the update strategy says. Refused if the workload changed since you opened it.")
 	case actRollback:
 		a.revisionList(c, tk, dl)
+		if len(dl.revisions) > 1 {
+			a.revisionDiff(c, a.pal(), dl)
+		}
 	case actPause:
 		say("Changes to the pod template stop rolling out until you resume.")
 	case actResume:
@@ -200,7 +205,7 @@ func (a *App) revisionList(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 		ui.Text(c, "There is no earlier revision to roll back to.").TextColor(tk.TextSecondary)
 		return
 	}
-	ui.Scroll(c).MaxHeight(320).Children(func() {
+	ui.Scroll(c).MaxHeight(240).Children(func() {
 		ui.Column(c).Gap(2).Children(func() {
 			for i, r := range dl.revisions {
 				row := ui.ButtonBase(c.Key(i)).Label(fmt.Sprintf("Revision %d", r.Number)).Row().Gap(10).Padding(8).AlignItems(ui.Center).
@@ -221,7 +226,7 @@ func (a *App) revisionList(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 					}
 				})
 				if row.Clicked() && !r.IsCurrent {
-					dl.revision = r.Number
+					dl.chooseRevision(r.Number)
 				}
 			}
 		})
@@ -273,67 +278,6 @@ func (a *App) drainPlanView(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 				})
 			}
 		})
-	})
-}
-
-// yamlTab is the YAML, read-only, or being edited and reviewed.
-func (a *App) yamlTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
-	ed := d.edit
-	ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Row(c).Shrink(0).Padding(4, 16, 8, 16).Gap(8).AlignItems(ui.Center).Children(func() {
-			switch {
-			case ed == nil:
-				if d.item.Kind == "Secret" {
-					ui.Text(c, "Secret values are hidden here, so a Secret is not edited from this view.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-				} else if d.item.Kind != "Event" && action.Button(c.Key("edit"), "Edit", action.ButtonProps{Size: theme.Small}).Clicked() {
-					a.startEdit()
-				}
-			case ed.review == nil:
-				ui.Text(c, "Editing: changes are reviewed by a server dry run before they apply.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Grow(1)
-				if action.Button(c.Key("review"), "Review changes", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Disabled(ed.busy).Clicked() {
-					a.reviewEdit()
-				}
-				if action.Button(c.Key("cancel-edit"), "Cancel", action.ButtonProps{Size: theme.Small}).Clicked() {
-					a.cancelEdit()
-				}
-			default:
-				changed := ed.code.Buffer.String() != ed.reviewed
-				ui.Text(c, "Review: what the server would store, against what it stores now.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Grow(1)
-				if action.Button(c.Key("apply"), "Apply", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).
-					Disabled(ed.busy || changed || !reviewAccepted(ed.review)).Clicked() {
-					a.applyEdit()
-				}
-				if action.Button(c.Key("back"), "Back to editing", action.ButtonProps{Size: theme.Small}).Disabled(ed.busy).Clicked() {
-					ed.review = nil
-				}
-				if action.Button(c.Key("cancel-edit"), "Cancel", action.ButtonProps{Size: theme.Small}).Disabled(ed.busy).Clicked() {
-					a.cancelEdit()
-				}
-			}
-			if ed != nil && ed.busy {
-				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-			}
-		})
-		if ed != nil && ed.err != nil {
-			ui.Box(c).Shrink(0).PaddingX(16).PaddingBottom(8).Children(func() {
-				title := "Nothing was changed"
-				if IsContextChanged(ed.err) {
-					title = "The cluster changed since this view loaded"
-				}
-				feedback.Alert(c, title, feedback.AlertProps{Type: feedback.Error, Description: ed.err.Error(), Selectable: true})
-			})
-		}
-		switch {
-		case ed == nil:
-			editor.View(c.Key("yaml-view"), d.code).Grow(1).Basis(0).MinHeight(0).FillWidth()
-		case ed.review == nil:
-			editor.View(c.Key("yaml-edit"), ed.code).Grow(1).Basis(0).MinHeight(0).FillWidth()
-		default:
-			reviewSummary(c, tk, ed.review)
-			if ed.reviewCode != nil {
-				editor.View(c.Key("yaml-review"), ed.reviewCode).Grow(1).Basis(0).MinHeight(0).FillWidth()
-			}
-		}
 	})
 }
 

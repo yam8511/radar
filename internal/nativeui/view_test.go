@@ -487,7 +487,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		write(map[string]any{"changed": true, "restartedAt": "now"})
 	case p == "/api/workloads/deployments/default/web/revisions":
-		write([]any{map[string]any{"number": 2, "image": "web:2", "isCurrent": true}, map[string]any{"number": 1, "image": "web:1"}})
+		write([]any{map[string]any{"number": 2, "image": "web:2", "isCurrent": true, "template": "spec:\n  image: web:2\n"}, map[string]any{"number": 1, "image": "web:1", "template": "spec:\n  image: web:1\n"}})
 	case p == "/api/workloads/deployments/default/web/rollback":
 		write(map[string]any{"message": "ok"})
 	case p == "/api/resources/nodes/n1":

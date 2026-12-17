@@ -19,6 +19,12 @@ func (a *App) createView(c *ui.Context, tk *theme.Tokens) {
 	}
 	p := a.pal()
 	title := "Create " + d.item.Kind
+	if d.copyOf != "" {
+		title = "Duplicate " + d.item.Kind + " " + d.copyOf
+	}
+	if d.review == nil {
+		a.follow(d.assist)
+	}
 	open := overlayDialog(c.Key("create-dialog"), p, title, cond[float32](d.review != nil, 1100, 760), func(_ ui.Element, close func()) {
 		ui.Row(c).Padding(14, 20).Gap(12).AlignItems(ui.Center).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 			ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Text).Grow(1)
@@ -69,7 +75,7 @@ func (a *App) createView(c *ui.Context, tk *theme.Tokens) {
 			if a.settingsButton(c.Key("cancel"), "Cancel", setSecondary, d.busy) {
 				close()
 			}
-			if a.settingsButton(c.Key("review"), "Review", setBrand, d.busy || d.pending != nil) {
+			if a.settingsButton(c.Key("review"), "Review", setBrand, d.busy || d.pending != nil || len(d.assist.errors) > 0) {
 				a.reviewCreate(d)
 			}
 		})
@@ -133,10 +139,14 @@ func (a *App) createEditor(c *ui.Context, p *palette, d *createDialog, height fl
 				d.pending = nil
 			}
 			if a.settingsButton(c.Key("take"), "Replace", setBrand, false) {
-				d.take(f)
+				a.takeFile(d, f)
 			}
 		})
 	}
+	if d.copyOf != "" {
+		small(c, "Change the name or the namespace: this is a copy of "+d.copyOf+".", p.Text2)
+	}
+	a.yamlErrors(c, p, d.assist)
 	ui.Box(c).Height(height).Shrink(1).MinHeight(120).Radius(8).Border(1, p.Border).Clip().Children(func() {
 		editor.View(c.Key("create-yaml"), d.code).Fill()
 	})

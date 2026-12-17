@@ -76,6 +76,7 @@ func actionsFor(d *detailState) []actionItem {
 		}
 		out = append(out, actionItem{Verb: actDrain, Label: "Drain", Danger: true})
 	}
+	out = append(out, extraActions(d)...)
 	out = append(out, veleroActions(d)...)
 	out = append(out, cnpgActions(d)...)
 	del := actionItem{Verb: actDelete, Label: "Delete", Danger: true}
@@ -106,6 +107,15 @@ type actionDialog struct {
 	revLoaded bool
 	revErr    error
 	revision  int64
+	revBase   int64
+	revDiff   *editor.DiffState
+	revSame   bool
+
+	force          bool
+	cascade        *CascadePreview
+	cascadeErr     error
+	cascadeLoading bool
+	cascadeOpen    map[string]bool
 
 	reviewed *reviewedDialog
 	velero   *veleroDialog
@@ -133,6 +143,13 @@ func (a *App) chooseAction(verb string) {
 		a.startEdit()
 		return
 	}
+	if verb == actImages {
+		a.openImages(d)
+		return
+	}
+	if a.chooseReviewed(d, verb) {
+		return
+	}
 	dl := &actionDialog{
 		verb: verb, item: d.item, namespace: d.namespace, name: d.name, open: true,
 		uid:     str(d.read.Resource, "metadata", "uid"),
@@ -143,6 +160,8 @@ func (a *App) chooseAction(verb string) {
 		n, _ := num(d.read.Resource, "spec", "replicas")
 		dl.replicas = float64(n)
 		dl.replicasText = strconv.FormatInt(n, 10)
+	case actDelete:
+		a.loadCascade(dl)
 	case actRollback:
 		a.loadRevisions(dl)
 	case actDrain:
@@ -200,7 +219,7 @@ func (a *App) runAction(dl *actionDialog) {
 				if IsContextChanged(err) {
 					a.refreshCluster()
 				}
-				if dl.verb == actDelete && errorStatus(err) == http.StatusConflict {
+				if dl.verb == actDelete && !dl.force && errorStatus(err) == http.StatusConflict {
 					a.rebindDelete(dl)
 				}
 				log.Printf("[nativeui] %s %s failed: %v", dl.verb, dl.target(), err)
@@ -244,7 +263,13 @@ func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 	}
 	switch dl.verb {
 	case actDelete:
-		res, err := c.Delete(ctx, dl.item, dl.namespace, dl.name, dl.uid, dl.version)
+		var res DeleteResult
+		var err error
+		if dl.force {
+			res, err = a.forceDelete(ctx, dl)
+		} else {
+			res, err = c.Delete(ctx, dl.item, dl.namespace, dl.name, dl.uid, dl.version)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -264,8 +289,6 @@ func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 			return dl.target() + " was already restarting", nil
 		}
 		return "Restarted " + dl.target(), nil
-	case actRollback:
-		return fmt.Sprintf("Rolling %s back to revision %d", dl.target(), dl.revision), c.Rollback(ctx, dl.item, dl.namespace, dl.name, dl.revision)
 	case actPause, actResume:
 		paused := dl.verb == actPause
 		word := map[bool]string{true: "Paused", false: "Resumed"}[paused]
@@ -316,13 +339,20 @@ func drainSummary(target string, r DrainResult) string {
 type editState struct {
 	code *editor.State
 	base string
+	// force takes over fields other managers own. On at first: the whole live
+	// object is sent back, so any field Helm or a controller owns would clash.
+	force  bool
+	assist *yamlAssist
 
-	busy bool
-	err  error
+	busy    bool
+	err     error
+	details bool
 
-	review     *Preview
-	reviewed   string // the text the review is of
-	reviewCode *editor.State
+	review        *Preview
+	reviewed      string // the text the review is of
+	reviewedForce bool
+	reviewCode    *editor.State
+	moved         bool // the object changed after the review that was refused
 }
 
 // EditableYAML is the object as the user edits it: with its apiVersion and
@@ -350,8 +380,11 @@ func EditableYAML(obj map[string]any, item KindItem) (string, error) {
 
 func (a *App) startEdit() {
 	d := a.detail
-	if d == nil || d.item.Kind == "Secret" {
+	if d == nil {
 		return
+	}
+	if isSecret(d.item) && !d.plain {
+		a.showPlain(d, true)
 	}
 	text, err := EditableYAML(d.read.Resource, d.item)
 	if err != nil {
@@ -362,8 +395,9 @@ func (a *App) startEdit() {
 	buf.SetLanguage(editor.LanguageFor("resource.yaml"))
 	d.edit = &editState{
 		code: &editor.State{Buffer: buf, DiffBase: editor.NewBuffer(text)},
-		base: text,
+		base: text, force: true,
 	}
+	d.edit.assist = a.assistYAML(d.edit.code)
 	d.tab = tabYAML
 }
 
@@ -380,10 +414,10 @@ func (a *App) reviewEdit() {
 		return
 	}
 	ed := d.edit
-	text := ed.code.Buffer.String()
+	text, opts := ed.code.Buffer.String(), applyOptions{force: ed.force}
 	ed.busy, ed.err = true, nil
 	go func() {
-		p, err := a.client.PreviewApply(context.Background(), text)
+		p, err := a.client.PreviewYAML(context.Background(), text, opts)
 		a.post(func() {
 			if d.edit != ed {
 				return
@@ -393,14 +427,7 @@ func (a *App) reviewEdit() {
 				ed.err = err
 				return
 			}
-			ed.review, ed.reviewed = &p, text
-			ed.reviewCode = nil
-			if len(p.Documents) > 0 {
-				doc := p.Documents[0]
-				buf := editor.NewBuffer(doc.PredictedYAML)
-				buf.SetLanguage(editor.LanguageFor("resource.yaml"))
-				ed.reviewCode = &editor.State{Buffer: buf, ReadOnly: true, DiffBase: editor.NewBuffer(doc.BaselineYAML)}
-			}
+			ed.takeReview(p, text, opts.force)
 		})
 	}()
 }
@@ -430,9 +457,9 @@ func (a *App) applyEdit() {
 		return
 	}
 	ed.busy, ed.err = true, nil
-	text, review := ed.reviewed, *ed.review
+	text, review, opts := ed.reviewed, *ed.review, applyOptions{force: ed.reviewedForce}
 	go func() {
-		res, err := a.client.Apply(context.Background(), text, review)
+		res, err := a.client.ApplyYAML(context.Background(), text, review, opts)
 		a.post(func() {
 			if d.edit != ed {
 				return
@@ -442,7 +469,9 @@ func (a *App) applyEdit() {
 				ed.err = err
 				if IsContextChanged(err) {
 					a.refreshCluster()
+					return
 				}
+				a.refreshEditReview(d, ed, err)
 				return
 			}
 			d.edit = nil

@@ -95,6 +95,10 @@ type App struct {
 	dlg         *actionDialog
 	bulk        *bulkAction
 	creating    *createDialog
+	setImage    *imagesDialog
+	files       *filesDialog
+	debug       *debugDialog
+	forwardMenu bool
 	actionsOpen bool
 	forwards    []PortForward
 	diag        diagnosticsDialog
@@ -130,6 +134,10 @@ type App struct {
 	// Platform is what the About dialog says this build runs on.
 	Platform string
 	SaveText func(name, text string) (string, error)
+
+	// PickFile asks for a local file to upload. The path is empty when the
+	// user closed the dialog.
+	PickFile func() (path string, err error)
 	// PinPort saves the port the server listens on, so the MCP address stays
 	// the same across launches; PinnedPort is the one saved when it started.
 	PinPort    func(port int) error
@@ -168,7 +176,10 @@ type App struct {
 
 	dock dock
 	// localShell is whether Radar opens shells on this machine.
-	localShell  bool
+	localShell bool
+	// webServed is whether the server also serves the web UI, which a copied
+	// link opens.
+	webServed   bool
 	powershell  bool // the local shell is Windows PowerShell
 	mcpReadOnly bool // the MCP server offers only its read-only tools
 
@@ -211,6 +222,9 @@ type detailState struct {
 	cost    *objectCost
 	graph   *topoView
 	history *objectHistory
+	secret  *secretView
+	// plain shows a Secret in the YAML tab with its values.
+	plain bool
 }
 
 func (d *detailState) key() string {
@@ -299,6 +313,10 @@ func (a *App) Start(ctx context.Context) {
 		a.loadWhatsNew()
 		a.loadNudges()
 	})
+	go func() {
+		served := a.client.ServesWeb(ctx)
+		a.post(func() { a.webServed = served })
+	}()
 	go a.watch(ctx)
 	go func() {
 		t := time.NewTicker(30 * time.Second)
@@ -529,7 +547,7 @@ func (a *App) loadDetail() {
 				d.tab = tabOverview
 			}
 			a.refreshTab()
-			if text := ToYAML(read.Resource, d.item.Kind); text != d.code.Buffer.String() {
+			if text := d.yamlText(); text != d.code.Buffer.String() {
 				d.code.Buffer.Set(text)
 			}
 			if d.tab == tabAccess {

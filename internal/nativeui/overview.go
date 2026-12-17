@@ -52,8 +52,12 @@ func Overview(obj map[string]any, kind string, now time.Time) []Section {
 	case "ConfigMap":
 		out = append(out, keysSection("Data", obj, "data", "binaryData"))
 	case "Secret":
-		s := keysSection("Data", obj, "data", "stringData")
-		s.Fields = append([]Field{{Label: "Type", Value: str(obj, "type")}}, s.Fields...)
+		s := keysSection("Secret", obj, "data", "stringData")
+		s.Fields = append([]Field{{Label: "Type", Value: firstNonEmpty(str(obj, "type"), "Opaque")}}, s.Fields...)
+		if fixed, _ := dig(obj, "immutable").(bool); fixed {
+			s.Fields = append(s.Fields, Field{Label: "Immutable", Value: "Yes"})
+		}
+		s.Tags = nil // listed with their values
 		out = append(out, s)
 	case "Job":
 		out = append(out, jobSection(obj))

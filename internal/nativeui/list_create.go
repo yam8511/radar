@@ -26,6 +26,9 @@ type createDialog struct {
 	base string // what the editor started with
 	file string
 	opts applyOptions
+	// copyOf is the object this starts as a copy of.
+	copyOf string
+	assist *yamlAssist
 
 	busy bool
 	err  error
@@ -50,9 +53,12 @@ func yamlBuffer(text string) *editor.Buffer {
 	return buf
 }
 
-func (a *App) startCreate(item KindItem) {
-	text := skeletonYAML(item)
-	a.creating = &createDialog{item: item, base: text, code: &editor.State{Buffer: yamlBuffer(text)}}
+func (a *App) startCreate(item KindItem) { a.startCreateWith(item, skeletonYAML(item)) }
+
+func (a *App) startCreateWith(item KindItem, text string) {
+	d := &createDialog{item: item, base: text, code: &editor.State{Buffer: yamlBuffer(text)}}
+	d.assist = a.assistYAML(d.code)
+	a.creating = d
 }
 
 const maxYAMLFile = 6 << 20 // what the server takes
@@ -93,13 +99,14 @@ func (a *App) importYAML(d *createDialog) {
 				d.pending = f
 				return
 			}
-			d.take(f)
+			a.takeFile(d, f)
 		})
 	}()
 }
 
-func (d *createDialog) take(f *pickedFile) {
+func (a *App) takeFile(d *createDialog, f *pickedFile) {
 	d.code = &editor.State{Buffer: yamlBuffer(f.text)}
+	d.assist = a.assistYAML(d.code)
 	d.base, d.file, d.pending = f.text, f.name, nil
 }
 
