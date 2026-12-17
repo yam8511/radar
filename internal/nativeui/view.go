@@ -67,6 +67,10 @@ func (a *App) View(c *ui.Context) {
 		a.aiConsentDialog(c, tk)
 		a.mcpDialogView(c, tk)
 		a.settingsDialogView(c)
+		a.whatsNewView(c)
+		a.aboutView(c)
+		a.helpView(c)
+		a.diagnosticsView(c)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

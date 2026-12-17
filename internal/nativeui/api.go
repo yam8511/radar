@@ -436,21 +436,6 @@ func (c *Client) AvailablePorts(ctx context.Context, typ, namespace, name string
 	return out.Ports, err
 }
 
-// StartPortForward forwards a pod's or a service's port to a free local port
-// on 127.0.0.1. The listener stays on loopback: this window never offers to
-// expose a cluster port to the network.
-func (c *Client) StartPortForward(ctx context.Context, namespace, pod, service string, port int) (PortForward, error) {
-	var out PortForward
-	err := c.send(ctx, http.MethodPost, "/portforwards", nil, map[string]any{
-		"namespace": namespace, "podName": pod, "serviceName": service, "podPort": port,
-	}, &out)
-	return out, err
-}
-
-func (c *Client) StopPortForward(ctx context.Context, id string) error {
-	return c.do(ctx, http.MethodDelete, "/portforwards/"+url.PathEscape(id), nil, nil)
-}
-
 // Capabilities is the part of GET /api/capabilities the window acts on.
 type Capabilities struct {
 	Exec          bool `json:"exec"`

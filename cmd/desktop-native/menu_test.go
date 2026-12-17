@@ -75,13 +75,6 @@ func TestMenuPerPlatform(t *testing.T) {
 	}
 }
 
-func TestAboutOptions(t *testing.T) {
-	o := aboutOptions("v1.2.3")
-	if o.ApplicationName != "Radar" || o.ApplicationVersion != "1.2.3" || !strings.Contains(o.Credits, aboutTagline) {
-		t.Errorf("about = %+v", o)
-	}
-}
-
 func TestCheckForUpdatesInTheMenu(t *testing.T) {
 	updates := &mygo.MenuItem{Label: "Check for Updates…"}
 	for _, goos := range []string{"darwin", "windows", "linux"} {

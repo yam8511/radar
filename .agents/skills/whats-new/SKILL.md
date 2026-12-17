@@ -35,6 +35,9 @@ ownership, the marketing changelog skill, and mandatory worktree cleanup.
   acknowledgement, preview parameters, and local/shared/cloud behavior.
 - `WhatsNew.test.ts` and `WhatsNewDialog.test.tsx` in that directory: pure
   composition and rendered-dialog regression coverage.
+- `internal/nativeui/whatsnew.json`: the native desktop's copy of the catalog.
+  After changing `releaseNotes.ts`, run `node scripts/gen-native-whats-new.mjs`;
+  `TestWhatsNewMatchesTheWebUI` fails until the two agree.
 - `scripts/check-whats-new.sh`: release-entry gate. A passing gate proves that
   an entry exists, not that its copy is accurate or that it auto-opens.
 - `DESIGN.md` for UI changes. Read `internal/server/whats_new.go` and the API

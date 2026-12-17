@@ -168,6 +168,7 @@ func (a *App) navRail(c *ui.Context, tk *theme.Tokens) {
 		})
 		ui.Column(c).Gap(2).PaddingX(8).PaddingTop(4).
 			BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
+			a.whatsNewRow(c, p)
 			if a.OpenURL != nil && a.railRow(c.Key("rail:community"), p, slackIcon, "Community", false) {
 				if err := a.OpenURL(communityURL); err != nil {
 					log.Printf("[nativeui] Failed to open %s: %v", communityURL, err)
@@ -278,9 +279,7 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 			} else if a.iconButton(c.Key("refresh"), lucide.RefreshCw(), "Refresh", p.Text2) {
 				a.Refresh()
 			}
-			if note := forwardsNote(a.forwards); note != "" {
-				ui.Text(c, note).FontSize(11).TextColor(p.Text3).SingleLine()
-			}
+			a.forwardsButton(c)
 		})
 		a.omnibarField(c)
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -301,6 +300,12 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 			}
 			if a.iconButton(c.Key("theme"), icon, label, ui.Color{}) {
 				a.setDark(!a.shell.dark)
+			}
+			if a.iconButton(c.Key("help"), lucide.CircleQuestionMark(), "Keyboard shortcuts (?)", ui.Color{}) {
+				a.helpOpen = true
+			}
+			if a.iconButton(c.Key("diagnostics"), lucide.Bug(), "Report a bug / Diagnostics", ui.Color{}) {
+				a.openDiagnostics()
 			}
 			ui.Text(c, "v"+trimV(a.version)).FontSize(11).TextColor(p.TextDisabled).Font(fontMono)
 		})

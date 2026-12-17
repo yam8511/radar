@@ -233,7 +233,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/portforwards" && r.Method == http.MethodPost:
 		var req map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		fwd := map[string]any{"id": "pf-1", "namespace": req["namespace"], "podName": req["podName"], "podPort": req["podPort"], "localPort": 50123, "status": "running", "listenAddress": "127.0.0.1"}
+		fwd := map[string]any{"id": "pf-1", "namespace": req["namespace"], "podName": req["podName"], "podPort": req["podPort"], "localPort": 50123, "status": "running", "listenAddress": req["listenAddress"]}
+		if port, ok := req["localPort"]; ok {
+			fwd["localPort"] = port
+		}
 		f.forwards = append(f.forwards, fwd)
 		write(fwd)
 	case strings.HasPrefix(p, "/api/portforwards/") && r.Method == http.MethodDelete:
@@ -767,7 +770,7 @@ func TestPortsTabForwardsAndStops(t *testing.T) {
 		t.Fatalf("%v; texts %q", err, h.tt.Texts())
 	}
 	h.settle()
-	if !h.tt.HasText("http://localhost:50123") || !h.tt.HasText("1 port forward") {
+	if !h.tt.HasText("http://localhost:50123") || !h.tt.HasText("Port Forwards") {
 		t.Fatalf("forward not shown; texts %q", h.tt.Texts())
 	}
 	if err := h.tt.Click("Open http://localhost:50123"); err != nil {
@@ -780,7 +783,7 @@ func TestPortsTabForwardsAndStops(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
-	if len(h.app.forwards) != 0 || h.tt.HasText("1 port forward") || !h.tt.HasText("Forward 8080") {
+	if len(h.app.forwards) != 0 || h.tt.HasText("Port Forwards") || !h.tt.HasText("Forward 8080") {
 		t.Fatalf("forward still shown; texts %q", h.tt.Texts())
 	}
 	h.api.mu.Lock()

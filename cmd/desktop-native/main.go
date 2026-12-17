@@ -149,6 +149,8 @@ func main() {
 	}
 	state := nativeui.New(client, version, post)
 	state.OpenURL = mygo.Shell.OpenExternal
+	state.CheckForUpdates = updater.CheckForUpdates
+	state.Platform = platformLabel(runtime.GOOS, runtime.GOARCH)
 	state.PinnedPort = fileCfg.PortOr(0)
 	state.PinPort = func(port int) error {
 		_, err := config.Update(func(c *config.Config) { c.Port = port })
@@ -185,7 +187,7 @@ func main() {
 				log.Printf("Failed to open %s: %v", url, err)
 			}
 		},
-		about:   func() { mygo.App.ShowAboutPanel(aboutOptions(version)) },
+		about:   func() { post(state.OpenAbout) },
 		updates: updater.MenuItem(),
 	})))
 	mygo.App.OnSecondInstance(func([]string, string) {

@@ -89,6 +89,12 @@ type App struct {
 	dlg         *actionDialog
 	actionsOpen bool
 	forwards    []PortForward
+	diag        diagnosticsDialog
+	about       aboutDialog
+	whatsNew    whatsNewDialog
+	helpOpen    bool
+	fwd         forwardsPanel
+	fwdSeq      int
 
 	shell shellState
 
@@ -105,7 +111,11 @@ type App struct {
 	notice string
 
 	// Set by the program that shows the window; nil in tests.
-	OpenURL  func(url string) error
+	OpenURL func(url string) error
+	// CheckForUpdates asks the updater for a new version, nil without one.
+	CheckForUpdates func()
+	// Platform is what the About dialog says this build runs on.
+	Platform string
 	SaveText func(name, text string) (string, error)
 	// PinPort saves the port the server listens on, so the MCP address stays
 	// the same across launches; PinnedPort is the one saved when it started.
@@ -230,6 +240,7 @@ func (a *App) Start(ctx context.Context) {
 			a.page = pageHome
 		}
 		a.loadScope(true)
+		a.loadWhatsNew()
 	})
 	go a.watch(ctx)
 	go func() {
@@ -242,6 +253,7 @@ func (a *App) Start(ctx context.Context) {
 			case <-t.C:
 				a.post(func() {
 					a.refreshConnection()
+					a.refreshForwards()
 					if a.conn.State == "connected" && !a.switching() {
 						a.reloadList()
 					}
@@ -262,6 +274,7 @@ func (a *App) selectedNamespaces() []string {
 // the API serves.
 func (a *App) refreshCluster() {
 	a.refreshConnection()
+	a.refreshForwards()
 	a.clusterGen++
 	gen := a.clusterGen
 	go func() {

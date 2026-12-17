@@ -202,6 +202,9 @@ func (a *App) globalShortcuts(c *ui.Context) {
 		a.omni.show(a, c.Now())
 		a.omni.input.SelectAll(c)
 	}
+	if !inShell && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD) {
+		a.openDiagnostics()
+	}
 	if c.FocusTakesText() || inShell {
 		a.chordAt = time.Time{}
 		return
@@ -236,6 +239,9 @@ func (a *App) globalShortcuts(c *ui.Context) {
 	}
 	if c.Shortcut(0, ui.KeyT) {
 		a.setDark(!a.shell.dark)
+	}
+	if c.Shortcut(ui.Shift, ui.KeySlash) {
+		a.helpOpen = true
 	}
 }
 
@@ -284,6 +290,12 @@ func (a *App) omniCommands() []omniCommand {
 		omniCommand{id: "ns-all", label: "All Namespaces", category: catNamespaces, run: func() { a.setNamespaces(nil) }},
 		omniCommand{id: "action-theme", label: "Toggle Theme", category: catActions, icon: lucide.Sun(), shortcut: "t", run: func() { a.setDark(!a.shell.dark) }},
 	)
+	if a.notesAvailable() {
+		out = append(out, omniCommand{
+			id: "action-whats-new", label: "What's new", category: catActions, icon: lucide.Megaphone(),
+			terms: []string{"release notes", "changelog", "updates", "new features"}, run: a.openWhatsNew,
+		})
+	}
 	if a.OpenURL != nil {
 		out = append(out, omniCommand{
 			id: "action-community", label: "Radar community on Slack", category: catActions, icon: slackIcon,
@@ -295,7 +307,10 @@ func (a *App) omniCommands() []omniCommand {
 			},
 		})
 	}
-	return out
+	return append(out, omniCommand{
+		id: "action-diagnostics", label: "Diagnostics", category: catActions, icon: lucide.Stethoscope(),
+		terms: []string{"debug", "health", "status", "snapshot"}, run: a.openDiagnostics,
+	})
 }
 
 // searchableKinds are the kinds the API lists, each once; the sidebar's own

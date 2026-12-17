@@ -161,7 +161,7 @@ func (a *App) portsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	}
 	ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(8, 16, 24, 16).Gap(4).Children(func() {
-			ui.Text(c, "Forwards listen on 127.0.0.1 only, on a free local port.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
+			a.listenPicker(c, &pv.network)
 			for i, p := range pv.ports {
 				fwd, running := a.forwardFor(d, p.Port)
 				ui.Row(c.Key(i)).Padding(8, 0).Gap(10).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(tk.BorderSecondary).Children(func() {
@@ -188,7 +188,7 @@ func (a *App) portsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 						feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
 					case !tcp:
 						// Kubernetes forwards TCP only.
-						ui.Text(c, "TCP only").FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
+						ui.Text(c, "UDP and SCTP can't be forwarded").FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
 					case running:
 						if action.Button(c.Key("stop"), "Stop", action.ButtonProps{Size: theme.Small}).Clicked() {
 							a.stopForward(fwd.ID)
@@ -202,21 +202,4 @@ func (a *App) portsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			}
 		})
 	})
-}
-
-// forwardsNote is the status bar's count of running forwards.
-func forwardsNote(fwds []PortForward) string {
-	n := 0
-	for _, f := range fwds {
-		if f.Status == "running" {
-			n++
-		}
-	}
-	switch n {
-	case 0:
-		return ""
-	case 1:
-		return "1 port forward"
-	}
-	return fmt.Sprintf("%d port forwards", n)
 }

@@ -1,14 +1,9 @@
 package main
 
 import (
-	"runtime"
-	"strings"
-
 	"github.com/egoist/mygo"
 	"github.com/skyhook-io/radar/internal/nativeui"
 )
-
-const aboutTagline = "The open-source Kubernetes UI, by Skyhook"
 
 // menuActions is what the menu asks of the window. Each runs on the main
 // thread; window state changes go through the window's update queue.
@@ -98,12 +93,4 @@ func platformLabel(goos, goarch string) string {
 		name = goos
 	}
 	return name + " · " + goarch
-}
-
-func aboutOptions(version string) mygo.AboutPanelOptions {
-	return mygo.AboutPanelOptions{
-		ApplicationName:    "Radar",
-		ApplicationVersion: strings.TrimPrefix(version, "v"),
-		Credits:            aboutTagline + "\n" + platformLabel(runtime.GOOS, runtime.GOARCH) + "\nradarhq.io",
-	}
 }

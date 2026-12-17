@@ -2,7 +2,7 @@ package nativeui
 
 import (
 	"context"
-	"log"
+
 	"slices"
 	"strconv"
 )
@@ -84,6 +84,8 @@ type portsView struct {
 	err    error
 	loaded bool
 	busy   map[int]bool
+	// network starts forwards that other machines can reach.
+	network bool
 }
 
 func (a *App) loadPorts() {
@@ -111,20 +113,6 @@ func (a *App) loadPorts() {
 	}()
 }
 
-func (a *App) refreshForwards() {
-	go func() {
-		fwds, err := a.client.PortForwards(context.Background())
-		if err != nil && !IsUnavailable(err) {
-			log.Printf("[nativeui] Failed to list port forwards: %v", err)
-		}
-		a.post(func() {
-			if err == nil {
-				a.forwards = fwds
-			}
-		})
-	}()
-}
-
 // forwardFor is the running forward of this object's port, if any.
 func (a *App) forwardFor(d *detailState, port int) (PortForward, bool) {
 	for _, f := range a.forwards {
@@ -148,30 +136,17 @@ func (a *App) startForward(port int) {
 	}
 	pv := d.ports
 	pv.busy[port] = true
-	pod, svc := d.name, ""
+	req := PortForwardRequest{Namespace: d.namespace, PodName: d.name, PodPort: port, ListenAddress: cond(pv.network, listenNetwork, listenLocal)}
 	if d.item.Kind == "Service" {
-		pod, svc = "", d.name
+		req.PodName, req.ServiceName = "", d.name
 	}
 	go func() {
-		fwd, err := a.client.StartPortForward(context.Background(), d.namespace, pod, svc, port)
+		_, err := a.client.StartPortForward(context.Background(), req)
 		a.post(func() {
 			delete(pv.busy, port)
 			if err != nil {
 				a.toast = "Could not forward port " + strconv.Itoa(port) + ": " + err.Error()
 				return
-			}
-			a.notice = "Forwarding " + fwd.URL()
-			a.refreshForwards()
-		})
-	}()
-}
-
-func (a *App) stopForward(id string) {
-	go func() {
-		err := a.client.StopPortForward(context.Background(), id)
-		a.post(func() {
-			if err != nil {
-				a.toast = "Could not stop the port forward: " + err.Error()
 			}
 			a.refreshForwards()
 		})
