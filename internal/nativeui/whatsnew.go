@@ -230,7 +230,8 @@ func (a *App) loadWhatsNew() {
 		a.post(func() {
 			w := &a.whatsNew
 			w.state = &st
-			w.usage.status, w.usage.offered = usage, usage.Ask
+			w.usage.offered = usage.Ask
+			a.setUsageStatus(usage)
 			if st.Storage != "server" {
 				return
 			}
@@ -305,8 +306,7 @@ func (a *App) recordNotesSeen(version string) {
 
 // usageAskShown records that the question was on screen: the server asks
 // again only months later.
-func (a *App) usageAskShown() {
-	u := &a.whatsNew.usage
+func (a *App) usageAskShown(u *usageAsk) {
 	if u.recorded {
 		return
 	}
@@ -318,8 +318,7 @@ func (a *App) usageAskShown() {
 	}()
 }
 
-func (a *App) answerUsageAsk(on bool) {
-	u := &a.whatsNew.usage
+func (a *App) answerUsageAsk(u *usageAsk, on bool) {
 	u.busy, u.err = true, ""
 	go func() {
 		st, err := a.client.SetUsageData(context.Background(), on)
@@ -330,7 +329,8 @@ func (a *App) answerUsageAsk(on bool) {
 				u.err = "Could not save your answer: " + err.Error()
 				return
 			}
-			u.status, u.answer = st, &on
+			u.answer = &on
+			a.setUsageStatus(st)
 		})
 	}()
 }

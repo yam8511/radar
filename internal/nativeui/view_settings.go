@@ -57,6 +57,7 @@ func (a *App) settingsHeader(c *ui.Context, p *palette, d *settingsDialog) {
 			}
 			ui.Text(c, "Radar "+ver+" · by Skyhook").FontSize(11).TextColor(p.Text3)
 		})
+		a.settingsUpdateButton(c, p)
 		if action.ActionIcon(c.Key("settings-close"), lucide.X(), action.ActionIconProps{Title: "Close settings"}).Clicked() {
 			d.requestClose()
 		}

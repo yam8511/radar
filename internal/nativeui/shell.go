@@ -19,7 +19,8 @@ var radarIcon = ui.MustParseSVG(radarIconSVG)
 type shellState struct {
 	dark      bool
 	themePref string // "dark", "light", or "" when the user never chose
-	slim      bool   // the rail shows icons only
+	collapsed bool   // the user's choice to show the rail's icons only
+	narrow    bool   // the window has no room for the rail's labels
 
 	kindFilter        string
 	pinned            []PinnedKind
@@ -28,6 +29,25 @@ type shellState struct {
 	favoritesOpen     bool
 	integrationsOpen  map[string]bool
 	showEmpty         bool
+}
+
+func (s *shellState) slim() bool { return s.collapsed || s.narrow }
+
+// railNeeds is the window's width under which the rail shows icons only,
+// whatever the user chose.
+const railNeeds = 976
+
+// SetRailCollapsed restores the rail as an earlier run left it.
+func (a *App) SetRailCollapsed(on bool) { a.shell.collapsed = on }
+
+func (a *App) toggleRail() {
+	a.shell.collapsed = !a.shell.collapsed
+	if a.SaveRailCollapsed == nil {
+		return
+	}
+	if err := a.SaveRailCollapsed(a.shell.collapsed); err != nil {
+		log.Printf("[nativeui] Failed to keep the rail's state: %v", err)
+	}
 }
 
 func (s *shellState) themeChosen() bool { return s.themePref == "dark" || s.themePref == "light" }
@@ -149,7 +169,7 @@ const (
 func (a *App) navRail(c *ui.Context, tk *theme.Tokens) {
 	p := a.pal()
 	w := float32(railWide)
-	if a.shell.slim {
+	if a.shell.slim() {
 		w = railSlim
 	}
 	ui.Column(c.Key("rail")).Width(w).Shrink(0).Background(p.Sidebar).
@@ -178,14 +198,17 @@ func (a *App) navRail(c *ui.Context, tk *theme.Tokens) {
 				a.openSettings(settingsOverview)
 			}
 		})
+		if a.shell.narrow {
+			return
+		}
 		ui.Column(c).Gap(2).PaddingX(8).PaddingTop(4).PaddingBottom(8).
 			BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(0.5)).Children(func() {
 			icon, label := lucide.PanelLeftClose(), "Collapse"
-			if a.shell.slim {
+			if a.shell.slim() {
 				icon, label = lucide.PanelLeftOpen(), "Expand"
 			}
 			if a.railRow(c.Key("rail:collapse"), p, icon, label, false) {
-				a.shell.slim = !a.shell.slim
+				a.toggleRail()
 			}
 		})
 	})
@@ -203,7 +226,7 @@ func (a *App) brandRow(c *ui.Context, p *palette) {
 				Background(ui.RGBA(16, 185, 129, 0.10)).BorderWidth(1, 1, 1, 1).BorderColor(ui.RGBA(16, 185, 129, 0.20)).
 				Children(func() { ui.Image(c, radarIcon).Size(22, 22) })
 		})
-		if !a.shell.slim {
+		if !a.shell.slim() {
 			ui.Column(c).Children(func() {
 				ui.Text(c, "Radar").FontSize(15).FontWeight(600).TextColor(p.Text).LineHeight(1)
 				ui.Text(c, "BY SKYHOOK").FontSize(9).LetterSpacing(0.4).TextColor(p.Text3).PaddingTop(2)
@@ -229,14 +252,14 @@ func (a *App) railRow(c *ui.Context, p *palette, icon *ui.SVG, label string, cur
 		row.Background(p.Hover)
 		text, iconColor = p.Text, p.Text2
 	}
-	if a.shell.slim {
+	if a.shell.slim() {
 		row.Tooltip(label)
 	}
 	row.Children(func() {
 		ui.Row(c).Width(40).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).FontSize(18).TextColor(iconColor)
 		})
-		if !a.shell.slim {
+		if !a.shell.slim() {
 			ui.Text(c, label).FontSize(14).FontWeight(500).TextColor(text).SingleLine().PaddingRight(12)
 		}
 	})
@@ -283,9 +306,11 @@ func (a *App) topBar(c *ui.Context, tk *theme.Tokens) {
 		})
 		a.omnibarField(c)
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
+			a.starButton(c)
 			if a.iconButton(c.Key("ai"), lucide.Sparkles(), "AI investigations", p.AccentText) {
 				a.setKind(pageAI)
 			}
+			a.cloudButton(c)
 			if a.localShell {
 				// The shell is opened for a context, so there must be one.
 				ui.Box(c.Key("local-shell")).Opacity(cond[float32](a.context == "", 0.5, 1)).IgnoreInput(a.context == "").Children(func() {

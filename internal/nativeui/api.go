@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/skyhook-io/radar/internal/k8s"
 	"github.com/skyhook-io/radar/pkg/resourceapi"
 )
 
@@ -443,6 +444,9 @@ type Capabilities struct {
 	LocalTerminal bool `json:"localTerminal"`
 	// ConfigManagement is who owns Radar's settings: "local" or "operator".
 	ConfigManagement string `json:"configManagement"`
+	// CloudConnect is how this cluster can be connected to Radar Cloud, nil
+	// where there is nothing to offer.
+	CloudConnect *k8s.CloudConnectCapability `json:"cloudConnect"`
 }
 
 // Capabilities reads what Radar's settings and the cluster's RBAC allow in

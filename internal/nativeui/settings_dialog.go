@@ -587,6 +587,7 @@ func (a *App) setUsageData(d *settingsDialog, on bool) {
 			}
 			d.usage.gen++
 			d.usage.data, d.usage.ok, d.usage.loading, d.usage.err = st, true, false, nil
+			a.setUsageStatus(st)
 		})
 	}()
 }

@@ -39,6 +39,8 @@ const (
 	aiChoiceKey = "aiInvestigations"
 	recentsKey  = "recentResources"
 	copyKey     = "terminalCopyOnSelect"
+	railKey     = "navRailCollapsed"
+	nudgesKey   = "notices"
 )
 
 func main() {
@@ -171,6 +173,18 @@ func main() {
 		state.SetCopyOnSelect(copyOnSelect)
 	}
 	state.SaveCopyOnSelect = func(on bool) error { return preferences.Set(copyKey, on) }
+	var railCollapsed bool
+	if preferences.Get(railKey, &railCollapsed) {
+		state.SetRailCollapsed(railCollapsed)
+	}
+	state.SaveRailCollapsed = func(on bool) error { return preferences.Set(railKey, on) }
+	var notices nativeui.NudgeState
+	if preferences.Get(nudgesKey, &notices) {
+		state.SetNudgeState(notices)
+	}
+	state.SaveNudgeState = func(s nativeui.NudgeState) error { return preferences.Set(nudgesKey, s) }
+	state.SelfUpdateReady = func() bool { return updater.AvailableVersion() != "" }
+	state.FetchURL = fetchURL
 	state.SaveText = func(name, text string) (string, error) {
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{DefaultPath: name})
 		if err != nil || path == "" {

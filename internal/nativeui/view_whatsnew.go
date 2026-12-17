@@ -239,35 +239,21 @@ func (a *App) usageAskView(c *ui.Context, p *palette, readMore func()) {
 		return ui.Row(c.Key("usage")).Padding(14, 24).Gap(12).AlignItems(ui.Center).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
 	}
 	if u.answer != nil {
-		row().Children(func() {
-			ui.Icon(c, lucide.Check()).FontSize(14).TextColor(p.Accent)
-			ui.Text(c, cond(*u.answer, "Thanks.", "Nothing will be sent.")+" Change this any time in Settings > Privacy.").FontSize(12).TextColor(p.Text2)
-		})
+		row().Children(func() { usageAnswered(c, p, *u.answer) })
 		return
 	}
 	if !u.offered || u.status.State != usagedata.StateUndecided || !u.status.CanChange {
 		return
 	}
-	a.usageAskShown()
+	a.usageAskShown(u)
 	row().Children(func() {
 		ui.Box(c).Size(32, 32).Radius(8).Shrink(0).Center().Background(p.AccentMuted).Children(func() { ui.Icon(c, lucide.ChartColumn()).FontSize(16).TextColor(p.Accent) })
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, "Help improve Radar").FontSize(14).FontWeight(500).TextColor(p.Text)
-			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Anonymous, with no third-party trackers.").FontSize(12).TextColor(p.Text2)
-				if setLink(c, p, "what", "See what's sent", false) {
-					readMore()
-				}
-			})
-			if u.err != "" {
-				ui.Text(c, u.err).FontSize(12).TextColor(p.Error).Wrap()
-			}
-		})
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.usageBlurb(c, p, u, readMore) })
 		if a.settingsButton(c.Key("yes"), "Send usage stats", setSecondary, u.busy) {
-			a.answerUsageAsk(true)
+			a.answerUsageAsk(u, true)
 		}
 		if a.settingsButton(c.Key("no"), "No thanks", setSecondary, u.busy) {
-			a.answerUsageAsk(false)
+			a.answerUsageAsk(u, false)
 		}
 	})
 }

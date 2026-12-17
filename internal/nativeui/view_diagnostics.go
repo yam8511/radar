@@ -174,6 +174,9 @@ func (a *App) diagnosticsFooter(c *ui.Context, p *palette) {
 }
 
 func (a *App) openLink(url string) {
+	if a.OpenURL == nil {
+		return
+	}
 	if err := a.OpenURL(url); err != nil {
 		a.toast = "Could not open the browser: " + err.Error()
 	}

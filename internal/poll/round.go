@@ -85,3 +85,7 @@ func (q Question) hasOption(id string) bool {
 	}
 	return false
 }
+
+// RoundJSON is the round with its wording, for a window that shows it without
+// the web UI.
+func RoundJSON() []byte { return roundJSON }

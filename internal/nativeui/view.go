@@ -35,6 +35,8 @@ func (a *App) View(c *ui.Context) {
 	a.leaveTrafficFlows()
 	a.globalShortcuts(c)
 	a.windowActive(c.WindowActive())
+	w, _ := c.Size()
+	a.shell.narrow = w < railNeeds
 	screen := a.connectionScreen()
 	ui.Column(c).Fill().Background(a.pal().Base).Children(func() {
 		ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
@@ -71,6 +73,8 @@ func (a *App) View(c *ui.Context) {
 		a.aboutView(c)
 		a.helpView(c)
 		a.diagnosticsView(c)
+		a.cloudView(c)
+		a.nudgesView(c)
 		feedback.ToastHost(c, feedback.ToastHostProps{})
 	})
 }

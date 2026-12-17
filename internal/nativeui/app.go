@@ -92,6 +92,8 @@ type App struct {
 	diag        diagnosticsDialog
 	about       aboutDialog
 	whatsNew    whatsNewDialog
+	nudge       nudges
+	cloud       cloudDialog
 	helpOpen    bool
 	fwd         forwardsPanel
 	fwdSeq      int
@@ -125,6 +127,16 @@ type App struct {
 	SaveAIChoice func(AIChoice) error
 	// SaveRecents keeps the objects opened from the search box, by context.
 	SaveRecents func(map[string][]RecentResource) error
+
+	// SaveRailCollapsed keeps whether the left rail shows icons only.
+	SaveRailCollapsed func(bool) error
+	// SaveNudgeState keeps which notices were closed and what the poll knows.
+	SaveNudgeState func(NudgeState) error
+	// FetchURL reads a page of the internet: the star count, and the Radar
+	// Cloud dialog's current terms. Without it neither is asked for.
+	FetchURL func(ctx context.Context, url string) ([]byte, error)
+	// SelfUpdateReady is whether the updater has a newer version to install.
+	SelfUpdateReady func() bool
 
 	// SaveCopyOnSelect keeps the terminals' "Copy on select" for the next start.
 	SaveCopyOnSelect func(bool) error
@@ -241,6 +253,7 @@ func (a *App) Start(ctx context.Context) {
 		}
 		a.loadScope(true)
 		a.loadWhatsNew()
+		a.loadNudges()
 	})
 	go a.watch(ctx)
 	go func() {
@@ -254,6 +267,7 @@ func (a *App) Start(ctx context.Context) {
 				a.post(func() {
 					a.refreshConnection()
 					a.refreshForwards()
+					a.checkUpdate()
 					if a.conn.State == "connected" && !a.switching() {
 						a.reloadList()
 					}
@@ -306,6 +320,7 @@ func (a *App) refreshCluster() {
 			if capsErr == nil {
 				a.localShell = caps.LocalTerminal
 				a.configManaged = caps.ConfigManagement == "operator"
+				a.setCloudConnect(caps.CloudConnect)
 			}
 			a.caps = nil // another cluster, or access that changed while away
 			for _, c := range ctxs {

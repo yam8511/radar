@@ -485,6 +485,10 @@ func (a *App) windowActive(active bool) {
 	r := &a.retry
 	was := !r.inactive
 	r.inactive = !active
+	if active && !was {
+		a.countPollDay()
+		a.checkUpdate()
+	}
 	if active && !was && r.armed && time.Since(r.lastAt) > retryFirst {
 		a.stopRetrying()
 		r.delay = 0
