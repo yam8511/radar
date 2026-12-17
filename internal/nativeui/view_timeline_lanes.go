@@ -161,14 +161,13 @@ func (tv *timelineView) paintOf(r laneRow) *lanePaint {
 	return pt
 }
 
-func (a *App) timelineLanes(c *ui.Context, p *palette) {
-	tv := a.tl
+func (a *App) timelineLanes(c *ui.Context, tv *timelineView, p *palette) {
 	rows := tv.laneRows()
 	w := tv.window()
 	body := ui.Column(c).Grow(1).Basis(0).MinHeight(0).Background(p.Base)
 	body.HandleInput(func(ev ui.InputEvent) bool { return tv.wheel(ev) })
 	body.Children(func() {
-		a.lanesHeader(c.Key("header"), p, w)
+		a.lanesHeader(c.Key("header"), tv, p, w)
 		tv.rows.Key = func(i int) any {
 			if i < len(rows) {
 				return rows[i].key()
@@ -189,9 +188,9 @@ func (a *App) timelineLanes(c *ui.Context, p *palette) {
 				ui.Text(c, "The timeline shows only resources with activity in the loaded range").FontSize(12).TextColor(p.Text3).
 					TextAlign(ui.Center).Padding(16)
 			case r.empty:
-				a.lanesEmpty(c, p)
+				a.lanesEmpty(c, tv, p)
 			default:
-				a.laneRow(c, p, r, w)
+				a.laneRow(c, tv, p, r, w)
 			}
 		}).Grow(1).Basis(0).MinHeight(0).Label("Resource activity")
 	})
@@ -225,8 +224,7 @@ func (tv *timelineView) pan(px float32) {
 	tv.lens = clampWindow(msRange{w.from + d, w.to + d}, sel)
 }
 
-func (a *App) lanesHeader(c *ui.Context, p *palette, w msRange) {
-	tv := a.tl
+func (a *App) lanesHeader(c *ui.Context, tv *timelineView, p *palette, w msRange) {
 	sel := tv.selection()
 	now := tv.now
 	ui.Row(c).Height(32).Shrink(0).AlignItems(ui.Center).Background(p.Surface).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
@@ -296,7 +294,7 @@ func (a *App) lanesHeader(c *ui.Context, p *palette, w msRange) {
 	})
 }
 
-func (a *App) laneRow(c *ui.Context, p *palette, r laneRow, w msRange) {
+func (a *App) laneRow(c *ui.Context, tv *timelineView, p *palette, r laneRow, w msRange) {
 	l := r.lane
 	row := ui.Row(c).Height(cond[float32](r.depth == 0, laneRowH, laneChildH)).AlignItems(ui.Stretch).
 		BorderWidth(cond[float32](l.app, 1, 0), 0, 1, 0).BorderColor(cond(r.depth == 0, p.Border, p.BorderSubtle))
@@ -310,16 +308,15 @@ func (a *App) laneRow(c *ui.Context, p *palette, r laneRow, w msRange) {
 		row.Opacity(0.6)
 	}
 	row.Children(func() {
-		a.laneLabel(c.Key("label"), p, r, row.Hovered())
-		a.laneTrack(c.Key("track"), p, r, w)
+		a.laneLabel(c.Key("label"), tv, p, r, row.Hovered())
+		a.laneTrack(c.Key("track"), tv, p, r, w)
 		ui.Box(c).Width(laneGutterW).Shrink(0)
 	})
 }
 
 func railX(depth int) float32 { return laneRail * float32(depth+1) }
 
-func (a *App) laneLabel(c *ui.Context, p *palette, r laneRow, hovered bool) {
-	tv := a.tl
+func (a *App) laneLabel(c *ui.Context, tv *timelineView, p *palette, r laneRow, hovered bool) {
 	l := r.lane
 	pad := float32(8)
 	if r.depth > 0 {
@@ -363,8 +360,8 @@ func (a *App) laneLabel(c *ui.Context, p *palette, r laneRow, hovered bool) {
 							ui.Text(c, "APP").FontSize(10).FontWeight(600).TextColor(p.AccentText)
 						})
 					}
-					a.laneName(c.Key("name"), p, l, 14, 600)
-					a.laneCounts(c, p, r)
+					a.laneName(c.Key("name"), tv, p, l, 14, 600)
+					a.laneCounts(c, tv, p, r)
 				})
 				ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					if l.absent {
@@ -372,7 +369,7 @@ func (a *App) laneLabel(c *ui.Context, p *palette, r laneRow, hovered bool) {
 						return
 					}
 					if !l.app {
-						a.laneKind(c, p, l)
+						a.laneKind(c, tv, p, l)
 					}
 					if l.namespace != "" {
 						ui.Text(c, l.namespace).FontSize(11).TextColor(p.Text3).SingleLine().Shrink(1).MinWidth(0)
@@ -380,9 +377,9 @@ func (a *App) laneLabel(c *ui.Context, p *palette, r laneRow, hovered bool) {
 				})
 			})
 		} else {
-			a.laneKind(c, p, l)
-			a.laneName(c.Key("name"), p, l, 13, 400)
-			a.laneCounts(c, p, r)
+			a.laneKind(c, tv, p, l)
+			a.laneName(c.Key("name"), tv, p, l, 13, 400)
+			a.laneCounts(c, tv, p, r)
 			ui.Box(c).Grow(1)
 		}
 		pinned := tv.model.isPinned[l.id]
@@ -404,18 +401,18 @@ func (a *App) laneLabel(c *ui.Context, p *palette, r laneRow, hovered bool) {
 	})
 }
 
-func (a *App) laneKind(c *ui.Context, p *palette, l *timelineLane) {
+func (a *App) laneKind(c *ui.Context, tv *timelineView, p *palette, l *timelineLane) {
 	chip := func(s string) ui.Element {
 		return ui.Text(c, s).Font(fontMono).FontSize(10).TextColor(p.Text2).Padding(1, 5).Radius(4).Border(1, p.Border).SingleLine()
 	}
 	chip(l.kind).Shrink(0)
-	if a.tl.model.colliding[l.collisionKey()] {
+	if tv.model.colliding[l.collisionKey()] {
 		group := cond(l.ambiguous, "unknown group", cond(l.group == "", "core", l.group))
 		chip(group).Shrink(1).MinWidth(0).Tooltip("Another resource has this kind, namespace and name in a different API group")
 	}
 }
 
-func (a *App) laneName(c *ui.Context, p *palette, l *timelineLane, size float32, weight int) {
+func (a *App) laneName(c *ui.Context, tv *timelineView, p *palette, l *timelineLane, size float32, weight int) {
 	title := l.name
 	switch {
 	case l.byContract:
@@ -446,11 +443,11 @@ func (a *App) laneName(c *ui.Context, p *palette, l *timelineLane, size float32,
 	a.openRef(l.kind, canonicalGroup(l.kind, l.group), l.namespace, l.name)
 }
 
-func (a *App) laneCounts(c *ui.Context, p *palette, r laneRow) {
+func (a *App) laneCounts(c *ui.Context, tv *timelineView, p *palette, r laneRow) {
 	if r.children > 0 {
 		ui.Text(c, fmt.Sprintf("+%d", r.children)).FontSize(11).TextColor(p.Text3).Shrink(0).Tooltip(plural(r.children, "related row", "related rows") + " in this window")
 	}
-	if n := a.tl.paintOf(r).problems; n > 0 && (r.depth == 0 || r.children > 0) {
+	if n := tv.paintOf(r).problems; n > 0 && (r.depth == 0 || r.children > 0) {
 		warn := warningMark(a.shell.dark)
 		ui.Row(c).Gap(3).Padding(1, 5).Radius(4).AlignItems(ui.Center).Shrink(0).Background(warn.Alpha(0.15)).
 			Tooltip(plural(n, "problem", "problems") + " (OOMKilled, CrashLoopBackOff, etc.)").Children(func() {
@@ -460,8 +457,7 @@ func (a *App) laneCounts(c *ui.Context, p *palette, r laneRow) {
 	}
 }
 
-func (a *App) laneTrack(c *ui.Context, p *palette, r laneRow, w msRange) {
-	tv := a.tl
+func (a *App) laneTrack(c *ui.Context, tv *timelineView, p *palette, r laneRow, w msRange) {
 	dark := a.shell.dark
 	pt := tv.paintOf(r)
 	track := ui.Box(c).Grow(1).Basis(0).MinWidth(0).Cursor(ui.CursorGrab)
@@ -484,15 +480,15 @@ func (a *App) laneTrack(c *ui.Context, p *palette, r laneRow, w msRange) {
 		}
 	}
 	track.Children(func() {
-		a.laneHealthBar(c, p, r, pt, w)
+		a.laneHealthBar(c, tv, p, r, pt, w)
 		size := cond[float32](r.depth == 0, glyphRow, glyphChild)
 		for _, cl := range pt.clusters {
-			a.laneMarker(c.Key(cl.events[0].ID), p, dark, cl, size, r.depth == 0)
+			a.laneMarker(c.Key(cl.events[0].ID), tv, p, dark, cl, size, r.depth == 0)
 		}
 	})
 }
 
-func (a *App) laneHealthBar(c *ui.Context, p *palette, r laneRow, pt *lanePaint, w msRange) {
+func (a *App) laneHealthBar(c *ui.Context, tv *timelineView, p *palette, r laneRow, pt *lanePaint, w msRange) {
 	dark := a.shell.dark
 	// An open application keeps a thin bar: its members show their own.
 	ghost := r.lane.app && r.expanded
@@ -518,8 +514,7 @@ func (a *App) laneHealthBar(c *ui.Context, p *palette, r laneRow, pt *lanePaint,
 	}
 }
 
-func (a *App) laneMarker(c *ui.Context, p *palette, dark bool, cl eventCluster, size float32, top bool) {
-	tv := a.tl
+func (a *App) laneMarker(c *ui.Context, tv *timelineView, p *palette, dark bool, cl eventCluster, size float32, top bool) {
 	e := cl.top
 	selected := false
 	for _, m := range cl.events {
@@ -570,8 +565,7 @@ func (a *App) laneMarker(c *ui.Context, p *palette, dark bool, cl eventCluster, 
 	}
 }
 
-func (a *App) lanesEmpty(c *ui.Context, p *palette) {
-	tv := a.tl
+func (a *App) lanesEmpty(c *ui.Context, tv *timelineView, p *palette) {
 	m := &tv.model
 	title, sub, extra := "No events yet", "Events will appear here as resources change", ""
 	clear := false

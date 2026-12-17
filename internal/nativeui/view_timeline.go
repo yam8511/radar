@@ -47,13 +47,13 @@ func (a *App) timelinePage(c *ui.Context, tk *theme.Tokens) {
 				ui.Text(c, "Loading timeline...").FontSize(14).TextColor(p.Text3)
 			})
 		case tv.list:
-			a.timelineList(c.Key("list"), p)
+			a.timelineList(c.Key("list"), a.tl, p)
 		case tv.needsNamespace():
 			a.timelineLargeCluster(c, p)
 		default:
-			a.timelineLanes(c.Key("lanes"), p)
+			a.timelineLanes(c.Key("lanes"), a.tl, p)
 		}
-		a.timelineDetail(c.Key("detail"), p)
+		a.timelineDetail(c.Key("detail"), a.tl, p)
 	})
 }
 

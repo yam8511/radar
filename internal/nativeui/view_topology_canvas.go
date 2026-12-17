@@ -17,8 +17,7 @@ import (
 // Below this zoom a card's text could not be read, so it draws none.
 const topoTextZoom = 0.2
 
-func (a *App) topoCanvas(c *ui.Context, p *palette) {
-	tv := a.topo
+func (a *App) topoCanvas(c *ui.Context, tv *topoView, p *palette) {
 	pane := ui.Box(c.Key("topo-canvas")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Clip().Background(p.Base)
 	b := pane.LayoutBounds()
 	if b.W <= 0 || b.H <= 0 {
@@ -31,7 +30,7 @@ func (a *App) topoCanvas(c *ui.Context, p *palette) {
 		tv.cam.X += (b.W - tv.paneW) / 2
 	}
 	tv.paneW, tv.paneH = b.W, b.H
-	a.aimTopology()
+	a.aimTopology(tv)
 	tv.heldBefore, tv.held = tv.held, false
 	tv.panBy(pane)
 	pane.HandleInput(func(ev ui.InputEvent) bool {
@@ -45,7 +44,7 @@ func (a *App) topoCanvas(c *ui.Context, p *palette) {
 		}
 		return true
 	})
-	a.topoDrawing(c, p, pane, tv.cam, ui.Rect{W: b.W, H: b.H}, true)
+	a.topoDrawing(c, tv, p, pane, tv.cam, ui.Rect{W: b.W, H: b.H}, true)
 }
 
 // panBy moves the drawing with a drag that started on el, and reports whether
@@ -72,8 +71,7 @@ func (tv *topoView) panBy(el ui.Element) bool {
 
 // topoDrawing fills pane with what cam shows of the scene. An export draws the
 // same without the dots.
-func (a *App) topoDrawing(c *ui.Context, p *palette, pane ui.Element, cam topoCamera, view ui.Rect, live bool) {
-	tv := a.topo
+func (a *App) topoDrawing(c *ui.Context, tv *topoView, p *palette, pane ui.Element, cam topoCamera, view ui.Rect, live bool) {
 	dark := a.shell.dark
 	still := !live || c.Preferences().ReduceMotion
 	selected := ""
@@ -102,13 +100,13 @@ func (a *App) topoDrawing(c *ui.Context, p *palette, pane ui.Element, cam topoCa
 		for i := range tv.scene.groups {
 			g := &tv.scene.groups[i]
 			if r := cam.rect(g.rect); !g.bare && overlaps(r, view) {
-				a.topoGroupHead(c.Key("group:"+g.key), p, g, r, cam.Z, live)
+				a.topoGroupHead(c.Key("group:"+g.key), tv, p, g, r, cam.Z, live)
 			}
 		}
 		for i := range tv.scene.nodes {
 			n := &tv.scene.nodes[i]
 			if r := cam.rect(n.rect); overlaps(r, view) {
-				a.topoCard(c.Key("node:"+n.ID), p, n.TopoNode, r, cam.Z, n.ID == selected, live)
+				a.topoCard(c.Key("node:"+n.ID), tv, p, n.TopoNode, r, cam.Z, n.ID == selected, live)
 			}
 		}
 	})
@@ -302,7 +300,7 @@ func roundedLine(pts []topoPoint, radius float32) [][2]float32 {
 
 // topoGroupHead is a group's name and its level buttons, and what a collapsed
 // group shows of its objects.
-func (a *App) topoGroupHead(c *ui.Context, p *palette, g *sceneGroup, r ui.Rect, z float32, live bool) {
+func (a *App) topoGroupHead(c *ui.Context, tv *topoView, p *palette, g *sceneGroup, r ui.Rect, z float32, live bool) {
 	if z < topoTextZoom/2 {
 		return
 	}
@@ -329,7 +327,7 @@ func (a *App) topoGroupHead(c *ui.Context, p *palette, g *sceneGroup, r ui.Rect,
 				}
 				ui.Box(c).Grow(1)
 				if live && z >= topoTextZoom {
-					a.levelButtons(c, g, col.icon, 16*z)
+					a.levelButtons(c, tv, g, col.icon, 16*z)
 				}
 			})
 			if len(g.kinds) == 0 || z < topoTextZoom {
@@ -361,7 +359,7 @@ func (a *App) topoGroupHead(c *ui.Context, p *palette, g *sceneGroup, r ui.Rect,
 		}
 		ui.Box(c).Grow(1)
 		if live && z >= topoTextZoom {
-			a.levelButtons(c, g, col.icon, 16*z)
+			a.levelButtons(c, tv, g, col.icon, 16*z)
 		}
 	})
 	if !full {
@@ -371,7 +369,7 @@ func (a *App) topoGroupHead(c *ui.Context, p *palette, g *sceneGroup, r ui.Rect,
 				Y: r.Y + (gridTop+float32(i/g.cols)*(gridCardH+gridGap))*z,
 				W: gridCardW * z, H: gridCardH * z,
 			}
-			a.gridCard(c.Key("card:"+card.main.ID), p, card, at, z, live)
+			a.gridCard(c.Key("card:"+card.main.ID), tv, p, card, at, z, live)
 		}
 	}
 }
@@ -394,7 +392,7 @@ func groupActivity(c *ui.Context, p *palette, g *sceneGroup, z float32) {
 	}
 }
 
-func (a *App) levelButtons(c *ui.Context, g *sceneGroup, color ui.Color, size float32) {
+func (a *App) levelButtons(c *ui.Context, tv *topoView, g *sceneGroup, color ui.Color, size float32) {
 	button := func(label string, icon *ui.SVG, off bool) bool {
 		b := ui.ButtonBase(c.Key(label)).Label(label + " " + g.key).Row().Padding(size / 4).Radius(size / 4).Shrink(0).Tooltip(label).Disabled(off)
 		if off {
@@ -410,13 +408,13 @@ func (a *App) levelButtons(c *ui.Context, g *sceneGroup, color ui.Color, size fl
 	}
 	ui.Row(c.Key("levels")).Gap(size / 8).Shrink(0).AlignItems(ui.Center).Children(func() {
 		if button("Collapse", lucide.Minus(), g.level == levelChip) {
-			a.setGroupLevel(g.key, levelChip)
+			a.setGroupLevel(tv, g.key, levelChip)
 		}
 		if button("Workload cards", lucide.LayoutGrid(), g.level == levelCards) {
-			a.setGroupLevel(g.key, levelCards)
+			a.setGroupLevel(tv, g.key, levelCards)
 		}
 		if button("Full topology", lucide.Workflow(), g.level == levelFull) {
-			a.setGroupLevel(g.key, levelFull)
+			a.setGroupLevel(tv, g.key, levelFull)
 		}
 		if !g.app && button("Focus namespace", lucide.Maximize2(), false) {
 			a.setNamespaces([]string{g.key})
@@ -458,7 +456,7 @@ func paintStatus(pt *ui.Painter, p *palette, r ui.Rect, status string, z float32
 	}
 }
 
-func (a *App) gridCard(c *ui.Context, p *palette, card workloadCard, r ui.Rect, z float32, live bool) {
+func (a *App) gridCard(c *ui.Context, tv *topoView, p *palette, card workloadCard, r ui.Rect, z float32, live bool) {
 	n := card.main
 	el := ui.ButtonBase(c).Label(refLabel(n.Kind, n.namespace(), n.Name)).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).
 		Column().AlignItems(ui.Stretch).Justify(ui.Start).Padding(7*z, 10*z, 6*z, 12*z).Gap(1 * z).Radius(8 * z).Clip().Background(p.Surface).Cursor(ui.CursorPointer)
@@ -480,17 +478,16 @@ func (a *App) gridCard(c *ui.Context, p *palette, card workloadCard, r ui.Rect, 
 			ui.Text(c, card.subtitle).FontSize(11 * z).TextColor(p.Text2).SingleLine()
 		}
 	})
-	if live && a.topo.panBy(el) {
+	if live && tv.panBy(el) {
 		a.openTopoNode(n)
 	}
 }
 
-func (a *App) topoCard(c *ui.Context, p *palette, n TopoNode, r ui.Rect, z float32, selected, live bool) {
+func (a *App) topoCard(c *ui.Context, tv *topoView, p *palette, n TopoNode, r ui.Rect, z float32, selected, live bool) {
 	if n.Kind == "Internet" {
 		a.internetCard(c, p, r, z)
 		return
 	}
-	tv := a.topo
 	act := topoActivity(n, c.Now())
 	audit := tv.audit[n.text("auditKey")]
 	el := ui.ButtonBase(c).Label(refLabel(n.Kind, n.namespace(), n.Name)).Absolute().Left(r.X).Top(r.Y).Size(r.W, r.H).
@@ -557,7 +554,7 @@ func (a *App) topoCard(c *ui.Context, p *palette, n TopoNode, r ui.Rect, z float
 				})
 				if b.Clicked() {
 					taken = true
-					a.togglePodGroup(firstNonEmpty(group, n.ID))
+					a.togglePodGroup(tv, firstNonEmpty(group, n.ID))
 				}
 			}
 			if audit.high+audit.medium > 0 {
@@ -567,7 +564,7 @@ func (a *App) topoCard(c *ui.Context, p *palette, n TopoNode, r ui.Rect, z float
 		})
 		ui.Text(c, n.Name).FontSize(14 * z).FontWeight(500).TextColor(p.Text).SingleLine().TruncateMiddle()
 		if act.kind != activityNone {
-			taken = a.activityLine(c, p, n, act, z, live) || taken
+			taken = a.activityLine(c, tv, p, n, act, z, live) || taken
 		} else if s := topoSubtitle(n); s != "" {
 			ui.Text(c, s).FontSize(12 * z).TextColor(p.Text2).SingleLine()
 		}
@@ -592,7 +589,7 @@ func (a *App) internetCard(c *ui.Context, p *palette, r ui.Rect, z float32) {
 
 // activityLine says what the object's controller is doing or waiting for, in
 // place of the subtitle, which follows it.
-func (a *App) activityLine(c *ui.Context, p *palette, n TopoNode, act nodeActivity, z float32, live bool) bool {
+func (a *App) activityLine(c *ui.Context, tv *topoView, p *palette, n TopoNode, act nodeActivity, z float32, live bool) bool {
 	clicked := false
 	subtitle := topoSubtitle(n)
 	ui.Row(c.Key("activity")).Gap(4 * z).AlignItems(ui.Center).Children(func() {
@@ -625,7 +622,7 @@ func (a *App) activityLine(c *ui.Context, p *palette, n TopoNode, act nodeActivi
 		if !act.since.IsZero() {
 			ui.Text(c, "· "+compactAge(act.since)+cond(act.kind == activityUnanswered, " ago", "")).FontSize(12 * z).TextColor(p.Text3).NoWrap().Shrink(0)
 		}
-		if live && act.gate != "" && a.topo.promotable[n.namespace()+"/"+n.Name] {
+		if live && act.gate != "" && tv.promotable[n.namespace()+"/"+n.Name] {
 			ui.Box(c).Grow(1)
 			b := ui.ButtonBase(c.Key("promote")).Label("Promote "+n.Name).Row().Padding(1*z, 6*z).Radius(4*z).Shrink(0).Cursor(ui.CursorPointer).
 				Background(p.Warning.Alpha(0.15)).Border(1, p.Warning.Alpha(0.4))
@@ -634,7 +631,7 @@ func (a *App) activityLine(c *ui.Context, p *palette, n TopoNode, act nodeActivi
 			})
 			if b.Clicked() {
 				clicked = true
-				a.askPromote(n, act)
+				a.askPromote(tv, n, act)
 			}
 		}
 	})

@@ -89,7 +89,9 @@ type App struct {
 	lastSelKey string
 	sort       ui.SortOrder
 
-	detail      *detailState
+	detail *detailState
+	// trail is what the full page of one object showed before, oldest first.
+	trail       []objectAt
 	dlg         *actionDialog
 	bulk        *bulkAction
 	creating    *createDialog
@@ -180,6 +182,7 @@ type detailState struct {
 	namespace string
 	name      string
 	tab       string
+	full      bool // it has the whole window, with the web UI's tabs
 
 	read    ResourceRead
 	err     error
@@ -201,6 +204,13 @@ type detailState struct {
 	source  *sourceView
 	vulns   *vulnSection
 	vulnsAt time.Time
+
+	facts   *objectFacts
+	prom    *promView
+	reach   *reachView
+	cost    *objectCost
+	graph   *topoView
+	history *objectHistory
 }
 
 func (d *detailState) key() string {
@@ -471,12 +481,18 @@ func (a *App) followRef(r Ref) {
 
 func (a *App) openDetail(item KindItem, namespace, name string) {
 	tab := tabOverview
-	if a.detail != nil && slices.Contains(tabsFor(item), a.detail.tab) {
-		tab = a.detail.tab
-	}
 	d := &detailState{item: item, namespace: namespace, name: name, tab: tab}
-	if a.detail != nil && a.detail.key() == d.key() {
-		return
+	if was := a.detail; was != nil {
+		if was.key() == d.key() {
+			return
+		}
+		if was.full {
+			d.full = true
+			a.trail = append(a.trail, objectAt{was.item, was.namespace, was.name, was.tab})
+		}
+		if slices.Contains(a.objectTabs(d), was.tab) {
+			d.tab = was.tab
+		}
 	}
 	a.detail.release()
 	d.code = &editor.State{Buffer: editor.NewBuffer(""), ReadOnly: true}
@@ -508,6 +524,11 @@ func (a *App) loadDetail() {
 			}
 			d.read = read
 			d.related = RelatedGroups(read.Relationships)
+			a.loadFacts(d)
+			if !slices.Contains(a.objectTabs(d), d.tab) {
+				d.tab = tabOverview
+			}
+			a.refreshTab()
 			if text := ToYAML(read.Resource, d.item.Kind); text != d.code.Buffer.String() {
 				d.code.Buffer.Set(text)
 			}
@@ -562,7 +583,7 @@ func (a *App) loadEvents() {
 
 func (a *App) closeDetail() {
 	a.detail.release()
-	a.detail = nil
+	a.detail, a.trail = nil, nil
 	a.selected = -1
 	a.lastSelKey = ""
 }

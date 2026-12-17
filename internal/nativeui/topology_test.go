@@ -184,7 +184,7 @@ func TestTopologyPodGroupExpandsAndCollapses(t *testing.T) {
 	if h.app.detail != nil {
 		t.Error("the button in the card also opened the card")
 	}
-	h.app.togglePodGroup("podgroup/shop/web-pods")
+	h.app.togglePodGroup(h.app.topo, "podgroup/shop/web-pods")
 	if count() != 0 {
 		t.Errorf("%d Pods left", count())
 	}

@@ -70,7 +70,7 @@ func (a *App) issuesPage(c *ui.Context, tk *theme.Tokens) {
 			default:
 				ui.Column(c).Gap(8).Children(func() {
 					for _, is := range shown {
-						a.issueRow(c.Key("issue:"+issueKey(is)), tk, is)
+						a.issueRow(c.Key("issue:"+issueKey(is)), tk, v, is)
 					}
 				})
 			}
@@ -183,9 +183,8 @@ func (a *App) issuesEmptyCard(c *ui.Context, healthy bool, title, body string) {
 
 // issueRow is the web UI's IssueRow: a header that toggles, and under it the
 // diagnosis, recent changes, context and the resources it touches.
-func (a *App) issueRow(c *ui.Context, tk *theme.Tokens, listIssue issuesapi.Issue) {
+func (a *App) issueRow(c *ui.Context, tk *theme.Tokens, v *issuesView, listIssue issuesapi.Issue) {
 	p := a.pal()
-	v := a.issues
 	open := v.open == issueKey(listIssue)
 	is := listIssue
 	if open && v.corr != nil && v.corr.issue != nil {
@@ -204,7 +203,7 @@ func (a *App) issueRow(c *ui.Context, tk *theme.Tokens, listIssue issuesapi.Issu
 			}
 			head.Children(func() { a.issueHeader(c, is, open) })
 			if head.Clicked() {
-				a.toggleIssue(listIssue)
+				a.toggleIssue(v, listIssue)
 			}
 			if !open && (is.ActionPrimary != "" || is.Hazard != "") {
 				ui.Column(c).Gap(4).Padding(0, 16, 12, 18).Children(func() {
@@ -221,7 +220,7 @@ func (a *App) issueRow(c *ui.Context, tk *theme.Tokens, listIssue issuesapi.Issu
 			}
 			if open {
 				ui.Column(c.Key("body")).Padding(16, 16, 16, 18).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-					a.issueBody(c, tk, is)
+					a.issueBody(c, tk, v, is)
 				})
 			}
 		})
@@ -328,7 +327,7 @@ func issueAgeTitle(is issuesapi.Issue) string {
 
 // issueBody is the open row: What's wrong, Recent changes, Next step, the raw
 // error, Context, and the subject with the resources folded into it.
-func (a *App) issueBody(c *ui.Context, tk *theme.Tokens, is issuesapi.Issue) {
+func (a *App) issueBody(c *ui.Context, tk *theme.Tokens, v *issuesView, is issuesapi.Issue) {
 	p := a.pal()
 	var sections []func()
 	if is.Hazard != "" {
@@ -361,8 +360,8 @@ func (a *App) issueBody(c *ui.Context, tk *theme.Tokens, is issuesapi.Issue) {
 			}
 		})
 	})
-	if v := a.issues; v.corr != nil && v.corr.key == v.open {
-		sections = append(sections, func() { a.issueRecentChanges(c, is) })
+	if v.corr != nil && v.corr.key == v.open {
+		sections = append(sections, func() { a.issueRecentChanges(c, v, is) })
 	}
 	if is.Action != "" || len(is.ActionSecondary) > 0 || (is.RemediationKind == "create-namespace" && is.RemediationTarget != "") {
 		sections = append(sections, func() {
@@ -635,16 +634,16 @@ func (a *App) issueRefLine(c *ui.Context, label string, r issuesapi.Ref, count i
 
 // issueRecentChanges is the web UI's IssueRecentChanges: what changed on the
 // subject around when it started failing, from the per-resource read.
-func (a *App) issueRecentChanges(c *ui.Context, is issuesapi.Issue) {
+func (a *App) issueRecentChanges(c *ui.Context, v *issuesView, is issuesapi.Issue) {
 	p := a.pal()
-	cr := a.issues.corr
+	cr := v.corr
 	note := func(s string) { ui.Text(c, s).FontSize(12).TextColor(p.Text3).Wrap() }
 	retry := func() {
 		b := ui.ButtonBase(c.Key("retry")).Label("Retry").Cursor(ui.CursorPointer)
 		b.Children(func() { ui.Text(c, "Retry").FontSize(12).TextColor(p.AccentText) })
 		if b.Clicked() {
-			if o := a.issues.openIssue(); o != nil {
-				a.correlateIssue(*o)
+			if o := v.openIssue(); o != nil {
+				a.correlateIssue(v, *o)
 			}
 		}
 	}

@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/skyhook-io/radar/internal/k8s"
+	"github.com/skyhook-io/radar/pkg/hpadiag"
+	"github.com/skyhook-io/radar/pkg/issuesapi"
 	"github.com/skyhook-io/radar/pkg/resourceapi"
 )
 
@@ -258,6 +260,9 @@ func (c *Client) ListResources(ctx context.Context, kind, group string, namespac
 type ResourceRead struct {
 	Resource      map[string]any             `json:"resource"`
 	Relationships map[string]json.RawMessage `json:"relationships"`
+	HPADiagnosis  *hpadiag.Diagnosis         `json:"hpaDiagnosis"`
+	// RelatedFindings are about what the object refers to, not about itself.
+	RelatedFindings []issuesapi.RelatedFindingsGroup `json:"relatedFindings"`
 }
 
 func (c *Client) GetResource(ctx context.Context, kind, group, namespace, name string) (ResourceRead, error) {

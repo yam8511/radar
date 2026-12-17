@@ -127,7 +127,7 @@ func (a *App) topoPicture() ([]byte, error) {
 		if !tv.export.transparent {
 			pane.Background(p.Base)
 		}
-		a.topoDrawing(c, p, pane, cam, ui.Rect{W: float32(w), H: float32(h)}, false)
+		a.topoDrawing(c, a.topo, p, pane, cam, ui.Rect{W: float32(w), H: float32(h)}, false)
 	}, w, h, float32(scale))
 	var out bytes.Buffer
 	err := png.Encode(&out, img)

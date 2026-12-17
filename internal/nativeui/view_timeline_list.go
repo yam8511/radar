@@ -218,8 +218,7 @@ func (s *timelineListState) listRows() []listItem {
 
 const routineHelp = "The everyday steps Kubernetes takes on its own: pods being created, scheduled and started, replica sets scaling, and jobs that a CronJob ran successfully. Hidden by default to keep the list short. Warnings, failures and changes to your deployments, cron jobs and other top-level resources always show."
 
-func (a *App) timelineList(c *ui.Context, p *palette) {
-	tv := a.tl
+func (a *App) timelineList(c *ui.Context, tv *timelineView, p *palette) {
 	s := &tv.listView
 	if s.open == nil {
 		s.open = map[string]bool{}
@@ -240,7 +239,7 @@ func (a *App) timelineList(c *ui.Context, p *palette) {
 			ui.Text(c, "· "+text).FontSize(12).TextColor(p.Text3)
 		})
 		if len(rows) == 0 {
-			a.listEmpty(c.Key("empty"), p)
+			a.listEmpty(c.Key("empty"), tv, p)
 			return
 		}
 		s.rows.KeepOffset = true
@@ -261,9 +260,9 @@ func (a *App) timelineList(c *ui.Context, p *palette) {
 			default:
 				ui.Box(c).Padding(0, 16, 0, 24).Children(func() {
 					ui.Column(c).BorderWidth(0, 0, 0, 2).BorderColor(p.Border).Padding(4, 0, 4, cond[float32](it.nested, 28, 16)).Gap(2).Children(func() {
-						a.listCard(c, p, it)
+						a.listCard(c, tv, p, it)
 						if len(it.others) > 0 {
-							a.foldToggle(c, p, it)
+							a.foldToggle(c, tv, p, it)
 						}
 					})
 				})
@@ -315,8 +314,8 @@ func (tv *timelineView) followList(rows []listItem) {
 	}
 }
 
-func (a *App) foldToggle(c *ui.Context, p *palette, it listItem) {
-	s := &a.tl.listView
+func (a *App) foldToggle(c *ui.Context, tv *timelineView, p *palette, it listItem) {
+	s := &tv.listView
 	open := s.open["fold:"+it.key]
 	text := fmt.Sprintf("%d more on this %s: %s", len(it.others), it.event.Kind, describeFolded(it.others))
 	b := ui.ButtonBase(c.Key("fold")).Label(text).Row().Gap(4).Padding(2, 4).Radius(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).AlignSelf(ui.Start)
@@ -353,8 +352,7 @@ func listIcon(dark bool, p *palette, e *TimelineEvent) (*ui.SVG, ui.Color) {
 
 var lastNamePart = regexp.MustCompile(`-[a-z0-9]+$`)
 
-func (a *App) listCard(c *ui.Context, p *palette, it listItem) {
-	tv := a.tl
+func (a *App) listCard(c *ui.Context, tv *timelineView, p *palette, it listItem) {
 	s := &tv.listView
 	e := it.event
 	dark := a.shell.dark
@@ -371,7 +369,7 @@ func (a *App) listCard(c *ui.Context, p *palette, it listItem) {
 			icon, color := listIcon(dark, p, e)
 			ui.Icon(c, icon).FontSize(16).TextColor(color).Shrink(0).MarginTop(2)
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(4).Children(func() {
-				a.listSubject(c, p, e)
+				a.listSubject(c, tv, p, e)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 					text := func(s string, color ui.Color, weight int) {
 						ui.Text(c, s).FontSize(14).FontWeight(weight).TextColor(color).Wrap().Shrink(1).MinWidth(0)
@@ -451,9 +449,9 @@ func listBadge(c *ui.Context, p *palette, text string) {
 	ui.Text(c, text).FontSize(11).TextColor(p.Text2).Padding(1, 7).Radius(4).Background(p.Elevated).SingleLine().Shrink(1).MinWidth(0)
 }
 
-func (a *App) listSubject(c *ui.Context, p *palette, e *TimelineEvent) {
+func (a *App) listSubject(c *ui.Context, tv *timelineView, p *palette, e *TimelineEvent) {
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-		group, ok := a.tl.eventTarget(e)
+		group, ok := tv.eventTarget(e)
 		b := ui.ButtonBase(c.Key("object")).Label("Open " + e.Name).Row().Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0)
 		if ok {
 			b.Cursor(ui.CursorPointer)
@@ -486,8 +484,7 @@ func (a *App) listSubject(c *ui.Context, p *palette, e *TimelineEvent) {
 	})
 }
 
-func (a *App) listEmpty(c *ui.Context, p *palette) {
-	tv := a.tl
+func (a *App) listEmpty(c *ui.Context, tv *timelineView, p *palette) {
 	s := &tv.listView
 	filtered := tv.filtering() || tv.filter.hideDeleted
 	title, sub := "No activity found", "Activity will appear here when cluster changes occur"

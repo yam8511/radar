@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"time"
 )
@@ -131,8 +132,37 @@ func (a *App) applyChanges(b changeBatch) {
 	}
 	if b.objects[d.item.Kind+"/"+d.namespace+"/"+d.name] {
 		a.loadDetail()
+	} else if d.full && d.concerns(b) {
+		a.refreshTab()
+		if d.facts != nil {
+			a.loadFacts(d)
+		}
 	}
 	if b.kinds["Event"] && d.eventsLoaded {
 		a.loadEvents()
 	}
+}
+
+// concerns is whether a batch touched something the object's page draws. A Pod
+// or ReplicaSet just created is in none of it yet, but is named after its
+// workload.
+func (d *detailState) concerns(b changeBatch) bool {
+	known := map[string]bool{}
+	if d.graph != nil {
+		for _, n := range d.graph.data.Nodes {
+			known[n.resourceKind()+"/"+n.namespace()+"/"+n.Name] = true
+		}
+	}
+	if d.facts != nil {
+		for _, x := range d.facts.pods {
+			known["Pod/"+d.namespace+"/"+x.Name] = true
+		}
+	}
+	for o := range b.objects {
+		kind, rest, _ := strings.Cut(o, "/")
+		if known[o] || (kind == "Pod" || kind == "ReplicaSet") && strings.HasPrefix(rest, d.namespace+"/"+d.name+"-") {
+			return true
+		}
+	}
+	return false
 }

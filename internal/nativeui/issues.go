@@ -109,7 +109,7 @@ func (a *App) loadIssues() {
 				v.focusID = ""
 			}
 			if o := v.openIssue(); o != nil {
-				a.correlateIssue(*o)
+				a.correlateIssue(v, *o)
 			}
 		})
 	}()
@@ -125,19 +125,17 @@ func (v *issuesView) openIssue() *issuesapi.Issue {
 	return nil
 }
 
-func (a *App) toggleIssue(is issuesapi.Issue) {
-	v := a.issues
+func (a *App) toggleIssue(v *issuesView, is issuesapi.Issue) {
 	k := issueKey(is)
 	if v.open == k {
 		v.open, v.corr = "", nil
 		return
 	}
 	v.open, v.corr = k, nil
-	a.correlateIssue(is)
+	a.correlateIssue(v, is)
 }
 
-func (a *App) correlateIssue(is issuesapi.Issue) {
-	v := a.issues
+func (a *App) correlateIssue(v *issuesView, is issuesapi.Issue) {
 	k := issueKey(is)
 	if v.corr == nil || v.corr.key != k {
 		v.corr = &issueCorrelation{key: k}

@@ -20,8 +20,7 @@ const (
 	detailRailW  = 288
 )
 
-func (a *App) timelineDetail(c *ui.Context, p *palette) {
-	tv := a.tl
+func (a *App) timelineDetail(c *ui.Context, tv *timelineView, p *palette) {
 	if tv.selected == "" || tv.list {
 		return
 	}
@@ -35,11 +34,11 @@ func (a *App) timelineDetail(c *ui.Context, p *palette) {
 	h := min(max(tv.detailH, detailMinH), max(limit, detailMinH))
 	dark := a.shell.dark
 	ui.Column(c).Height(h).Shrink(0).Background(p.Surface).BorderWidth(1, 0, 0, 0).BorderColor(p.BorderLight).Label("Event details").Children(func() {
-		a.eventHeader(c.Key("head"), p, e, i)
+		a.eventHeader(c.Key("head"), tv, p, e, i)
 		ui.Row(c).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			a.detailRail(c.Key("rail"), p, dark)
+			a.detailRail(c.Key("rail"), tv, p, dark)
 			ui.Scroll(c.Key("body:" + e.ID)).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				ui.Column(c).Padding(14, 16).Gap(10).Children(func() { a.eventFacts(c, p, e) })
+				ui.Column(c).Padding(14, 16).Gap(10).Children(func() { a.eventFacts(c, tv, p, e) })
 			})
 		})
 		grip := ui.Box(c.Key("resize")).Absolute().Left(0).Top(0).Right(0).Height(5).Cursor(ui.CursorResizeNS).Label("Resize event details")
@@ -58,8 +57,7 @@ func (a *App) timelineDetail(c *ui.Context, p *palette) {
 	})
 }
 
-func (a *App) eventHeader(c *ui.Context, p *palette, e *TimelineEvent, i int) {
-	tv := a.tl
+func (a *App) eventHeader(c *ui.Context, tv *timelineView, p *palette, e *TimelineEvent, i int) {
 	ui.Row(c).Shrink(0).Height(40).Padding(0, 12, 0, 16).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		eventGlyph(ui.Box(c), a.shell.dark, p, e, 12)
 		ui.Text(c, e.breakdownLabel()).FontSize(14).FontWeight(600).TextColor(p.Text).SingleLine().Shrink(0)
@@ -88,8 +86,7 @@ func (a *App) eventHeader(c *ui.Context, p *palette, e *TimelineEvent, i int) {
 	})
 }
 
-func (a *App) detailRail(c *ui.Context, p *palette, dark bool) {
-	tv := a.tl
+func (a *App) detailRail(c *ui.Context, tv *timelineView, p *palette, dark bool) {
 	ui.Scroll(c).Width(detailRailW).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
 		ui.Column(c).Padding(6).Gap(1).Children(func() {
 			for i, e := range tv.listed {
@@ -117,7 +114,7 @@ func (a *App) detailRail(c *ui.Context, p *palette, dark bool) {
 	})
 }
 
-func (a *App) eventFacts(c *ui.Context, p *palette, e *TimelineEvent) {
+func (a *App) eventFacts(c *ui.Context, tv *timelineView, p *palette, e *TimelineEvent) {
 	fact := func(label string, value func()) {
 		ui.Row(c.Key(label)).Gap(12).AlignItems(ui.Start).Children(func() {
 			ui.Text(c, label).FontSize(12).TextColor(p.Text3).Width(72).Shrink(0)
@@ -138,7 +135,7 @@ func (a *App) eventFacts(c *ui.Context, p *palette, e *TimelineEvent) {
 	})
 	fact("Resource", func() {
 		label := e.Kind + " " + cond(e.Namespace != "", e.Namespace+"/", "") + e.Name
-		if group, ok := a.tl.eventTarget(e); ok {
+		if group, ok := tv.eventTarget(e); ok {
 			if inlineLink(c.Key("open"), p, label) {
 				a.openRef(e.Kind, group, e.Namespace, e.Name)
 			}

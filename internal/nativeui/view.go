@@ -45,7 +45,7 @@ func (a *App) View(c *ui.Context) {
 							ui.Column(c.Key("connection")).Grow(1).Basis(0).MinWidth(0).Children(func() { a.connectionPane(c, screen) })
 							return
 						}
-						if a.railView() == viewResources && a.page != pageCompare {
+						if a.railView() == viewResources && a.page != pageCompare && (a.detail == nil || !a.detail.full) {
 							a.resourcesSidebar(c)
 						}
 						ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.main(c, tk) })
@@ -77,6 +77,10 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) main(c *ui.Context, tk *theme.Tokens) {
+	if a.detail != nil && a.detail.full {
+		a.objectPage(c, tk)
+		return
+	}
 	// A list works as soon as its own kind is here; pages need them all.
 	if a.page != "" && a.firstSync() {
 		a.syncPane(c)

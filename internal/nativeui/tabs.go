@@ -35,7 +35,7 @@ func tabsFor(item KindItem) []string {
 
 func (a *App) setTab(tab string) {
 	d := a.detail
-	if d == nil || d.tab == tab || !slices.Contains(tabsFor(d.item), tab) {
+	if d == nil || d.tab == tab || !slices.Contains(a.objectTabs(d), tab) {
 		return
 	}
 	d.tab = tab
@@ -61,6 +61,29 @@ func (a *App) enterTab() {
 		if d.access == nil {
 			a.loadAccess()
 		}
+	case tabTopology:
+		if d.graph == nil {
+			a.loadDetailGraph()
+		}
+	case tabHistory:
+		if d.history == nil {
+			a.loadHistory(false)
+		}
+	case tabOverview:
+		if d.full && summaryKind(d.item) && d.history == nil {
+			a.loadHistory(false)
+		}
+	}
+}
+
+// refreshTab reads the open tab's own data again once the object changed.
+func (a *App) refreshTab() {
+	d := a.detail
+	if d.graph != nil && d.tab == tabTopology {
+		a.loadDetailGraph()
+	}
+	if d.history != nil && (d.tab == tabHistory || d.tab == tabOverview) {
+		a.loadHistory(false)
 	}
 }
 

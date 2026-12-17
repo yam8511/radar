@@ -46,6 +46,7 @@ func fitCamera(r ui.Rect, w, h, most float32) topoCamera {
 
 // topoView is the Topology page.
 type topoView struct {
+	object   bool   // one object's own graph, on its page: drawn whole, without filters
 	view     string // resources, traffic or fleet
 	mode     string // how it groups
 	policies bool
@@ -171,8 +172,8 @@ func (a *App) fetchTopology() {
 				return
 			}
 			tv.data = t
-			a.arrangeTopology()
-			a.askPromotable()
+			a.arrangeTopology(tv)
+			a.askPromotable(tv)
 		})
 	}()
 	a.loadAuditBadges(nss)
@@ -199,9 +200,12 @@ func (tv *topoView) level(group string) topoLevel {
 
 // arrangeTopology filters, groups and places the objects read. What the user
 // looks at stays where it is on the screen.
-func (a *App) arrangeTopology() {
-	tv := a.topo
-	nodes, edges := a.topoFilter().apply(tv.data)
+func (a *App) arrangeTopology(tv *topoView) {
+	nodes, edges, single := tv.data.Nodes, tv.data.Edges, true
+	if !tv.object {
+		nodes, edges = a.topoFilter().apply(tv.data)
+		single = len(a.selectedNamespaces()) == 1
+	}
 	tv.nodes = nodes
 	for _, id := range slices.Sorted(maps.Keys(tv.expanded)) {
 		nodes, edges = expandPodGroup(nodes, edges, id)
@@ -218,7 +222,7 @@ func (a *App) arrangeTopology() {
 		tv.chips, tv.decided = len(names) > topoChipsAbove, true
 	}
 	anchor, was, anchored := tv.anchor()
-	tv.scene = buildScene(nodes, edges, sceneOptions{view: tv.view, mode: tv.mode, single: len(a.selectedNamespaces()) == 1, level: tv.level})
+	tv.scene = buildScene(nodes, edges, sceneOptions{view: tv.view, mode: tv.mode, single: single, level: tv.level})
 	if anchored && !tv.fit {
 		if now, ok := tv.scene.find(anchor); ok {
 			tv.cam.X += (was.X - now.X) * tv.cam.Z
@@ -266,8 +270,7 @@ func (s *topoScene) find(id string) (ui.Rect, bool) {
 }
 
 // aimTopology moves the view to what was asked for once the pane has a size.
-func (a *App) aimTopology() {
-	tv := a.topo
+func (a *App) aimTopology(tv *topoView) {
 	if tv.paneW <= 0 || tv.paneH <= 0 || len(tv.scene.nodes)+len(tv.scene.groups) == 0 {
 		return
 	}
@@ -283,7 +286,10 @@ func (a *App) aimTopology() {
 		}
 	case tv.fit:
 		// Clear of the bars along the top.
-		_, bars := a.topoBars()
+		bars := float32(0)
+		if !tv.object {
+			_, bars = a.topoBars()
+		}
 		tv.cam = fitCamera(tv.scene.bounds, tv.paneW, tv.paneH-bars, topoMaxZoom)
 		tv.cam.Y += bars
 	}
@@ -303,7 +309,7 @@ func (a *App) setTopoView(view string) {
 	}
 	tv.resetLevels()
 	if same && tv.loaded && tv.err == nil {
-		a.arrangeTopology()
+		a.arrangeTopology(tv)
 		return
 	}
 	a.fetchTopology()
@@ -314,7 +320,7 @@ func (a *App) setTopoGrouping(mode string) {
 	if tv.mode != mode {
 		tv.mode = mode
 		tv.resetLevels()
-		a.arrangeTopology()
+		a.arrangeTopology(tv)
 	}
 }
 
@@ -326,10 +332,9 @@ func (a *App) setTopoPaused(paused bool) {
 	}
 }
 
-func (a *App) setGroupLevel(group string, l topoLevel) {
-	tv := a.topo
+func (a *App) setGroupLevel(tv *topoView, group string, l topoLevel) {
 	tv.levels[group] = l
-	a.arrangeTopology()
+	a.arrangeTopology(tv)
 	tv.focusGroup = group
 }
 
@@ -341,17 +346,16 @@ func (a *App) setAllLevels(l topoLevel) {
 	}
 	tv.chips = l == levelChip
 	tv.fit = true
-	a.arrangeTopology()
+	a.arrangeTopology(tv)
 }
 
-func (a *App) togglePodGroup(id string) {
-	tv := a.topo
+func (a *App) togglePodGroup(tv *topoView, id string) {
 	if tv.expanded[id] {
 		delete(tv.expanded, id)
 	} else {
 		tv.expanded[id] = true
 	}
-	a.arrangeTopology()
+	a.arrangeTopology(tv)
 }
 
 // replicaSetsShown is whether the sidebar reads ReplicaSets as on: the kind
@@ -385,7 +389,7 @@ func (a *App) toggleTopoKind(kind string, shown bool) {
 	} else {
 		delete(tv.hidden, kind)
 	}
-	a.arrangeTopology()
+	a.arrangeTopology(tv)
 }
 
 func (a *App) showAllKinds(kinds []string, show bool) {
@@ -398,7 +402,7 @@ func (a *App) showAllKinds(kinds []string, show bool) {
 		}
 	}
 	tv.fit = true
-	a.arrangeTopology()
+	a.arrangeTopology(tv)
 }
 
 // openTopoNode opens the object of a node. Internet and a group of Pods stand
@@ -470,7 +474,7 @@ func (a *App) goToNode(n TopoNode) {
 	for _, g := range tv.scene.groups {
 		if g.level != levelFull && slices.ContainsFunc(g.member, func(m TopoNode) bool { return m.ID == n.ID }) {
 			tv.levels[g.key] = levelFull
-			a.arrangeTopology()
+			a.arrangeTopology(tv)
 			break
 		}
 	}
@@ -506,8 +510,7 @@ func rolloutPath(ns, name, what string) string {
 
 // askPromotable asks, once per Rollout waiting for approval, whether the user
 // may promote it.
-func (a *App) askPromotable() {
-	tv := a.topo
+func (a *App) askPromotable(tv *topoView) {
 	for _, n := range tv.data.Nodes {
 		key := n.namespace() + "/" + n.Name
 		if _, asked := tv.promotable[key]; asked || topoActivity(n, time.Now()).gate == "" {
@@ -533,12 +536,11 @@ func (a *App) askPromotable() {
 	}
 }
 
-func (a *App) askPromote(n TopoNode, act nodeActivity) {
-	a.topo.promote = &topoPromote{namespace: n.namespace(), name: n.Name, act: act, open: true}
+func (a *App) askPromote(tv *topoView, n TopoNode, act nodeActivity) {
+	tv.promote = &topoPromote{namespace: n.namespace(), name: n.Name, act: act, open: true}
 }
 
-func (a *App) runPromote() {
-	tv := a.topo
+func (a *App) runPromote(tv *topoView) {
 	pr := tv.promote
 	pr.busy, pr.err = true, nil
 	go func() {
@@ -554,6 +556,10 @@ func (a *App) runPromote() {
 			}
 			pr.open = false
 			a.notice = "Promoted " + pr.name
+			if tv.object {
+				a.loadDetailGraph()
+				return
+			}
 			a.fetchTopology()
 		})
 	}()

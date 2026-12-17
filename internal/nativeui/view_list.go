@@ -57,9 +57,9 @@ func toolIcon(c *ui.Context, p *palette, icon *ui.SVG, label, tip string, on boo
 func (a *App) listToolbar(c *ui.Context, p *palette, item KindItem) {
 	l := &a.lst
 	f := l.filter(item)
-	ui.Row(c.Key("toolbar")).Shrink(0).PaddingX(16).PaddingY(10).Gap(8).AlignItems(ui.Center).
+	ui.Row(c.Key("toolbar")).Shrink(0).PaddingX(16).PaddingY(10).Gap(8).Wrap().AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).Grow(1).Basis(0).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).Basis(200).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).MaxWidth(400).MinWidth(160).Grow(1).Shrink(1).Children(func() {
 				in := field.SearchBar(c, &a.query, field.SearchBarProps{
 					Placeholder: cond(l.regex, "Search by regex... (press /)", "Search... (press /)"), ShortKey: "mod+f", Loading: a.loading,

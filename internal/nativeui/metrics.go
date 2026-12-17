@@ -100,3 +100,8 @@ func quantity(v any, milli bool) float64 {
 	}
 	return float64(q.Value())
 }
+
+var chartKinds = map[string]bool{"Pod": true, "Deployment": true, "StatefulSet": true, "DaemonSet": true, "ReplicaSet": true, "Job": true, "CronJob": true, "Node": true}
+
+// hasCharts reports whether Radar charts the kind's metrics from Prometheus.
+func hasCharts(item KindItem) bool { return !item.CRD && chartKinds[item.Kind] }

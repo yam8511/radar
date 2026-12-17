@@ -17,7 +17,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 	d := a.detail
 	ui.Column(c).Fill().Background(tk.BgContainer).Children(func() {
 		a.detailHeader(c, tk, d)
-		if a.detail != d {
+		if a.detail != d || d.full {
 			return // closed from the header
 		}
 
@@ -53,26 +53,33 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return
 		}
 
-		switch d.tab {
-		case tabOverview:
+		if d.tab == tabOverview {
 			a.overviewTab(c, tk, d)
-		case tabRelated:
-			a.relatedTab(c, tk, d)
-		case tabEvents:
-			a.eventsTab(c, tk, d)
-		case tabLogs:
-			if d.logs != nil {
-				d.logs.setPod(d.read.Resource)
-				a.logsTab(c, tk, d.logs)
-			}
-		case tabPorts:
-			a.portsTab(c, tk, d)
-		case tabAccess:
-			a.accessTab(c, tk, d)
-		default:
-			a.yamlTab(c, tk, d)
+			return
 		}
+		a.sharedTab(c, tk, d)
 	})
+}
+
+// sharedTab is a tab that the drawer and the full page draw alike.
+func (a *App) sharedTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
+	switch d.tab {
+	case tabRelated:
+		a.relatedTab(c, tk, d)
+	case tabEvents:
+		a.eventsTab(c, tk, d)
+	case tabLogs:
+		if d.logs != nil {
+			d.logs.setPod(d.read.Resource)
+			a.logsTab(c, tk, d.logs)
+		}
+	case tabPorts:
+		a.portsTab(c, tk, d)
+	case tabAccess:
+		a.accessTab(c, tk, d)
+	default:
+		a.yamlTab(c, tk, d)
+	}
 }
 
 func (a *App) tabItem(d *detailState, t string) nav.TabItem {
@@ -128,6 +135,10 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 		a.investigateButton(c, d)
 		a.actionsMenu(c, d)
 		action.CopyButton(c, d.name, action.CopyButtonProps{})
+		if action.ActionIcon(c.Key("open-full"), lucide.Maximize2(), action.ActionIconProps{Title: "Open full view"}).Clicked() {
+			a.setFull(true)
+			return
+		}
 		if action.ActionIcon(c, lucide.X(), action.ActionIconProps{Title: "Close"}).Clicked() {
 			a.closeDetail()
 		}
@@ -138,6 +149,7 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	sections := Overview(d.read.Resource, d.item.Kind, time.Now())
 	ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(12, 16, 24, 16).Gap(20).Children(func() {
+			a.objectFactsStart(c, tk, d)
 			a.veleroDetailSection(c, tk, d)
 			a.cnpgDetailSection(c, tk, d)
 			for i, s := range sections {
@@ -148,34 +160,39 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 					a.sourceSection(c, tk, d)
 					a.vulnDetailSection(c, d)
 				}
-				if len(s.Fields) == 0 && len(s.Tags) == 0 && (s.Grid == nil || len(s.Grid.Rows) == 0) {
-					continue
-				}
-				ui.Column(c.Key(i)).Gap(8).Children(func() {
-					ui.Text(c, s.Title).Bold().TextColor(tk.TextSecondary).FontSize(tk.FontSizeSM)
-					for _, f := range s.Fields {
-						ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-							ui.Text(c, f.Label).Width(140).Shrink(0).TextColor(tk.TextSecondary)
-							if f.Tone != ToneNeutral {
-								statusTag(c, f.Value, f.Tone)
-							} else {
-								ui.Text(c, f.Value).Selectable().Grow(1).MinWidth(0)
-							}
-						})
-					}
-					if len(s.Tags) > 0 {
-						ui.Row(c).Wrap().Gap(6).Children(func() {
-							for _, t := range s.Tags {
-								display.Tag(c, t, display.TagProps{Size: theme.Small})
-							}
-						})
-					}
-					if s.Grid != nil && len(s.Grid.Rows) > 0 {
-						miniGrid(c, tk, s.Grid)
-					}
-				})
+				a.overviewSection(c.Key(i), tk, s)
 			}
+			a.objectFactsEnd(c, d)
 		})
+	})
+}
+
+func (a *App) overviewSection(c *ui.Context, tk *theme.Tokens, s Section) {
+	if len(s.Fields) == 0 && len(s.Tags) == 0 && (s.Grid == nil || len(s.Grid.Rows) == 0) {
+		return
+	}
+	ui.Column(c).Gap(8).Children(func() {
+		ui.Text(c, s.Title).Bold().TextColor(tk.TextSecondary).FontSize(tk.FontSizeSM)
+		for _, f := range s.Fields {
+			ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
+				ui.Text(c, f.Label).Width(140).Shrink(0).TextColor(tk.TextSecondary)
+				if f.Tone != ToneNeutral {
+					statusTag(c, f.Value, f.Tone)
+				} else {
+					ui.Text(c, f.Value).Selectable().Grow(1).MinWidth(0)
+				}
+			})
+		}
+		if len(s.Tags) > 0 {
+			ui.Row(c).Wrap().Gap(6).Children(func() {
+				for _, t := range s.Tags {
+					display.Tag(c, t, display.TagProps{Size: theme.Small})
+				}
+			})
+		}
+		if s.Grid != nil && len(s.Grid.Rows) > 0 {
+			miniGrid(c, tk, s.Grid)
+		}
 	})
 }
 

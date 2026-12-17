@@ -50,7 +50,7 @@ func (a *App) topologyPage(c *ui.Context, tk *theme.Tokens) {
 					})
 				})
 			default:
-				a.topoCanvas(c, p)
+				a.topoCanvas(c, a.topo, p)
 			}
 			a.topoTopLeft(c, p)
 			a.topoTopRight(c, p)
@@ -64,7 +64,7 @@ func (a *App) topologyPage(c *ui.Context, tk *theme.Tokens) {
 		})
 	})
 	a.topoExportDialog(c, p)
-	a.topoPromoteDialog(c, p)
+	a.topoPromoteDialog(c, tv, p)
 }
 
 func (a *App) topoShortcuts(c *ui.Context) {
@@ -270,7 +270,7 @@ func (a *App) topoBanners(c *ui.Context, p *palette) {
 	_, top := a.topoBars()
 	ui.Column(c.Key("topo-banners")).Absolute().Left(0).Right(0).Top(top + 8).Gap(8).AlignItems(ui.Center).Children(func() {
 		if len(t.Warnings) > 0 {
-			a.topoWarnings(c.Key("warnings"), p, t.Warnings)
+			a.topoWarnings(c.Key("warnings"), tv, p, t.Warnings)
 		}
 		if t.SummaryMode {
 			ui.Row(c.Key("summary")).Gap(8).Padding(6, 14).Radius(16).AlignItems(ui.Center).Background(p.Surface).Border(1, p.Info.Alpha(0.4)).Children(func() {
@@ -296,8 +296,7 @@ func topoWarningGroups(warnings []string) (rbac, limits, other []string) {
 	return rbac, limits, other
 }
 
-func (a *App) topoWarnings(c *ui.Context, p *palette, warnings []string) {
-	tv := a.topo
+func (a *App) topoWarnings(c *ui.Context, tv *topoView, p *palette, warnings []string) {
 	rbac, limits, other := topoWarningGroups(warnings)
 	title, text := "Warning:", "Some resources failed to load. Data may be incomplete."
 	switch {
@@ -796,8 +795,8 @@ func (a *App) topoSearchPanel(c *ui.Context, p *palette) {
 	})
 }
 
-func (a *App) topoPromoteDialog(c *ui.Context, p *palette) {
-	pr := a.topo.promote
+func (a *App) topoPromoteDialog(c *ui.Context, tv *topoView, p *palette) {
+	pr := tv.promote
 	if pr == nil || !pr.open {
 		return
 	}
@@ -816,7 +815,7 @@ func (a *App) topoPromoteDialog(c *ui.Context, p *palette) {
 					close()
 				}
 				if a.settingsButton(c.Key("go"), cond(pr.busy, "Promoting…", "Promote"), setBrand, pr.busy) {
-					a.runPromote()
+					a.runPromote(tv)
 				}
 			})
 		})

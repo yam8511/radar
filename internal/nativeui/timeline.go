@@ -42,6 +42,8 @@ type timelineMode struct {
 
 // timelineScope narrows the Timeline to one application.
 type timelineScope struct {
+	// object is one object's own history: what is loaded is all of it.
+	object     bool
 	key, name  string
 	namespaces []string
 }
@@ -473,7 +475,7 @@ func (tv *timelineView) derive() {
 	m.eventsKey = key
 	m.oldest, m.recorded = 0, 0
 	events := tv.ring
-	if tv.scope != nil {
+	if tv.scope != nil && !tv.scope.object {
 		events = tv.scopedEvents()
 	}
 	m.events = make([]*TimelineEvent, 0, len(events))
