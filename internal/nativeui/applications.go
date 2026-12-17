@@ -44,6 +44,7 @@ type appRow struct {
 	Workloads      []appWorkload     `json:"workloads"`
 	Events         []appEvent        `json:"events,omitempty"`
 	Relationships  *appRelationships `json:"relationships,omitempty"`
+	MatchKeys      []string          `json:"matchKeys,omitempty"`
 }
 
 type appIdentity struct {

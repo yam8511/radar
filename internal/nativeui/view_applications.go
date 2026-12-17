@@ -965,6 +965,19 @@ func (a *App) appTimeline(c *ui.Context, tk *theme.Tokens, r *appRow) {
 	p := a.pal()
 	h := v.history
 	ui.Column(c).Gap(16).Children(func() {
+		ui.Row(c.Key("timeline-link")).Justify(ui.End).Children(func() {
+			b := ui.ButtonBase(c.Key("open")).Label("Open full Timeline").Row().Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+			b.Children(func() {
+				t := ui.Text(c, "Open full Timeline").FontSize(12).FontWeight(500).TextColor(p.AccentText)
+				if b.Hovered() {
+					t.Underline()
+				}
+				ui.Icon(c, lucide.ExternalLink()).FontSize(14).TextColor(p.AccentText)
+			})
+			if b.Clicked() {
+				a.openAppOnTimeline(r)
+			}
+		})
 		if v.historyErr != nil {
 			feedback.Alert(c, "Could not read this application's history", feedback.AlertProps{Type: feedback.Error, Description: v.historyErr.Error(), Selectable: true})
 		}

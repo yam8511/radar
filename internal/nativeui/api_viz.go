@@ -162,6 +162,7 @@ func (c *Client) Topology(ctx context.Context, view string, namespaces []string)
 // Kubernetes Event.
 type TimelineEvent struct {
 	ID          string    `json:"id"`
+	Seq         int64     `json:"seq"`
 	Timestamp   time.Time `json:"timestamp"`
 	Source      string    `json:"source"`
 	Kind        string    `json:"kind"`
@@ -176,6 +177,30 @@ type TimelineEvent struct {
 		Kind string `json:"kind"`
 		Name string `json:"name"`
 	} `json:"owner"`
+	// CreatedAt is the object's own creation time, from its metadata.
+	CreatedAt *time.Time        `json:"createdAt"`
+	Labels    map[string]string `json:"labels"`
+	Count     int32             `json:"count"`
+	Diff      *eventDiff        `json:"diff"`
+}
+
+// eventDiff is what an update changed, field by field.
+type eventDiff struct {
+	Fields []struct {
+		Path     string `json:"path"`
+		OldValue any    `json:"oldValue"`
+		NewValue any    `json:"newValue"`
+	} `json:"fields"`
+	Summary string `json:"summary"`
+}
+
+// timelineBatch is one answer of the timeline: its events, newest first, and
+// where to read on from.
+type timelineBatch struct {
+	Events    []TimelineEvent
+	Truncated bool
+	Cursor    string
+	More      bool
 }
 
 // rawOut receives a response body unparsed.
@@ -184,21 +209,32 @@ type rawOut struct{ data []byte }
 // Timeline reads the events between from and to, newest first, up to limit.
 // The server answers NDJSON closed by an end record that says whether the
 // range held more than the limit.
-func (c *Client) Timeline(ctx context.Context, from, to time.Time, namespaces []string, limit int) ([]TimelineEvent, bool, error) {
+func (c *Client) Timeline(ctx context.Context, from, to time.Time, namespaces []string, limit int) (timelineBatch, error) {
 	q := nsQuery(namespaces)
 	q.Set("from", strconv.FormatInt(from.UnixMilli(), 10))
 	q.Set("to", strconv.FormatInt(to.UnixMilli(), 10))
 	q.Set("limit", strconv.Itoa(limit))
+	return c.timelineEvents(ctx, q)
+}
+
+// TimelineSince reads what was recorded after a cursor. A cursor the server no
+// longer knows answers 400: read the timeline again in full.
+func (c *Client) TimelineSince(ctx context.Context, cursor string, namespaces []string) (timelineBatch, error) {
+	q := nsQuery(namespaces)
+	q.Set("since", cursor)
+	return c.timelineEvents(ctx, q)
+}
+
+func (c *Client) timelineEvents(ctx context.Context, q url.Values) (timelineBatch, error) {
 	var raw rawOut
 	if err := c.do(ctx, http.MethodGet, "/timeline/events", q, &raw); err != nil {
-		return nil, false, err
+		return timelineBatch{}, err
 	}
 	return parseTimeline(raw.data)
 }
 
-func parseTimeline(data []byte) ([]TimelineEvent, bool, error) {
-	var out []TimelineEvent
-	truncated := false
+func parseTimeline(data []byte) (timelineBatch, error) {
+	var out timelineBatch
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -209,25 +245,27 @@ func parseTimeline(data []byte) ([]TimelineEvent, bool, error) {
 		var probe struct {
 			Type      string `json:"type"`
 			Truncated bool   `json:"truncated"`
+			Cursor    string `json:"cursor"`
+			More      bool   `json:"more"`
 			Error     string `json:"error"`
 		}
 		if err := json.Unmarshal(line, &probe); err != nil {
-			return out, truncated, err
+			return out, err
 		}
 		switch probe.Type {
 		case "end":
-			truncated = probe.Truncated
+			out.Truncated, out.Cursor, out.More = probe.Truncated, probe.Cursor, probe.More
 			continue
 		case "error":
-			return out, truncated, &APIError{Status: http.StatusInternalServerError, Message: probe.Error}
+			return out, &APIError{Status: http.StatusInternalServerError, Message: probe.Error}
 		}
 		var ev TimelineEvent
 		if err := json.Unmarshal(line, &ev); err != nil {
-			return out, truncated, err
+			return out, err
 		}
-		out = append(out, ev)
+		out.Events = append(out.Events, ev)
 	}
-	return out, truncated, sc.Err()
+	return out, sc.Err()
 }
 
 // MetricPoint is one sample: CPU in nanocores, memory in bytes.

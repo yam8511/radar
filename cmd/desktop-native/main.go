@@ -41,6 +41,7 @@ const (
 	copyKey     = "terminalCopyOnSelect"
 	railKey     = "navRailCollapsed"
 	nudgesKey   = "notices"
+	pinsKey     = "timelinePinnedRows"
 )
 
 func main() {
@@ -183,6 +184,11 @@ func main() {
 		state.SetNudgeState(notices)
 	}
 	state.SaveNudgeState = func(s nativeui.NudgeState) error { return preferences.Set(nudgesKey, s) }
+	var pins []nativeui.PinnedLane
+	if preferences.Get(pinsKey, &pins) {
+		state.SetPinnedLanes(pins)
+	}
+	state.SavePinnedLanes = func(pins []nativeui.PinnedLane) error { return preferences.Set(pinsKey, pins) }
 	state.SelfUpdateReady = func() bool { return updater.AvailableVersion() != "" }
 	state.FetchURL = fetchURL
 	state.SaveText = func(name, text string) (string, error) {

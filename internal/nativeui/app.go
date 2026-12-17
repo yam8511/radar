@@ -132,6 +132,8 @@ type App struct {
 	SaveRailCollapsed func(bool) error
 	// SaveNudgeState keeps which notices were closed and what the poll knows.
 	SaveNudgeState func(NudgeState) error
+	// SavePinnedLanes keeps the Timeline's pinned rows for the next start.
+	SavePinnedLanes func([]PinnedLane) error
 	// FetchURL reads a page of the internet: the star count, and the Radar
 	// Cloud dialog's current terms. Without it neither is asked for.
 	FetchURL func(ctx context.Context, url string) ([]byte, error)
@@ -212,7 +214,12 @@ func New(client *Client, version string, post func(func())) *App {
 func (a *App) newPageViews() {
 	a.home = &homeView{}
 	a.topo = newTopoView()
+	pins := []PinnedLane(nil)
+	if a.tl != nil {
+		pins = a.tl.pins
+	}
 	a.tl = newTimelineView()
+	a.tl.pins = pins
 	a.helm = newHelmView()
 	a.audit = newAuditView()
 	a.upgrade = newUpgradeView()

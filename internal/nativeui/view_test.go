@@ -114,6 +114,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v, ok := f.routes[p]; ok && r.Method == http.MethodGet {
+		if fn, ok := v.(func(http.ResponseWriter, *http.Request)); ok {
+			fn(w, r)
+			return
+		}
 		write(v)
 		return
 	}

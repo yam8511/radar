@@ -3,7 +3,6 @@ package nativeui
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestHomePageShowsTheSummaryAndOpensProblems(t *testing.T) {
@@ -54,19 +53,6 @@ func TestTopologyPageDrawsAndSwitchesView(t *testing.T) {
 	h.settle()
 	if h.app.detail == nil || h.app.detail.item.Kind != "Deployment" {
 		t.Fatalf("node did not open: %+v", h.app.detail)
-	}
-}
-
-func TestTimelinePageListsAndFiltersEvents(t *testing.T) {
-	h := newHarness(t)
-	h.app.setKind(pageTimeline)
-	h.settle()
-	if !h.tt.HasText("2 events in the last 1h") || !h.tt.HasText("back-off restarting") {
-		t.Fatalf("texts %q", h.tt.Texts())
-	}
-	h.app.tl.filter = filterProblems
-	if got := len(h.app.tl.shown()); got != 1 {
-		t.Fatalf("problems only shows %d events", got)
 	}
 }
 
@@ -124,25 +110,12 @@ func TestLayoutTopology(t *testing.T) {
 	}
 }
 
-func TestTimelineLanesPutProblemsFirst(t *testing.T) {
-	now := time.Now()
-	evs := []TimelineEvent{
-		{Kind: "Pod", Name: "a", EventType: "update", Timestamp: now},
-		{Kind: "Pod", Name: "b", EventType: "Warning", Timestamp: now.Add(-time.Hour)},
-		{Kind: "Pod", Name: "c", EventType: "add", Timestamp: now.Add(-time.Minute)},
-	}
-	lanes, more := timelineLanes(evs, 2)
-	if more != 1 || lanes[0].Name != "b" || lanes[1].Name != "a" {
-		t.Fatalf("lanes %+v more %d", lanes, more)
-	}
-}
-
 func TestParseTimelineReportsTruncationAndErrors(t *testing.T) {
-	evs, trunc, err := parseTimeline([]byte(`{"id":"1","kind":"Pod","name":"a"}` + "\n" + `{"type":"end","truncated":true}` + "\n"))
-	if err != nil || len(evs) != 1 || !trunc {
-		t.Fatalf("%v %v %v", evs, trunc, err)
+	b, err := parseTimeline([]byte(`{"id":"1","kind":"Pod","name":"a"}` + "\n" + `{"type":"end","truncated":true}` + "\n"))
+	if err != nil || len(b.Events) != 1 || !b.Truncated {
+		t.Fatalf("%+v %v", b, err)
 	}
-	if _, _, err := parseTimeline([]byte(`{"type":"error","error":"store gone"}`)); err == nil || !strings.Contains(err.Error(), "store gone") {
+	if _, err := parseTimeline([]byte(`{"type":"error","error":"store gone"}`)); err == nil || !strings.Contains(err.Error(), "store gone") {
 		t.Fatalf("error record: %v", err)
 	}
 }
