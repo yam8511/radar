@@ -513,10 +513,11 @@ type Capabilities struct {
 	SecretCollection string `json:"secretCollection"`
 	// CloudConnect is how this cluster can be connected to Radar Cloud, nil
 	// where there is nothing to offer.
-	CloudConnect *k8s.CloudConnectCapability `json:"cloudConnect"`
-	MCPEnabled   bool                        `json:"mcpEnabled"`
-	MCPReadOnly  bool                        `json:"mcpReadOnly"`
-	Karpenter    k8s.IntegrationCapability   `json:"karpenter"`
+	CloudConnect   *k8s.CloudConnectCapability  `json:"cloudConnect"`
+	MCPEnabled     bool                         `json:"mcpEnabled"`
+	MCPReadOnly    bool                         `json:"mcpReadOnly"`
+	Karpenter      k8s.IntegrationCapability    `json:"karpenter"`
+	WorkloadWrites k8s.WorkloadWritePermissions `json:"workloadWrites"`
 }
 
 // Capabilities reads what Radar's settings and the cluster's RBAC allow in

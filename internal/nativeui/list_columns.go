@@ -239,7 +239,11 @@ func listColumns(item KindItem, printer []PrinterColumn) []listColumn {
 	if !item.Cluster {
 		out = append(out, nsCol)
 	}
-	if curated, ok := curatedColumns[listKey(item)]; ok {
+	curated, ok := curatedColumns[listKey(item)]
+	if !ok && kindViews[listKey(item)].cells != nil {
+		curated, ok = crdColumns[listKey(item)]
+	}
+	if ok {
 		out = append(out, curated...)
 		if listKey(item) != "/events" {
 			out = append(out, ageCol)

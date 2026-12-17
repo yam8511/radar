@@ -69,7 +69,9 @@ func (a *App) sharedTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	case tabEvents:
 		a.eventsTab(c, tk, d)
 	case tabLogs:
-		if d.logs != nil {
+		if runsParent(d.item) {
+			a.runLogsTab(c, tk, d)
+		} else if d.logs != nil {
 			d.logs.setPod(d.read.Resource)
 			a.logsTab(c, tk, d.logs)
 		}
@@ -126,7 +128,7 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			ui.Text(c, sub).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
 		})
 		if d.loaded && d.err == nil {
-			status, tone := statusOf(d.read.Resource, d.item.Kind)
+			status, tone := statusFor(d.item, d.read.Resource)
 			statusTag(c, status, tone)
 		}
 		if d.loaded && d.err == nil {
@@ -147,79 +149,41 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 }
 
 func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
-	sections := Overview(d.read.Resource, d.item.Kind, time.Now())
+	sections := sectionsFor(d.item, d.read.Resource, time.Now())
 	ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(12, 16, 24, 16).Gap(20).Children(func() {
 			a.objectFactsStart(c, tk, d)
+			a.rolloutBar(c, d)
+			a.kueueSection(c.Key("kueue"), d)
 			a.secretSection(c, d)
 			a.veleroDetailSection(c, tk, d)
 			a.cnpgDetailSection(c, tk, d)
-			for i, s := range sections {
-				if i == 1 && hasMetrics(d.item.Kind) {
-					a.metricsSection(c, tk, d)
+			view, _ := viewOf(d.item, d.read.Resource)
+			live := func() {
+				if view.live != nil {
+					view.live(a, c.Key("live"), a.pal(), d)
+					view.live = nil
 				}
-				if i == 1 {
-					a.sourceSection(c, tk, d)
-					a.vulnDetailSection(c, d)
-				}
-				a.overviewSection(c.Key(i), tk, s)
 			}
+			shown := 0
+			for i, s := range sections {
+				if s.Alert == nil {
+					if view.liveFirst || s.Title == "Metadata" {
+						live()
+					}
+					if shown++; shown == 2 {
+						if hasMetrics(d.item.Kind) {
+							a.metricsSection(c, tk, d)
+						}
+						a.sourceSection(c, tk, d)
+						a.vulnDetailSection(c, d)
+					}
+				}
+				a.overviewSection(c.Key(i), d, s)
+			}
+			live()
 			a.objectFactsEnd(c, d)
 		})
-	})
-}
-
-func (a *App) overviewSection(c *ui.Context, tk *theme.Tokens, s Section) {
-	if len(s.Fields) == 0 && len(s.Tags) == 0 && (s.Grid == nil || len(s.Grid.Rows) == 0) {
-		return
-	}
-	ui.Column(c).Gap(8).Children(func() {
-		ui.Text(c, s.Title).Bold().TextColor(tk.TextSecondary).FontSize(tk.FontSizeSM)
-		for _, f := range s.Fields {
-			ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
-				ui.Text(c, f.Label).Width(140).Shrink(0).TextColor(tk.TextSecondary)
-				if f.Tone != ToneNeutral {
-					statusTag(c, f.Value, f.Tone)
-				} else {
-					ui.Text(c, f.Value).Selectable().Grow(1).MinWidth(0)
-				}
-			})
-		}
-		if len(s.Tags) > 0 {
-			ui.Row(c).Wrap().Gap(6).Children(func() {
-				for _, t := range s.Tags {
-					display.Tag(c, t, display.TagProps{Size: theme.Small})
-				}
-			})
-		}
-		if s.Grid != nil && len(s.Grid.Rows) > 0 {
-			miniGrid(c, tk, s.Grid)
-		}
-	})
-}
-
-// miniGrid lays out a few rows in columns. It is not a Table: sections are
-// short, and they scroll with the rest of the overview.
-func miniGrid(c *ui.Context, tk *theme.Tokens, g *Grid) {
-	ui.Column(c).Radius(tk.BorderRadius).Border(1, tk.BorderSecondary).ClipX().Children(func() {
-		ui.Row(c).Padding(6, 10).Gap(12).Background(tk.FillTertiary).Children(func() {
-			for _, col := range g.Columns {
-				ui.Text(c, col).FontSize(tk.FontSizeSM).Bold().Grow(1).Basis(0).MinWidth(0).SingleLine()
-			}
-		})
-		for i, row := range g.Rows {
-			ui.Row(c.Key(i)).Padding(6, 10).Gap(12).AlignItems(ui.Start).BorderWidth(1, 0, 0, 0).BorderColor(tk.BorderSecondary).Children(func() {
-				for j, cell := range row {
-					ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Start).Children(func() {
-						if g.Tones != nil && j == g.ToneCol && i < len(g.Tones) && g.Tones[i] != ToneNeutral {
-							statusTag(c, cell, g.Tones[i])
-						} else {
-							ui.Text(c, cell).Selectable().FontSize(tk.FontSizeSM)
-						}
-					})
-				}
-			})
-		}
 	})
 }
 

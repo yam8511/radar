@@ -96,6 +96,8 @@ type App struct {
 	bulk        *bulkAction
 	creating    *createDialog
 	setImage    *imagesDialog
+	stopping    *workflowStop
+	submitting  *templateSubmit
 	files       *filesDialog
 	debug       *debugDialog
 	forwardMenu bool
@@ -223,6 +225,13 @@ type detailState struct {
 	graph   *topoView
 	history *objectHistory
 	secret  *secretView
+	// open are the nested values unfolded, and live what a kind loads itself.
+	open map[string]bool
+	live any
+	// batch is what the object ran, and kueue what admits it.
+	batch   *batchView
+	kueue   *kueueView
+	rollout *rolloutControl
 	// plain shows a Secret in the YAML tab with its values.
 	plain bool
 }
@@ -543,6 +552,7 @@ func (a *App) loadDetail() {
 			d.read = read
 			d.related = RelatedGroups(read.Relationships)
 			a.loadFacts(d)
+			a.loadKueue(d)
 			if !slices.Contains(a.objectTabs(d), d.tab) {
 				d.tab = tabOverview
 			}

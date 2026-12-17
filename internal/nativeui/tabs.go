@@ -21,7 +21,7 @@ const (
 func tabsFor(item KindItem) []string {
 	kind := item.Kind
 	tabs := []string{tabOverview, tabRelated, tabEvents}
-	if hasLogs(kind) {
+	if hasLogs(kind) || runsParent(item) {
 		tabs = append(tabs, tabLogs)
 	}
 	if kind == "Pod" || kind == "Service" {
@@ -45,13 +45,14 @@ func (a *App) setTab(tab string) {
 // enterTab starts what the open tab shows, the first time it shows.
 func (a *App) enterTab() {
 	d := a.detail
+	a.enterBatch(d)
 	switch d.tab {
 	case tabEvents:
 		if !d.eventsLoaded {
 			a.loadEvents()
 		}
 	case tabLogs:
-		if d.logs == nil {
+		if d.logs == nil && !runsParent(d.item) {
 			d.logs = newLogView(d.item.Kind, d.namespace, d.name)
 			a.startLogs(d.logs)
 		}
@@ -79,6 +80,9 @@ func (a *App) enterTab() {
 // refreshTab reads the open tab's own data again once the object changed.
 func (a *App) refreshTab() {
 	d := a.detail
+	if runsKind(d.item) && a.batchShown(d) {
+		a.loadBatch(d)
+	}
 	if d.graph != nil && d.tab == tabTopology {
 		a.loadDetailGraph()
 	}
@@ -98,6 +102,9 @@ func (d *detailState) release() {
 	}
 	if d.logs != nil {
 		d.logs.close()
+	}
+	if d.batch != nil && d.batch.logs != nil {
+		d.batch.logs.close()
 	}
 }
 

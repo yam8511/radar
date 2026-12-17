@@ -186,6 +186,9 @@ func (a *App) navRail(c *ui.Context, tk *theme.Tokens) {
 					continue
 				}
 				if a.railRow(c.Key("rail:"+it.view), p, it.icon(), it.label, it.view == current) {
+					if it.view == current && a.detail != nil && a.detail.full {
+						a.closeDetail()
+					}
 					a.openView(it.view)
 				}
 			}

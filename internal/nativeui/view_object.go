@@ -48,6 +48,10 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 			a.workloadSummary(c, tk, p, d)
 			return
 		}
+		if runsKind(d.item) {
+			a.batchPage(c, tk, p, d)
+			return
+		}
 		a.overviewTab(c, tk, d)
 	case tabSpec:
 		a.specTab(c, tk, d)
@@ -88,8 +92,9 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 			}
 		})
 		if d.loaded && d.err == nil {
-			status, tone := statusOf(d.read.Resource, d.item.Kind)
+			status, tone := statusFor(d.item, d.read.Resource)
 			statusTag(c, status, tone)
+			shutdownBadge(c, d.read.Resource)
 			a.compareLauncher(c, d)
 		}
 		a.investigateButton(c, d)
@@ -270,8 +275,12 @@ func (a *App) objectScroll(c *ui.Context, body func()) {
 // summary instead.
 func (a *App) specTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	a.objectScroll(c, func() {
-		for i, s := range Overview(d.read.Resource, d.item.Kind, time.Now()) {
-			a.overviewSection(c.Key(i), tk, s)
+		a.rolloutBar(c, d)
+		for i, s := range sectionsFor(d.item, d.read.Resource, time.Now()) {
+			a.overviewSection(c.Key(i), d, s)
+		}
+		if v, _ := viewOf(d.item, d.read.Resource); v.live != nil {
+			v.live(a, c.Key("live"), a.pal(), d)
 		}
 		a.vulnDetailSection(c, d)
 	})
@@ -292,13 +301,13 @@ func (a *App) configTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 				}
 				appPanel(c.Key(field+"/"+str(ct, "name")), p, title, func() {
 					for i, s := range containerSections(ct) {
-						a.overviewSection(c.Key(i), tk, s)
+						a.overviewSection(c.Key(i), d, s)
 					}
 				})
 			}
 		}
 		for i, s := range podConfigSections(obj) {
-			appPanel(c.Key("pod"+fmt.Sprint(i)), p, "", func() { a.overviewSection(c, tk, s) })
+			appPanel(c.Key("pod"+fmt.Sprint(i)), p, "", func() { a.overviewSection(c, d, s) })
 		}
 	})
 }

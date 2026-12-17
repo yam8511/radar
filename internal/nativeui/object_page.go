@@ -74,7 +74,7 @@ func (a *App) objectTabs(d *detailState) []string {
 		tabOverview: true, tabYAML: true, tabHistory: true, tabTopology: true,
 		tabSpec:    summaryKind(d.item),
 		tabConfig:  kind == "Pod",
-		tabLogs:    hasLogs(kind),
+		tabLogs:    hasLogs(kind) || runsParent(d.item),
 		tabMetrics: hasCharts(d.item),
 		tabReach:   len(d.reachTargets()) > 0,
 		tabCost:    !d.item.CRD && isOpenCostWorkloadKind(kind),
@@ -244,6 +244,7 @@ func (a *App) loadHistory(older bool) {
 			page.Events = nil
 			h.page = page
 			h.tv.rev++
+			a.putRunsOnTimeline(d)
 			h.tv.fitAll()
 		})
 	}()

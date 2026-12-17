@@ -354,7 +354,7 @@ func cnpgClusterStatus(cluster *unstructured.Unstructured, now time.Time) fact {
 		return fact{Text: "Failing Over", Tone: ToneUnhealthy}
 	}
 	if c := cnpgCondition(cluster, "ContinuousArchiving"); c != nil && c["status"] == "False" {
-		return fact{Text: "WAL Archiving Failing", Tone: ToneUnhealthy, Detail: fmt.Sprint(c["message"])}
+		return fact{Text: "WAL Archiving Failing", Tone: ToneUnhealthy, Detail: str(c, "message")}
 	}
 	if label, ok := cnpgPhaseTransient[phase]; ok {
 		return fact{Text: label, Tone: ToneDegraded, Detail: phase}

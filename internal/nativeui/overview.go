@@ -12,6 +12,10 @@ type Field struct {
 	Label string
 	Value string
 	Tone  Tone
+	Badge bool // a badge even in the neutral tone
+	Ink   bool // the tone colors the text, with no badge
+	Mono  bool
+	Ref   *Ref // the object the value names, to open it
 }
 
 // Grid is a small table inside a section: containers, ports, conditions.
@@ -21,6 +25,29 @@ type Grid struct {
 	// Tones colors the cell of column ToneCol in each row; nil for none.
 	Tones   []Tone
 	ToneCol int
+	// Links open the object a cell names, and Badges are more cells with a
+	// tone, both by row and column.
+	Links  map[[2]int]Ref
+	Badges map[[2]int]Tone
+}
+
+// Card is one entry of a list whose entries have facts of their own.
+type Card struct {
+	Title  string
+	Sub    string
+	Badge  string
+	Tone   Tone
+	Ref    *Ref // the object the title names
+	Fields []Field
+	Tags   []string
+	Lines  []string
+	Code   string
+}
+
+// Nested is a value the generic overview unfolds.
+type Nested struct {
+	Name  string
+	Value any
 }
 
 type Section struct {
@@ -28,6 +55,19 @@ type Section struct {
 	Fields []Field
 	Tags   []string // labels, keys: short values shown as chips
 	Grid   *Grid
+	// Alert stands alone, without the title.
+	Alert    *Alert
+	Progress *Progress
+	Note     string   // muted text under the title
+	Lines    []string // values of a line each
+	Cards    []Card
+	Code     string // shown as written, in the code font
+	Nested   []Nested
+}
+
+func (s Section) empty() bool {
+	return len(s.Fields) == 0 && len(s.Tags) == 0 && (s.Grid == nil || len(s.Grid.Rows) == 0) && s.Alert == nil &&
+		s.Progress == nil && s.Note == "" && len(s.Lines) == 0 && len(s.Cards) == 0 && s.Code == "" && len(s.Nested) == 0
 }
 
 // Overview is what the detail pane's first tab shows: the facts of the

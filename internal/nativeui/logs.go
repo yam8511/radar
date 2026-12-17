@@ -23,6 +23,7 @@ var logWorkloadKinds = map[string]string{
 	"DaemonSet":   "daemonsets",
 	"ReplicaSet":  "replicasets",
 	"Job":         "jobs",
+	"Workflow":    "workflows",
 }
 
 func hasLogs(kind string) bool {

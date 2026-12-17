@@ -1272,6 +1272,10 @@ func fillCells(item KindItem, obj map[string]any, r *Row, now time.Time) {
 	case "apiextensions.k8s.io/customresourcedefinitions":
 		crdCells(obj, r)
 	default:
+		if v, _ := viewOf(item, obj); v.cells != nil {
+			v.cells(obj, r, now)
+			return
+		}
 		r.cells[colStatus] = genericStatus(obj)
 	}
 }

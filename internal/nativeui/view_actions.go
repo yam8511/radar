@@ -15,7 +15,7 @@ import (
 
 // actionsMenu is the detail header's menu of what can be done to the object.
 func (a *App) actionsMenu(c *ui.Context, d *detailState) {
-	acts := actionsFor(d)
+	acts := append(a.workflowActions(d), actionsFor(d)...)
 	if len(acts) == 0 {
 		return
 	}

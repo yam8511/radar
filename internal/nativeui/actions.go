@@ -143,8 +143,15 @@ func (a *App) chooseAction(verb string) {
 		a.startEdit()
 		return
 	}
-	if verb == actImages {
+	switch verb {
+	case actImages:
 		a.openImages(d)
+		return
+	case actStopWorkflow:
+		a.openStop(d.read.Resource)
+		return
+	case actSubmitTemplate:
+		a.openSubmit(d.read.Resource)
 		return
 	}
 	if a.chooseReviewed(d, verb) {
