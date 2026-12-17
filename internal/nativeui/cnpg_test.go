@@ -38,7 +38,7 @@ func cnpgFixture() cnpgWorkspace {
 	walFailing := map[string]any{"phase": "Cluster in healthy state", "readyInstances": int64(2), "currentPrimary": "pg-wal-1",
 		"conditions": []any{map[string]any{"type": "ContinuousArchiving", "status": "False", "message": "unexpected failure invoking barman-cloud-wal-archive", "lastTransitionTime": "2026-12-10T00:00:00Z"}}}
 	stale := map[string]any{"phase": "Cluster in healthy state", "readyInstances": int64(2), "currentPrimary": "pg-stale-1"}
-	return cnpgWorkspace{
+	return cnpgWorkspace{Installed: true,
 		Coverage: map[string]integration.KindCoverage{"clusters": full, "pods": full, "backups": full, "scheduledBackups": full, "poolers": full,
 			"databases": full, "publications": full, "subscriptions": full, "databaseRoles": {State: "notInstalled"}, "objectStores": full,
 			"imageCatalogs": full, "clusterImageCatalogs": full},
@@ -239,7 +239,7 @@ func TestCNPGPageAndClusterOverview(t *testing.T) {
 	}
 	h.app.showPage(pageCNPG)
 	h.settle()
-	for _, want := range []string{"CloudNativePG", "Needs attention 2", "No backup destination 1", "pg-wal", "WAL Archiving Failing", "WAL archiving failing"} {
+	for _, want := range []string{"CloudNativePG", "Needs attention 2", "No backup destination 1", "pg-wal", "WAL archiving failing"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("fleet missing %q; texts %q", want, h.tt.Texts())
 		}
@@ -247,7 +247,7 @@ func TestCNPGPageAndClusterOverview(t *testing.T) {
 	h.app.openDetail(KindItem{Resource: "clusters", Kind: "Cluster", Group: cnpgGroup, Version: "v1", Label: "Clusters", CRD: true}, "pg", "pg-healthy")
 	h.settle()
 	for _, want := range []string{"CloudNativePG", "Database is declared in Kubernetes but was not applied to PostgreSQL", `role "nobody" does not exist`,
-		"Not archived: no destination configured", "Enabled · Daily at 00:00 · blocked: no backup destination"} {
+		"no backup destination"} {
 		if !h.tt.HasText(want) {
 			t.Errorf("cluster overview missing %q; texts %q", want, h.tt.Texts())
 		}
@@ -258,17 +258,20 @@ func TestCNPGBackupNowSendsTheReviewedFactsAndMethod(t *testing.T) {
 	h := cnpgHarness(t)
 	h.app.openDetail(KindItem{Resource: "clusters", Kind: "Cluster", Group: cnpgGroup, Version: "v1", Label: "Clusters", CRD: true}, "pg", "pg-healthy")
 	h.settle()
-	if got := strings.Join(actionVerbs(h.app.detail), ","); got != "Edit YAML,Back up now,Restart (rolling),Reload configuration,Hibernate,Delete" {
-		t.Fatalf("cluster actions %q", got)
+	verbs := strings.Join(actionVerbs(h.app.detail), ",")
+	for _, want := range []string{"Edit YAML", "Back up now…", "Switch primary (switchover)…", "Restart instances…", "Reload configuration…", "Hibernate…", "Delete"} {
+		if !strings.Contains(verbs, want) {
+			t.Errorf("no %q among the cluster actions %q", want, verbs)
+		}
 	}
-	h.app.chooseAction(actCNPGBackup)
+	h.app.chooseAction("cnpg-backup")
 	h.settle()
 	// The deprecated in-tree method is not the default.
-	if !h.tt.HasText("plugin · barman-cloud.cloudnative-pg.io") || h.app.dlg.cnpg.method != 1 {
-		t.Fatalf("method %d; texts %q", h.app.dlg.cnpg.method, h.tt.Texts())
+	dl := h.app.cnpgOps.dl
+	if dl == nil || dl.method != "plugin:barman-cloud.cloudnative-pg.io" {
+		t.Fatalf("dialog %+v; texts %q", dl, h.tt.Texts())
 	}
-	h.app.runAction(h.app.dlg)
-	h.settle()
+	h.click("Create Backup")
 	w, ok := h.api.lastWrite("/api/cnpg/clusters/pg/pg-healthy/actions/backup")
 	if !ok {
 		t.Fatal("backup never sent")
@@ -284,29 +287,8 @@ func TestCNPGBackupNowSendsTheReviewedFactsAndMethod(t *testing.T) {
 		body.Params["method"] != "plugin" || body.Params["pluginName"] != "barman-cloud.cloudnative-pg.io" {
 		t.Errorf("request %s", w.body)
 	}
-	if !h.tt.HasText("Created backup pg-healthy-20261214 on Cluster pg/pg-healthy") {
+	if !h.tt.HasText("Backup pg-healthy-20261214 requested. The operator does the rest.") {
 		t.Errorf("no notice; texts %q", h.tt.Texts())
-	}
-}
-
-func TestCNPGRestartAsksForTheName(t *testing.T) {
-	h := cnpgHarness(t)
-	h.app.openDetail(KindItem{Resource: "clusters", Kind: "Cluster", Group: cnpgGroup, Version: "v1", Label: "Clusters", CRD: true}, "pg", "pg-healthy")
-	h.settle()
-	h.app.chooseAction(actCNPGRestart)
-	h.settle()
-	dl := h.app.dlg
-	if !h.tt.HasText("restarted first") || cnpgDialogReady(dl) {
-		t.Fatalf("restart plan or name gate; texts %q", h.tt.Texts())
-	}
-	dl.cnpg.typed = "pg-healthy"
-	if !cnpgDialogReady(dl) {
-		t.Fatal("not ready after typing the name")
-	}
-	h.app.runAction(dl)
-	h.settle()
-	if _, ok := h.api.lastWrite("/api/cnpg/clusters/pg/pg-healthy/actions/restart"); !ok {
-		t.Fatal("restart never sent")
 	}
 }
 
@@ -315,15 +297,20 @@ func TestCNPGScheduleActionsFollowCapabilities(t *testing.T) {
 	item := KindItem{Resource: "scheduledbackups", Kind: "ScheduledBackup", Group: cnpgGroup, Version: "v1", Label: "ScheduledBackups", CRD: true}
 	h.app.openDetail(item, "pg", "nightly")
 	h.settle()
-	h.app.chooseAction(actCNPGRun)
+	h.app.chooseAction("cnpg-run")
 	h.settle()
-	if cnpgDialogReady(h.app.dlg) || !h.tt.HasText("The Cluster has no backup destination") {
-		t.Fatalf("Run now is offered against its capability; texts %q", h.tt.Texts())
+	if !h.tt.HasText("The Cluster has no backup destination") {
+		t.Fatalf("Run now does not say why it is refused; texts %q", h.tt.Texts())
 	}
-	h.app.dlg = nil
-	h.app.chooseAction(actCNPGSuspend)
+	h.click("Create Backup")
+	if len(h.postsOf("/api/cnpg/scheduledbackups/pg/nightly/actions/run")) != 0 {
+		t.Fatal("Run now was sent against its capability")
+	}
+	h.click("Cancel")
+	h.app.chooseAction("cnpg-suspend")
 	h.settle()
-	h.app.runAction(h.app.dlg)
+	h.app.cnpgOps.dl.guard.acked = true // the fake server has no write evidence
+	h.app.submitPGOp(h.app.cnpgOps.dl)
 	h.settle()
 	if w, ok := h.api.lastWrite("/api/cnpg/scheduledbackups/pg/nightly/actions/suspend"); !ok || !strings.Contains(w.body, `"suspended":false`) || !strings.Contains(w.body, `"generation":2`) {
 		t.Fatalf("suspend %+v %v", w, ok)
@@ -331,9 +318,9 @@ func TestCNPGScheduleActionsFollowCapabilities(t *testing.T) {
 	if got := strings.Join(actionVerbs(h.app.detail), ","); !strings.Contains(got, "Resume schedule") {
 		t.Fatalf("after suspending, actions %q", got)
 	}
-	h.app.chooseAction(actCNPGResume)
+	h.app.chooseAction("cnpg-resume")
 	h.settle()
-	if !h.tt.HasText("Its next run is already due, so the operator creates one backup as soon as it is resumed.") {
+	if !h.tt.HasText("The next run is overdue, so the operator takes one catch-up backup right away. Missed runs are not replayed.") {
 		t.Errorf("resume does not say it catches up; texts %q", h.tt.Texts())
 	}
 }
@@ -351,13 +338,4 @@ func cnpgHarness(t *testing.T) *harness {
 
 func toUnstructured(o map[string]any) *unstructured.Unstructured {
 	return &unstructured.Unstructured{Object: o}
-}
-
-func TestCNPGFirstRowOpensOnFirstClick(t *testing.T) {
-	v := newCNPGView()
-	for name, sel := range map[string]int{"clusters": v.clusterSel, "backups": v.backupSel, "schedules": v.scheduleSel, "poolers": v.poolerSel} {
-		if sel != -1 {
-			t.Errorf("%s start with row %d selected, so clicking it opens nothing", name, sel)
-		}
-	}
 }

@@ -48,6 +48,8 @@ type APIError struct {
 	Status  int
 	Message string
 	Code    string
+	// Completed are the writes an operation made before the one that failed.
+	Completed []string
 	// ErrorType is the server's class of a failed connection.
 	ErrorType string
 	// Limit and Context come with an investigation refused for want of a slot:
@@ -141,6 +143,8 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 			// Apply lists what it wrote here; other routes use the name for
 			// something else.
 			Results json.RawMessage `json:"results"`
+			// What a CloudNativePG operation had written when it failed.
+			Completed []string `json:"completed"`
 		}
 		_ = json.Unmarshal(respBody, &payload)
 		msg := payload.Error
@@ -153,7 +157,7 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 				log.Printf("[nativeui] Failed to read what was applied: %v", err)
 			}
 		}
-		return &APIError{Applied: applied, Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
+		return &APIError{Applied: applied, Completed: payload.Completed, Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
 	}
 	if raw, ok := out.(*rawOut); ok {
 		raw.data = respBody

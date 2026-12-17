@@ -105,7 +105,12 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 		for _, cat := range in.categories {
 			claimed[cat] = true
 		}
-		if !filtering || strings.Contains(strings.ToLower(in.label), filter) {
+		match := !filtering || strings.Contains(strings.ToLower(in.label), filter)
+		if in.page == pageCNPG {
+			screens, kinds := a.pgScreenNavShown(filter)
+			match = len(screens)+len(kinds) > 0
+		}
+		if match {
 			shown = append(shown, in)
 		}
 	}
@@ -114,6 +119,10 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 			ui.Text(c, "INTEGRATIONS").FontSize(12).FontWeight(500).LetterSpacing(0.3).TextColor(p.Text3).Padding(6, 8)
 			ui.Column(c).Gap(2).Children(func() {
 				for _, in := range shown {
+					if in.page == pageCNPG {
+						ui.Column(c.Key("int:" + in.page)).Gap(2).MinWidth(0).Children(func() { a.pgScreenNav(c, p, filter) })
+						continue
+					}
 					if a.navRow(c.Key("int:"+in.page), p, in.icon(), in.label, a.page == in.page, false, func() {}) {
 						a.setKind(in.page)
 					}

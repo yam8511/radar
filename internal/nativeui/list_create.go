@@ -30,6 +30,14 @@ type createDialog struct {
 	copyOf string
 	assist *yamlAssist
 
+	// A guide that hands over the manifest it built names the dialog, keeps it
+	// to creating, takes edits back and follows what was created.
+	title     string
+	locked    bool
+	backLabel string
+	back      func(yaml string)
+	created   func(res []ApplyResult, yaml string)
+
 	busy bool
 	err  error
 
@@ -186,6 +194,10 @@ func (a *App) applyCreate(d *createDialog) {
 			a.reloadList()
 			a.loadCounts()
 			if len(res) == 0 {
+				return
+			}
+			if d.created != nil {
+				d.created(res, text)
 				return
 			}
 			if item, ok := a.catalog.ForRef(res[0].Kind, apiGroup(res[0].APIVersion)); ok {

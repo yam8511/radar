@@ -69,10 +69,13 @@ func (a *App) objectTabs(d *detailState) []string {
 	if !d.full {
 		return tabsFor(d.item)
 	}
+	if isCNPGCluster(d.item) {
+		return cnpgClusterTabs
+	}
 	kind := d.item.Kind
 	has := map[string]bool{
 		tabOverview: true, tabYAML: true, tabHistory: true, tabTopology: true,
-		tabSpec:    summaryKind(d.item),
+		tabSpec:    summaryKind(d.item) || isCNPG(d.item),
 		tabConfig:  kind == "Pod",
 		tabLogs:    hasLogs(kind) || runsParent(d.item),
 		tabMetrics: hasCharts(d.item),
@@ -97,7 +100,7 @@ func (a *App) setFull(full bool) {
 	d.full = full
 	a.trail = nil
 	switch {
-	case full && d.tab == tabEvents:
+	case full && d.tab == tabEvents && !isCNPGCluster(d.item):
 		d.tab = tabHistory
 	case !slices.Contains(a.objectTabs(d), d.tab):
 		d.tab = tabOverview

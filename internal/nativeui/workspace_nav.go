@@ -18,7 +18,7 @@ type workspaceNav struct {
 
 func (a *App) cnpgNav() workspaceNav {
 	v := a.cnpg
-	return workspaceNav{cnpgTabs, max(slices.Index(cnpgTabs, v.tab), 0), func(i int) { v.tab = cnpgTabs[i] }}
+	return workspaceNav{cnpgTabs, max(slices.Index(cnpgTabs, v.tab), 0), func(i int) { v.openTab(cnpgTabs[i], "") }}
 }
 
 func (a *App) veleroNav() workspaceNav {

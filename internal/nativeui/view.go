@@ -63,6 +63,8 @@ func (a *App) View(c *ui.Context) {
 		a.imagesView(c)
 		a.stopView(c)
 		a.rolloutConfirm(c)
+		a.cnpgActionDialogs(c)
+		a.cnpgRestoreDialogs(c)
 		a.submitView(c)
 		a.debugView(c)
 		a.filesView(c)

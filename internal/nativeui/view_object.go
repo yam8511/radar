@@ -21,10 +21,17 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 	d := a.detail
 	p := a.pal()
 	ui.Column(c.Key("object:" + d.key())).Fill().Background(p.Base).Children(func() {
+		a.pollCNPGObject(c, d)
+		if isCNPGCluster(d.item) && d.cnpg != nil {
+			ui.Column(c.Key("cnpg-top")).Shrink(0).PaddingX(16).Children(func() {
+				a.cnpgOperatorBanner(c, p, &d.cnpg.cnpgSource, []string{d.namespace})
+			})
+		}
 		a.objectHeader(c, p, d)
 		if a.detail != d || !d.full {
 			return
 		}
+		a.cnpgActionStrip(c, p, d)
 		a.dockActions(c, d)
 		a.objectTabStrip(c, p, d)
 		switch {
@@ -42,6 +49,9 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 }
 
 func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailState) {
+	if a.cnpgTab(c, p, d) {
+		return
+	}
 	switch d.tab {
 	case tabOverview:
 		if summaryKind(d.item) {
@@ -50,6 +60,10 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 		}
 		if runsKind(d.item) {
 			a.batchPage(c, tk, p, d)
+			return
+		}
+		if isCNPG(d.item) {
+			a.cnpgObjectOverview(c, tk, p, d)
 			return
 		}
 		a.overviewTab(c, tk, d)
@@ -84,16 +98,28 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 			a.objectBack()
 			return
 		}
-		kindBadge(c, d.item.Kind)
+		if isCNPG(d.item) {
+			a.cnpgCrumb(c, p, d)
+		}
+		if !cnpgNamesake(d.item) {
+			kindBadge(c, d.item.Kind)
+		}
 		ui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
 			ui.Text(c, d.name).FontSize(17).FontWeight(600).TextColor(p.Text).SingleLine().TruncateMiddle().Selectable()
 			if d.namespace != "" {
-				ui.Text(c, d.namespace).FontSize(12).TextColor(p.Text3).SingleLine()
+				ui.Row(c).Gap(6).Children(func() {
+					ui.Text(c, d.namespace).FontSize(12).TextColor(p.Text3).SingleLine()
+					a.cnpgOutsideFilter(c, p, d)
+				})
 			}
 		})
 		if d.loaded && d.err == nil {
-			status, tone := statusFor(d.item, d.read.Resource)
-			statusTag(c, status, tone)
+			if isCNPGCluster(d.item) {
+				a.cnpgHeaderFacts(c, p, d)
+			} else {
+				status, tone := statusFor(d.item, d.read.Resource)
+				statusTag(c, status, tone)
+			}
 			shutdownBadge(c, d.read.Resource)
 			a.compareLauncher(c, d)
 		}
@@ -116,7 +142,7 @@ func (a *App) objectTabStrip(c *ui.Context, p *palette, d *detailState) {
 	tabs := make([]webTab, len(ids))
 	sel := max(0, slices.Index(ids, d.tab))
 	for i, id := range ids {
-		tabs[i] = webTab{label: a.objectTabLabel(d, id)}
+		tabs[i] = webTab{label: a.objectTabLabel(d, id), mark: a.cnpgTabMark(d, id)}
 	}
 	ui.ScrollHorizontal(c.Key("object-tabs")).Shrink(0).Background(p.Surface).PaddingX(12).Children(func() {
 		if a.webTabs(c, tabs, &sel) {
@@ -126,6 +152,9 @@ func (a *App) objectTabStrip(c *ui.Context, p *palette, d *detailState) {
 }
 
 func (a *App) objectTabLabel(d *detailState, id string) string {
+	if l, ok := cnpgTabLabels[id]; ok && isCNPGCluster(d.item) {
+		return l
+	}
 	switch id {
 	case tabOverview:
 		return "Overview"

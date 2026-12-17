@@ -90,9 +90,6 @@ func (a *App) dialogText(dl *actionDialog) (title, confirm string, danger bool) 
 	if dl.velero != nil {
 		return veleroDialogText(dl)
 	}
-	if dl.cnpg != nil {
-		return cnpgDialogText(dl)
-	}
 	t := dl.target()
 	switch dl.verb {
 	case actDelete:
@@ -130,9 +127,6 @@ func (a *App) dialogReady(dl *actionDialog) bool {
 	if dl.velero != nil {
 		return veleroDialogReady(dl)
 	}
-	if dl.cnpg != nil {
-		return cnpgDialogReady(dl)
-	}
 	switch dl.verb {
 	case actDelete:
 		return !dl.cascadeLoading
@@ -153,10 +147,6 @@ func (a *App) dialogBody(c *ui.Context, tk *theme.Tokens, dl *actionDialog) {
 	}
 	if dl.velero != nil {
 		a.veleroDialogBody(c, tk, dl)
-		return
-	}
-	if dl.cnpg != nil {
-		a.cnpgDialogBody(c, tk, dl)
 		return
 	}
 	say := func(s string) { ui.Text(c, s).TextColor(tk.TextSecondary) }

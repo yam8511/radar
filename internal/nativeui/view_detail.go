@@ -22,6 +22,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		}
 
 		a.dockActions(c, d)
+		a.cnpgActionStrip(c, a.pal(), d)
 		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
@@ -53,7 +54,14 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return
 		}
 
-		if d.tab == tabOverview {
+		switch {
+		case d.tab == tabOverview && isCNPG(d.item):
+			a.cnpgObjectOverview(c, tk, a.pal(), d)
+			return
+		case d.tab == tabSpec:
+			a.specTab(c, tk, d)
+			return
+		case d.tab == tabOverview:
 			a.overviewTab(c, tk, d)
 			return
 		}
@@ -88,6 +96,8 @@ func (a *App) tabItem(d *detailState, t string) nav.TabItem {
 	switch t {
 	case tabOverview:
 		return nav.TabItem{Label: "Overview", Icon: lucide.FileText()}
+	case tabSpec:
+		return nav.TabItem{Label: "Spec & status", Icon: lucide.ListTree()}
 	case tabRelated:
 		return nav.TabItem{Label: countLabel("Related", d.loaded, refCount(d.related)), Icon: lucide.Waypoints()}
 	case tabEvents:
@@ -157,7 +167,6 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			a.kueueSection(c.Key("kueue"), d)
 			a.secretSection(c, d)
 			a.veleroDetailSection(c, tk, d)
-			a.cnpgDetailSection(c, tk, d)
 			view, _ := viewOf(d.item, d.read.Resource)
 			live := func() {
 				if view.live != nil {

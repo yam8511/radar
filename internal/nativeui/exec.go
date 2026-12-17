@@ -53,7 +53,15 @@ type ExecConn struct {
 // which an in-process call has none of. It dials the loopback listener the
 // server is bound to.
 func (c *Client) DialExec(ctx context.Context, namespace, pod, container, uid string) (*ExecConn, error) {
+	return c.DialProgram(ctx, namespace, pod, container, uid, "")
+}
+
+// DialProgram is DialExec running program in place of the container's shell.
+func (c *Client) DialProgram(ctx context.Context, namespace, pod, container, uid, program string) (*ExecConn, error) {
 	q := url.Values{}
+	if program != "" {
+		q.Set("shell", program)
+	}
 	if container != "" {
 		q.Set("container", container)
 	}

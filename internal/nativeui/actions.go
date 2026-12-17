@@ -119,7 +119,6 @@ type actionDialog struct {
 
 	reviewed *reviewedDialog
 	velero   *veleroDialog
-	cnpg     *cnpgDialog
 
 	drainOpts   DrainOptions
 	plan        *DrainPlan
@@ -154,6 +153,10 @@ func (a *App) chooseAction(verb string) {
 		a.openSubmit(d.read.Resource)
 		return
 	}
+	if op, ok := strings.CutPrefix(verb, "cnpg-"); ok {
+		a.openCNPGAction(cnpgTarget{d.item.Kind, d.namespace, d.name}, op, nil)
+		return
+	}
 	if a.chooseReviewed(d, verb) {
 		return
 	}
@@ -176,8 +179,6 @@ func (a *App) chooseAction(verb string) {
 		a.loadDrainPlan(dl)
 	case actVeleroBackup, actVeleroPause, actVeleroResume, actVeleroDelete:
 		a.startVeleroAction(dl)
-	case actCNPGBackup, actCNPGRestart, actCNPGReload, actCNPGHibernate, actCNPGRehydrate, actCNPGRun, actCNPGSuspend, actCNPGResume:
-		a.startCNPGAction(dl)
 	}
 	a.dlg = dl
 }
@@ -240,9 +241,6 @@ func (a *App) runAction(dl *actionDialog) {
 			if dl.velero != nil && a.velero.loaded {
 				a.loadVelero()
 			}
-			if dl.cnpg != nil && a.cnpg.loaded {
-				a.loadCNPG()
-			}
 			if dl.reviewed != nil && a.page == pageGPUs {
 				a.loadGPUs()
 			}
@@ -264,9 +262,6 @@ func (a *App) perform(ctx context.Context, dl *actionDialog) (string, error) {
 	}
 	if dl.velero != nil {
 		return a.performVelero(ctx, dl)
-	}
-	if dl.cnpg != nil {
-		return a.performCNPG(ctx, dl)
 	}
 	switch dl.verb {
 	case actDelete:

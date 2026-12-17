@@ -22,6 +22,9 @@ func (a *App) createView(c *ui.Context, tk *theme.Tokens) {
 	if d.copyOf != "" {
 		title = "Duplicate " + d.item.Kind + " " + d.copyOf
 	}
+	if d.title != "" {
+		title = d.title
+	}
 	if d.review == nil {
 		a.follow(d.assist)
 	}
@@ -57,10 +60,19 @@ func (a *App) createView(c *ui.Context, tk *theme.Tokens) {
 				}
 				return
 			}
-			for _, m := range []struct {
+			if d.back != nil && a.settingsButton(c.Key("guide"), d.backLabel, setSecondary, d.busy) {
+				a.creating = nil
+				d.back(d.code.Buffer.String())
+				return
+			}
+			modes := []struct {
 				label, tip string
 				create     bool
-			}{{"Apply", "Create the objects, or update the ones that exist", false}, {"Create", "Create the objects; fail when one exists", true}} {
+			}{{"Apply", "Create the objects, or update the ones that exist", false}, {"Create", "Create the objects; fail when one exists", true}}
+			if d.locked {
+				modes = nil
+			}
+			for _, m := range modes {
 				if modeButton(c.Key(m.label), p, m.label, d.opts.create == m.create).Tooltip(m.tip).Clicked() {
 					d.opts.create = m.create
 				}

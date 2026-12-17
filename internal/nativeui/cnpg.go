@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	cnpgsvc "github.com/skyhook-io/radar/internal/cnpg"
 	"github.com/skyhook-io/radar/internal/integration"
 	cnpgrules "github.com/skyhook-io/radar/pkg/cnpg"
+	"github.com/skyhook-io/radar/pkg/topology"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -30,10 +30,11 @@ const (
 )
 
 const (
-	cnpgTabClusters  = "Clusters"
-	cnpgTabBackups   = "Backups"
-	cnpgTabSchedules = "Schedules"
-	cnpgTabPoolers   = "Poolers"
+	cnpgTabClusters     = "Clusters"
+	cnpgTabBackups      = "Backups"
+	cnpgTabDeclarations = "Declarations"
+	cnpgTabPooling      = "Pooling"
+	cnpgTabOperator     = "Operator"
 )
 
 // cnpgWorkspace is GET /api/cnpg/workspace with its objects decoded.
@@ -45,6 +46,10 @@ type cnpgWorkspace struct {
 	BackupsOmitted   int                                 `json:"backupsOmitted"`
 	ScheduleReadings map[string]string                   `json:"scheduleReadings"`
 	JobPods          []map[string]any                    `json:"jobPods"`
+	JobCoverage      *integration.KindCoverage           `json:"jobCoverage"`
+	Installed        bool                                `json:"installed"`
+	// ManagedBy is keyed "Kind/namespace/name".
+	ManagedBy map[string]topology.ResourceRef `json:"managedBy"`
 }
 
 func (c *Client) CNPGWorkspace(ctx context.Context, namespaces []string) (cnpgWorkspace, error) {
@@ -116,51 +121,22 @@ func coverageGap(cov integration.KindCoverage, what, namespace string) string {
 }
 
 type cnpgView struct {
-	data    cnpgWorkspace
-	err     error
-	loaded  bool
-	loading bool
-	gen     int
-	fleet   cnpgFleet
+	cnpgSource
 
 	tab       string
 	attention bool
 	posture   string
 	query     string
-	scroll    float32
-
-	clusterTable, backupTable, scheduleTable, poolerTable ui.ListState
-	clusterSel, backupSel, scheduleSel, poolerSel         int
+	screens   cnpgScreenState
 }
 
 func newCNPGView() *cnpgView {
-	return &cnpgView{tab: cnpgTabClusters, clusterSel: -1, backupSel: -1, scheduleSel: -1, poolerSel: -1}
+	return &cnpgView{tab: cnpgTabClusters}
 }
 
 func (a *App) cnpgInstalled() bool {
 	_, ok := a.catalog.ForRef("Cluster", cnpgGroup)
 	return ok
-}
-
-func (a *App) loadCNPG() {
-	v := a.cnpg
-	v.gen++
-	gen := v.gen
-	v.loading = true
-	ns := a.selectedNamespaces()
-	go func() {
-		d, err := a.client.CNPGWorkspace(context.Background(), ns)
-		a.post(func() {
-			if gen != v.gen {
-				return
-			}
-			v.loading, v.err = false, err
-			if err == nil {
-				v.data, v.loaded = d, true
-				v.fleet = buildCNPGFleet(d, time.Now())
-			}
-		})
-	}()
 }
 
 // fact is one reading with where it came from; Tone says how it reads.
@@ -193,7 +169,28 @@ type cnpgProblem struct {
 	Reason   string
 	Job      string
 	Rollup   bool
+
+	// Short is the title where room is scarce.
+	Short string
+	// Source is one of the cnpgFrom values.
+	Source string
+	// Instance is the instance a Cluster-level problem is about, and Slot its
+	// replication slot.
+	Instance, Slot string
+	// MeasuredBy and SourceDetail say how a measurement was made; Unverified
+	// when it matched by name rather than by UID.
+	MeasuredBy, SourceDetail string
+	Unverified               bool
+	// Origin is where an issue's evidence comes from, OriginDetail the exact
+	// field or condition.
+	Origin, OriginDetail string
 }
+
+const (
+	cnpgFromIssue       = "issue"
+	cnpgFromAudit       = "audit"
+	cnpgFromMeasurement = "measurement"
+)
 
 type cnpgInstance struct {
 	Name  string
@@ -213,6 +210,8 @@ type cnpgFleetRow struct {
 	Pods            []cnpgInstance
 	Hibernated      bool
 	ReplicaSource   string
+	Replica         bool // it follows an external cluster
+	ManagedBy       *topology.ResourceRef
 	PGVersion       string
 	Replication     fact
 	Schedule        fact
@@ -220,6 +219,7 @@ type cnpgFleetRow struct {
 	LastBackup      fact
 	WAL             fact
 	Window          fact
+	Validation      fact
 	Protection      fact
 	Declarations    fact
 	Poolers         []string
@@ -227,6 +227,8 @@ type cnpgFleetRow struct {
 	Problems        []cnpgProblem
 	Checks          map[string]bool
 	Attention       bool
+	Categories      map[string]bool // of the problems that need attention
+	Disk, Growth    *fact           // nil when not read
 }
 
 type cnpgFleet struct {
@@ -234,6 +236,7 @@ type cnpgFleet struct {
 	Attention  int
 	Incomplete []string
 	Posture    map[string]int
+	Counts     map[string]int // clusters with a problem, by category
 }
 
 var cnpgWorkspaceKeys = []string{"clusters", "pods", "backups", "scheduledBackups", "poolers", "databases", "publications", "subscriptions", "databaseRoles", "imageCatalogs", "clusterImageCatalogs", "objectStores"}
@@ -675,8 +678,9 @@ func replicationFactFor(cluster *unstructured.Unstructured, pods []cnpgInstance,
 	}
 	desired, _ := num(cluster.Object, "spec", "instances")
 	if desired == 1 {
-		if str(cluster.Object, "spec", "replica", "source") != "" {
-			return fact{Text: "Single instance · upstream feed not assessed", Unknown: true}
+		if pgIsReplica(cluster.Object) {
+			return fact{Text: "Single instance · upstream feed not assessed", Unknown: true,
+				Source: "The designated primary replays WAL from an external cluster; Radar does not assess that feed"}
 		}
 		return fact{Text: "Single instance"}
 	}
@@ -696,7 +700,7 @@ func replicationFactFor(cluster *unstructured.Unstructured, pods []cnpgInstance,
 		return fact{Text: "No replica pods observed", Unknown: true}
 	}
 	return fact{Text: fmt.Sprintf("%d/%d Pods ready · lag unknown", ready, replicas), Unknown: true,
-		Source: "Lag needs Prometheus or the instance managers; Pod readiness alone does not show streaming"}
+		Source: cnpgLagUnmeasured}
 }
 
 var cnpgDeclarationKinds = []struct{ Key, Label string }{
@@ -819,12 +823,13 @@ func buildCNPGFleet(w cnpgWorkspace, now time.Time) cnpgFleet {
 		}
 	}
 	podsCov := w.coverage("pods")
-	fleet := cnpgFleet{Posture: map[string]int{}}
+	var fleet cnpgFleet
 	for _, cluster := range clusters {
 		ns, name := cluster.GetNamespace(), cluster.GetName()
 		r := cnpgFleetRow{Namespace: ns, Name: name, Cluster: cluster, Status: cnpgClusterStatus(cluster, now),
 			Hibernated: cluster.GetAnnotations()["cnpg.io/hibernation"] == "on", PGVersion: pgVersionOf(cluster),
-			ReplicaSource: str(cluster.Object, "spec", "replica", "source"), Checks: checks[ns+"/"+name]}
+			ReplicaSource: str(cluster.Object, "spec", "replica", "source"), Checks: checks[ns+"/"+name],
+			Replica: pgIsReplica(cluster.Object)}
 		if v, ok := num(cluster.Object, "status", "readyInstances"); ok {
 			r.Ready = &v
 		}
@@ -893,6 +898,7 @@ func buildCNPGFleet(w cnpgWorkspace, now time.Time) cnpgFleet {
 		default:
 			r.Window = fact{Text: "Not reported", Unknown: true}
 		}
+		r.Validation, _ = pgRecValidation(cluster.Object, w.Objects["clusters"], w.Objects["backups"], readable(w.coverage("backups"), ns))
 		r.Protection = protectionSummary(&r, method)
 		r.Replication = replicationFactFor(cluster, r.Pods, r.Hibernated, podsCov)
 		r.Declarations = declarationsFor(cluster, w)
@@ -902,25 +908,13 @@ func buildCNPGFleet(w cnpgWorkspace, now time.Time) cnpgFleet {
 				r.Poolers = append(r.Poolers, p.GetName())
 			}
 		}
-		r.Problems = cnpgProblemsFor(cluster, w, children, backups, jobs)
-		for _, p := range r.Problems {
-			if p.Severity != cnpgPosture {
-				r.Attention = true
-			}
+		if m, ok := w.ManagedBy["Cluster/"+r.key()]; ok {
+			r.ManagedBy = &m
 		}
+		r.withProblems(cnpgProblemsFor(cluster, w, children, backups, jobs), nil)
 		fleet.Rows = append(fleet.Rows, r)
 	}
-	sort.SliceStable(fleet.Rows, func(i, j int) bool { return cnpgMoreUrgent(fleet.Rows[i], fleet.Rows[j]) })
-	for _, r := range fleet.Rows {
-		if r.Attention {
-			fleet.Attention++
-		}
-		for _, pc := range cnpgPostureChecks {
-			if r.Checks[pc.Check] {
-				fleet.Posture[pc.Filter]++
-			}
-		}
-	}
+	fleet.settle()
 	for _, k := range cnpgWorkspaceKeys {
 		switch w.coverage(k).State {
 		case integration.KindCoveragePartial, integration.KindCoverageDenied, integration.KindCoverageSyncing, integration.KindCoverageError, integration.KindCoverageUncached:
@@ -1096,7 +1090,8 @@ func cnpgProblemsFor(cluster *unstructured.Unstructured, w cnpgWorkspace, childr
 		title, detail := cnpgIssueText(is, now)
 		p := cnpgProblem{ID: is.ID + ":" + is.Kind + "/" + is.Name, Severity: cnpgWarning, Category: cnpgIssueCategory(is.Kind, is.Reason),
 			Title: title, Detail: detail, Reason: is.Reason, Subject: veleroRef{Kind: is.Kind, Group: is.Group, Namespace: ns, Name: is.Name},
-			Rollup: self && strings.HasPrefix(is.Reason, "Ready:")}
+			Source: cnpgFromIssue, Rollup: self && strings.HasPrefix(is.Reason, "Ready:")}
+		p.Origin, p.OriginDetail = cnpgIssueOrigin(is.Kind, is.Reason)
 		if is.Severity == "critical" {
 			p.Severity = cnpgCritical
 		}
@@ -1106,7 +1101,7 @@ func cnpgProblemsFor(cluster *unstructured.Unstructured, w cnpgWorkspace, childr
 				purpose = pp + " " + job[1]
 			}
 			p.Title = purpose + ": " + title
-			p.Job = orDefault(job[0], "job")
+			p.Job, p.Instance = orDefault(job[0], "job"), job[1]
 			if job[0] == "join" {
 				p.Severity = cnpgWarning
 			}
@@ -1148,7 +1143,7 @@ func cnpgProblemsFor(cluster *unstructured.Unstructured, w cnpgWorkspace, childr
 		if !ok {
 			t = [2]string{f.Message, "protection"}
 		}
-		out = append(out, cnpgProblem{ID: "audit:" + f.CheckID + ":" + ns + "/" + name, Severity: cnpgPosture, Category: t[1], Title: t[0], Detail: f.Message,
+		out = append(out, cnpgProblem{ID: "audit:" + f.CheckID + ":" + ns + "/" + name, Severity: cnpgPosture, Category: t[1], Title: t[0], Detail: f.Message, Source: cnpgFromAudit,
 			Subject: veleroRef{Kind: "Cluster", Group: cnpgGroup, Namespace: ns, Name: name}})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return cnpgProblemBefore(out[i], out[j]) })
@@ -1246,24 +1241,6 @@ func (r cnpgFleetRow) readyText() (string, Tone, string) {
 			fmt.Sprintf("Counted from the instance Pods' Ready condition. CNPG status reports %d ready, so the status may be stale.", *r.Ready)
 	}
 	return fmt.Sprintf("%d/%s", *r.Ready, desired), ToneNeutral, ""
-}
-
-func (r cnpgFleetRow) primary() string {
-	p := str(r.Cluster.Object, "status", "currentPrimary")
-	if p == "" {
-		return "Not reported"
-	}
-	if r.PrimaryConflict != "" {
-		return p + " (Pod labelled primary: " + r.PrimaryConflict + ")"
-	}
-	return p
-}
-
-func (r cnpgFleetRow) topProblem() *cnpgProblem {
-	if len(r.Problems) == 0 {
-		return nil
-	}
-	return &r.Problems[0]
 }
 
 func (v *cnpgView) shownRows() []cnpgFleetRow {

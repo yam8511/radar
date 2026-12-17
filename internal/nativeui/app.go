@@ -41,6 +41,8 @@ type App struct {
 	vulns             *vulnView
 	velero            *veleroView
 	cnpg              *cnpgView
+	cnpgOps           cnpgOpsState
+	cnpgRestore       cnpgRestoreState
 	capacity          *capacityView
 	kagent            *kagentView
 	sandbox           *sandboxView
@@ -232,6 +234,7 @@ type detailState struct {
 	batch   *batchView
 	kueue   *kueueView
 	rollout *rolloutControl
+	cnpg    *cnpgObject
 	// plain shows a Secret in the YAML tab with its values.
 	plain bool
 }
@@ -452,6 +455,10 @@ func (a *App) setKind(id string) {
 	if !ok || (a.page == "" && item.ID() == a.item.ID()) {
 		return
 	}
+	if isCNPGCluster(item) {
+		a.cnpgScreen(cnpgTabClusters)
+		return
+	}
 	a.page = ""
 	a.showKind(item)
 	a.closeDetail()
@@ -459,6 +466,10 @@ func (a *App) setKind(id string) {
 
 // openKind lists a kind, one the sidebar leaves out too.
 func (a *App) openKind(item KindItem) {
+	if isCNPGCluster(item) {
+		a.cnpgScreen(cnpgTabClusters)
+		return
+	}
 	if a.page != "" || item.ID() != a.item.ID() {
 		a.page = ""
 		a.showKind(item)
@@ -569,9 +580,6 @@ func (a *App) loadDetail() {
 			a.loadVulnSection(d)
 			if d.item.Group == veleroGroup && !a.velero.loaded && !a.velero.loading {
 				a.loadVelero()
-			}
-			if d.item.Group == cnpgGroup && !a.cnpg.loaded && !a.cnpg.loading {
-				a.loadCNPG()
 			}
 		})
 	}()

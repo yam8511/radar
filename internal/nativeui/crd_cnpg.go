@@ -432,13 +432,7 @@ func pgClusterLive(a *App, c *ui.Context, _ *palette, d *detailState) {
 	st := infraRead(a, d, func(ctx context.Context) (pgLists, error) {
 		return a.readPGLists(ctx, ns, "databases", "publications", "subscriptions"), nil
 	})
-	known := false
-	if a.cnpg.loaded {
-		_, known = a.cnpg.row(d.namespace, d.name)
-	}
-	if !known {
-		a.overviewSection(c, d, pgClusterSummary(obj, time.Now()))
-	}
+	a.overviewSection(c, d, pgClusterSummary(obj, time.Now()))
 	if !st.ok {
 		a.overviewSection(c, d, Section{Title: "Declared Objects", Note: "Looking for declared objects…"})
 		return

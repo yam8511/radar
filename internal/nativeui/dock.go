@@ -65,6 +65,8 @@ type dockTab struct {
 
 	logs *logView
 
+	// program runs in place of the container's shell, as psql does.
+	program string
 	// command is typed into the shell once, when it first connects.
 	command string
 
@@ -181,7 +183,7 @@ func (t *dockTab) same(o *dockTab) bool {
 	case dockWorkloadLogs:
 		return t.connection == o.connection && t.logs.kind == o.logs.kind && t.namespace == o.namespace && t.pod == o.pod
 	}
-	return t.connection == o.connection && t.namespace == o.namespace && t.pod == o.pod && t.uid == o.uid && t.container == o.container
+	return t.connection == o.connection && t.namespace == o.namespace && t.pod == o.pod && t.uid == o.uid && t.container == o.container && t.program == o.program
 }
 
 // openDockTab shows the tab for a target: the one already open for it, or t.
@@ -426,7 +428,7 @@ func (a *App) startShell(t *dockTab) {
 	t.shell = s
 	t.reported, t.context, t.confirmed = false, "", false
 	client := a.client.on(t.connection)
-	kind, ns, pod, container, uid, wanted := t.kind, t.namespace, t.pod, t.container, t.uid, t.wanted
+	kind, ns, pod, container, uid, wanted, program := t.kind, t.namespace, t.pod, t.container, t.uid, t.wanted, t.program
 	copyMode := copyOnSelectMode(a.dock.copyOnSelect)
 	go func() {
 		var conn *ExecConn
@@ -434,7 +436,7 @@ func (a *App) startShell(t *dockTab) {
 		if kind == dockLocal {
 			conn, err = client.DialLocal(context.Background(), wanted)
 		} else {
-			conn, err = client.DialExec(context.Background(), ns, pod, container, uid)
+			conn, err = client.DialProgram(context.Background(), ns, pod, container, uid, program)
 		}
 		var term *terminal.Terminal
 		if err == nil {

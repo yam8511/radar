@@ -408,6 +408,7 @@ type webTab struct {
 	label string
 	icon  func() *ui.SVG
 	count string
+	mark  func(c *ui.Context) // drawn after the label
 }
 
 // webTabs draws a page's own tabs as the web UI does, underlined in the
@@ -431,6 +432,9 @@ func (a *App) webTabs(c *ui.Context, tabs []webTab, sel *int) bool {
 					ui.Text(c, t.label).FontSize(14).FontWeight(500).TextColor(color)
 					if t.count != "" {
 						countPill(c, p, t.count, false, false)
+					}
+					if t.mark != nil {
+						t.mark(c)
 					}
 				})
 				ui.Box(c).Height(2).Radius(1).Background(cond(current, p.Accent, ui.Transparent))

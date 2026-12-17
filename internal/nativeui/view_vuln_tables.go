@@ -1073,3 +1073,12 @@ func (a *App) unscannedFold(c *ui.Context, p *palette) {
 		}
 	})
 }
+
+// smallLines and monoLines wrap: an element made single-line stays so.
+func smallLines(c *ui.Context, text string, color ui.Color) ui.Element {
+	return ui.Text(c, text).FontSize(12).TextColor(color).Wrap().MinWidth(0)
+}
+
+func monoLines(c *ui.Context, text string, color ui.Color) ui.Element {
+	return smallLines(c, text, color).Font(fontMono)
+}

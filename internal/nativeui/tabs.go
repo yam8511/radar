@@ -21,6 +21,9 @@ const (
 func tabsFor(item KindItem) []string {
 	kind := item.Kind
 	tabs := []string{tabOverview, tabRelated, tabEvents}
+	if isCNPG(item) {
+		tabs = slices.Insert(tabs, 1, tabSpec)
+	}
 	if hasLogs(kind) || runsParent(item) {
 		tabs = append(tabs, tabLogs)
 	}
@@ -52,7 +55,7 @@ func (a *App) enterTab() {
 			a.loadEvents()
 		}
 	case tabLogs:
-		if d.logs == nil && !runsParent(d.item) {
+		if d.logs == nil && !runsParent(d.item) && !isCNPGCluster(d.item) {
 			d.logs = newLogView(d.item.Kind, d.namespace, d.name)
 			a.startLogs(d.logs)
 		}
@@ -103,6 +106,7 @@ func (d *detailState) release() {
 	if d.logs != nil {
 		d.logs.close()
 	}
+	d.cnpg.release()
 	if d.batch != nil && d.batch.logs != nil {
 		d.batch.logs.close()
 	}
