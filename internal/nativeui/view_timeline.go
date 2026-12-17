@@ -263,7 +263,7 @@ func (a *App) listOrLanes(c *ui.Context, p *palette) {
 		}{{"List", lucide.List(), true}, {"Timeline", lucide.ChartGantt(), false}} {
 			on := tv.list == m.list
 			b := ui.ButtonBase(c.Key(m.label)).Label(m.label+" view").Row().Gap(6).Padding(4, 10).Radius(6).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Selected(on)
+				Cursor(ui.CursorPointer).AccessSelected(on)
 			fg := cond(on || b.Hovered(), p.Text, p.Text2)
 			if on {
 				b.Background(p.Raised)
@@ -333,7 +333,7 @@ func (a *App) timelineKinds(c *ui.Context, p *palette) {
 
 // menuRow is an entry of a menu that can be ticked.
 func menuRow(c *ui.Context, p *palette, label string, on bool) bool {
-	b := ui.ButtonBase(c).Label(label).Row().FillWidth().Gap(8).Padding(6, 8).Radius(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Selected(on)
+	b := ui.ButtonBase(c).Label(label).Row().FillWidth().Gap(8).Padding(6, 8).Radius(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).AccessSelected(on)
 	if b.Hovered() {
 		b.Background(p.Hover)
 	}

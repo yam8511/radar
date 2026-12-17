@@ -37,6 +37,14 @@ func (a *App) shortcutGroups() []shortcutGroup {
 		{"Open settings", []string{"g s"}},
 		{"Open diagnostics", []string{"Cmd+Shift+D"}},
 	}}}
+	if a.page == pageTopology {
+		out = append(out, shortcutGroup{"Topology", []shortcutEntry{
+			{"Search topology", []string{"/"}},
+			{"Fit view", []string{"f", "0"}},
+			{"Zoom in", []string{"+"}},
+			{"Zoom out", []string{"-"}},
+		}})
+	}
 	if len(a.dock.tabs) > 0 {
 		out = append(out, shortcutGroup{"Dock", []shortcutEntry{{"Toggle dock", []string{"Ctrl+`", "Cmd+J"}}}})
 	}

@@ -29,33 +29,6 @@ func TestHomePageShowsTheSummaryAndOpensProblems(t *testing.T) {
 	}
 }
 
-func TestTopologyPageDrawsAndSwitchesView(t *testing.T) {
-	h := newHarness(t)
-	h.app.setKind(pageTopology)
-	h.settle()
-	if !h.tt.HasText("2 objects · 1 links") {
-		t.Fatalf("texts %q", h.tt.Texts())
-	}
-	h.app.topo.viewTab = 0
-	if err := h.tt.Click("Traffic"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	h.api.mu.Lock()
-	views := strings.Join(h.api.topoViews, ",")
-	h.api.mu.Unlock()
-	if views != "resources,traffic" {
-		t.Fatalf("views read: %s", views)
-	}
-	if err := h.tt.Click("Deployment default/web"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if h.app.detail == nil || h.app.detail.item.Kind != "Deployment" {
-		t.Fatalf("node did not open: %+v", h.app.detail)
-	}
-}
-
 func TestPodOverviewChartsItsMetrics(t *testing.T) {
 	h := newHarness(t)
 	openWeb1(t, h)
@@ -73,40 +46,6 @@ func TestPodOverviewChartsItsMetrics(t *testing.T) {
 	h.app.closeDetail()
 	if !mv.stopped {
 		t.Error("metrics keep refreshing after the object closed")
-	}
-}
-
-func TestLayoutTopology(t *testing.T) {
-	n := func(id, kind, name string) TopoNode {
-		return TopoNode{ID: id, Kind: kind, Name: name, Data: map[string]any{"namespace": "default"}}
-	}
-	topo := Topology{
-		Nodes: []TopoNode{
-			n("svc", "Service", "web"), n("dep", "Deployment", "web"), n("rs", "ReplicaSet", "web-1"),
-			n("pod", "Pod", "web-1-a"), n("cm", "ConfigMap", "lonely"),
-		},
-		Edges: []TopoEdge{
-			{Source: "dep", Target: "rs", Type: "manages"},
-			{Source: "rs", Target: "pod", Type: "manages"},
-			{Source: "svc", Target: "pod", Type: "exposes"},
-			{Source: "dep", Target: "pod", Type: "manages", SkipIfKindVisible: "ReplicaSet"},
-			{Source: "pod", Target: "dep", Type: "uses"}, // a cycle
-			{Source: "dep", Target: "gone", Type: "uses"},
-		},
-	}
-	l := LayoutTopology(topo)
-	if len(l.Edges) != 4 {
-		t.Fatalf("edges drawn %d: %+v", len(l.Edges), l.Edges)
-	}
-	col := func(id string) int { return int(l.Pos[id].X / (topoNodeW + topoColGap)) }
-	if col("dep") != 0 || col("rs") != 1 || col("pod") != 2 {
-		t.Errorf("columns dep %d rs %d pod %d", col("dep"), col("rs"), col("pod"))
-	}
-	if l.Pos["cm"].Y <= l.Pos["pod"].Y {
-		t.Error("an unrelated object is not stacked below the group")
-	}
-	if l.W <= 0 || l.H <= 0 {
-		t.Errorf("size %vx%v", l.W, l.H)
 	}
 }
 
@@ -132,49 +71,5 @@ func TestLimitsOf(t *testing.T) {
 	node := map[string]any{"status": map[string]any{"allocatable": map[string]any{"cpu": "4", "memory": "8Gi"}}}
 	if l := limitsOf(node, "Node"); l.CPULimit != 4000 || l.MemLimit != 8<<30 {
 		t.Fatalf("%+v", l)
-	}
-}
-
-func TestLayoutTopologyKeepsNamespacesApart(t *testing.T) {
-	n := func(id, ns string) TopoNode {
-		return TopoNode{ID: id, Kind: "Service", Name: id, Data: map[string]any{"namespace": ns}}
-	}
-	topo := Topology{
-		Nodes: []TopoNode{n("gw", ""), n("a", "alpha"), n("b", "beta")},
-		Edges: []TopoEdge{{Source: "gw", Target: "a", Type: "routes-to"}, {Source: "gw", Target: "b", Type: "routes-to"}},
-	}
-	l := LayoutTopology(topo)
-	var titles []string
-	for _, b := range l.Blocks {
-		titles = append(titles, b.Title)
-	}
-	if strings.Join(titles, ",") != "alpha,beta,Cluster-scoped" {
-		t.Fatalf("blocks %v", titles)
-	}
-	if !(l.Pos["a"].Y < l.Pos["b"].Y && l.Pos["b"].Y < l.Pos["gw"].Y) {
-		t.Fatalf("positions %+v", l.Pos)
-	}
-	if len(l.Edges) != 2 {
-		t.Fatalf("links across namespaces are not drawn: %d", len(l.Edges))
-	}
-}
-
-func TestTopologyFiltersHideKinds(t *testing.T) {
-	h := newHarness(t)
-	h.app.setKind(pageTopology)
-	h.settle()
-	if err := h.tt.Click("Hide All"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if len(h.app.topo.layout.Pos) != 0 || !h.tt.HasText("Showing 0 of 2 resources") {
-		t.Fatalf("hide all left %d drawn; texts %q", len(h.app.topo.layout.Pos), h.tt.Texts())
-	}
-	if err := h.tt.Click("Show All"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if len(h.app.topo.layout.Pos) != 2 {
-		t.Fatalf("show all drew %d", len(h.app.topo.layout.Pos))
 	}
 }

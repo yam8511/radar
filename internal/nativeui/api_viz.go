@@ -145,14 +145,20 @@ type TopoEdge struct {
 	Source string `json:"source"`
 	Target string `json:"target"`
 	Type   string `json:"type"`
+	Label  string `json:"label"`
+	// Partial marks a staged policy, which protects nothing yet.
+	Partial bool `json:"partial"`
 	// SkipIfKindVisible marks a shortcut edge, drawn only while the kind it
 	// skips over is hidden.
 	SkipIfKindVisible string `json:"skipIfKindVisible"`
 }
 
-func (c *Client) Topology(ctx context.Context, view string, namespaces []string) (Topology, error) {
+func (c *Client) Topology(ctx context.Context, view string, namespaces []string, policies bool) (Topology, error) {
 	q := nsQuery(namespaces)
 	q.Set("view", view)
+	if policies {
+		q.Set("policyEffect", "true")
+	}
 	var out Topology
 	err := c.do(ctx, http.MethodGet, "/topology", q, &out)
 	return out, err

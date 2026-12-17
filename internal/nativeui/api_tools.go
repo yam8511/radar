@@ -175,6 +175,7 @@ type AuditCheck struct {
 	Category    string `json:"category"`
 	Description string `json:"description"`
 	Remediation string `json:"remediation"`
+	BadgeWorthy bool   `json:"badgeWorthy"` // a finding says the object is broken, not just unpolished
 	References  []struct {
 		Label string `json:"label"`
 		URL   string `json:"url"`
@@ -184,6 +185,16 @@ type AuditCheck struct {
 func (c *Client) Audit(ctx context.Context, namespaces []string) (AuditResults, error) {
 	var out AuditResults
 	err := c.do(ctx, http.MethodGet, "/audit", nsQuery(namespaces), &out)
+	return out, err
+}
+
+// AuditBadges are the findings small enough to keep beside a graph: those
+// that say an object is broken.
+func (c *Client) AuditBadges(ctx context.Context, namespaces []string) (AuditResults, error) {
+	q := nsQuery(namespaces)
+	q.Set("include", "badges")
+	var out AuditResults
+	err := c.do(ctx, http.MethodGet, "/audit", q, &out)
 	return out, err
 }
 

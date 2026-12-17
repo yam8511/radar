@@ -302,7 +302,7 @@ func (a *App) readTimelineContext(nss []string, key string, full bool) {
 		})
 	}
 	go func() {
-		t, err := a.client.Topology(context.Background(), "resources", nss)
+		t, err := a.client.Topology(context.Background(), "resources", nss, false)
 		if err != nil {
 			log.Printf("[nativeui] Failed to read the timeline's relations: %v", err)
 			return
