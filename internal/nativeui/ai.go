@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -35,6 +34,12 @@ type AIAgent struct {
 	ConsentSurfaces map[string]string `json:"consentSurfaces"`
 	// Questions says the agent takes a question without a resource.
 	Questions bool `json:"questions"`
+	// Apply is that the agent performs a fix the user confirmed.
+	Apply bool `json:"apply"`
+	// Verification is that it checks the object again after one.
+	Verification bool `json:"verification"`
+	// Explains is that it explains an assessment without using tools.
+	Explains bool `json:"assessmentExplanations"`
 }
 
 type AIAgents struct {
@@ -66,21 +71,19 @@ type AIRun struct {
 	UpdatedAt             time.Time `json:"updatedAt"`
 	CanContinue           *bool     `json:"canContinue"`
 	ContinueBlockedReason string    `json:"continueBlockedReason"`
+	IssueID               string    `json:"issueId"`
+	Effort                string    `json:"effort"`
+	LookBack              string    `json:"lookBack"`
+	AskedAt               time.Time `json:"askedAt"`
+	AssessedAt            time.Time `json:"assessedAt"`
+	SessionID             string    `json:"sessionId"`
+	Trigger               string    `json:"trigger"`
+	Health                *struct {
+		TopReason string `json:"topReason"`
+	} `json:"health"`
 }
 
 func (r AIRun) running() bool { return r.Status == "running" || r.Status == "stopping" }
-
-// title names what the run is about: its resource, else its question.
-func (r AIRun) title() string {
-	if r.Name != "" {
-		t := r.Kind + " "
-		if r.Namespace != "" {
-			t += r.Namespace + "/"
-		}
-		return t + r.Name
-	}
-	return r.Question
-}
 
 // continuable is whether the run takes a follow-up now. A server that does
 // not say leaves it to the run's state.
@@ -104,6 +107,12 @@ type AIStep struct {
 	Summary string `json:"summary"`
 	Result  string `json:"result"`
 	IsError *bool  `json:"isError"`
+	// EvidenceRef is the name the server gave this result, for a verdict to cite.
+	EvidenceRef string `json:"evidenceRef"`
+	// RadarEvidence is that the server checked the result is Radar's own.
+	RadarEvidence bool `json:"radarEvidence"`
+	// Truncated is that the result kept here is part of what the agent read.
+	Truncated bool `json:"truncated"`
 }
 
 type AIDiagnosisStep struct {
@@ -120,11 +129,53 @@ type AIDiagnosis struct {
 	Certainty    string            `json:"certainty"`
 	Unresolved   []string          `json:"unresolved"`
 	Steps        []AIDiagnosisStep `json:"steps"`
-	RuledOut     []struct {
-		Hypothesis string `json:"hypothesis"`
-	} `json:"ruledOut"`
-	Report      string   `json:"report"`
-	Remediation []string `json:"remediation"`
+	RuledOut     []AIRuledOut      `json:"ruledOut"`
+	Report       string            `json:"report"`
+	Notes        string            `json:"notes"`
+	Remediation  []string          `json:"remediation"`
+	// RecommendedIndex counts from 1; 0 is that no step is safe to apply.
+	RecommendedIndex  int      `json:"recommendedIndex"`
+	RecommendedReason string   `json:"recommendedReason"`
+	Confidence        *float64 `json:"confidence"`
+	// Revises is a follow-up answer that replaces the assessment.
+	Revises           bool `json:"revisesAssessment"`
+	RootCauseEvidence *struct {
+		Status string   `json:"status"`
+		Refs   []string `json:"refs"`
+	} `json:"rootCauseEvidence"`
+	Evidence          []AIEvidenceItem `json:"evidence"`
+	UnlinkedEvidence  int              `json:"unlinkedEvidence"`
+	EvidenceMalformed bool             `json:"evidenceMalformed"`
+	OmittedEntries    int              `json:"omittedEntries"`
+	CostUSD           float64          `json:"costUsd"`
+}
+
+type AIRuledOut struct {
+	Hypothesis string `json:"hypothesis"`
+	// EvidenceIndex is the item of Evidence that contradicted it.
+	EvidenceIndex *int `json:"evidenceIndex"`
+}
+
+// AIEvidenceItem is one sentence of the agent's case about one Radar result.
+type AIEvidenceItem struct {
+	Status  string             `json:"status"`
+	Ref     string             `json:"ref"`
+	Role    string             `json:"role"`
+	Claim   string             `json:"claim"`
+	Gap     string             `json:"gap"`
+	Subject *AIEvidenceSubject `json:"subject"`
+}
+
+// AIEvidenceSubject is which observation of a result a claim is about; what
+// the agent left out is nil.
+type AIEvidenceSubject struct {
+	Group       *string `json:"group"`
+	Kind        string  `json:"kind"`
+	Namespace   *string `json:"namespace"`
+	Name        *string `json:"name"`
+	Container   *string `json:"container"`
+	Stream      *string `json:"stream"`
+	Observation *string `json:"observation"`
 }
 
 // AIStreamEvent is one frame of a run's event stream.
@@ -145,6 +196,12 @@ type AIStreamEvent struct {
 	Apply     bool         `json:"apply"`
 	Verify    bool         `json:"verify"`
 	Retryable bool         `json:"retryable"`
+	// ExplainAssessment is the event that ended the turn being explained.
+	ExplainAssessment int `json:"explainAssessment"`
+	// ApplyOutcome is what is known of an Apply: confirmed, failed or unknown.
+	ApplyOutcome string `json:"applyOutcome"`
+	// VerificationScheduled is that a check follows this Apply by itself.
+	VerificationScheduled bool `json:"verificationScheduled"`
 }
 
 // aiStart is what starts a run: a resource, a question, or both.
@@ -160,6 +217,12 @@ type aiStart struct {
 	Profile    string   `json:"profile,omitempty"`
 	Model      string   `json:"model,omitempty"`
 	Effort     string   `json:"effort,omitempty"`
+	Fresh      bool     `json:"fresh,omitempty"`
+	LookBack   string   `json:"lookBack,omitempty"`
+	AskedAt    string   `json:"askedAt,omitempty"`
+	// composed is a start written in the composer, which gets it back when no
+	// run comes of it.
+	composed bool
 }
 
 func (c *Client) AIAgents(ctx context.Context, versions bool) (AIAgents, error) {
@@ -196,10 +259,6 @@ func (c *Client) AIStart(ctx context.Context, s aiStart) (AIRun, error) {
 	var out AIRun
 	err := c.send(ctx, http.MethodPost, "/diagnose/runs", nil, s, &out)
 	return out, err
-}
-
-func (c *Client) AIFollowUp(ctx context.Context, id, question string) error {
-	return c.send(ctx, http.MethodPost, "/diagnose/runs/"+url.PathEscape(id)+"/turns", nil, map[string]string{"question": question}, nil)
 }
 
 func (c *Client) AIStop(ctx context.Context, id string) error {
@@ -302,12 +361,18 @@ type aiView struct {
 	confirmClear    bool
 	clearing        bool
 
-	question string
-	// scope is where the question starts looking when it came from the search
-	// box, which names its own namespaces; nil follows the picker.
-	scope    *[]string
+	ask      aiComposer
 	starting bool
-	startErr error
+	capacity *aiCapacity
+	// historyOpen is the history over a run, where it has no room beside it.
+	historyOpen   bool
+	historyHidden bool
+	polled        time.Time
+	checkedFor    string // the setup state a "Check again" was pressed in
+	checkFailed   bool
+	handoff       bool
+	startErr      error
+	width         float32
 
 	consent *aiConsent
 	open    *aiRunView
@@ -324,39 +389,12 @@ type aiConsent struct {
 	label   string
 	busy    bool
 	err     error
-}
 
-type aiRunView struct {
-	run       AIRun
-	turns     []*aiTurn
-	phase     string
-	model     string
-	closed    bool
-	closedMsg string
-	cancel    context.CancelFunc
-	followUp  string
-	sending   bool
-	sendErr   error
-	stopping  bool
+	signin    *aiSignin
+	checking  bool
+	waiting   bool // Approve was pressed before the sign-in check answered
+	rechecked bool
 	scroll    ui.ScrollState
-}
-
-// aiActivity is a tool call, or the agent's text until its next call.
-type aiActivity struct {
-	step *AIStep
-	text strings.Builder
-}
-
-type aiTurn struct {
-	question string
-	apply    bool
-	// activity is what the agent did, in order: tool calls and the text
-	// between them.
-	activity  []*aiActivity
-	diagnosis *AIDiagnosis
-	err       string
-	done      bool
-	report    map[string]bool
 }
 
 // usableAgents are the CLIs Radar can drive here.
@@ -418,17 +456,27 @@ func (a *App) loadAIRuns() {
 	go func() {
 		runs, err := a.client.AIRuns(context.Background())
 		a.post(func() {
-			if gen != v.runsGen {
-				return
-			}
-			v.runsLoaded = true
-			v.runsErr = err
-			if err == nil {
-				v.runs = runs.Runs
-				v.historyDegraded = runs.HistoryDegraded
+			if gen == v.runsGen {
+				a.setAIRuns(runs, err)
 			}
 		})
 	}()
+}
+
+func (a *App) setAIRuns(runs AIRuns, err error) {
+	v := a.ai
+	v.runsErr = err
+	if err != nil {
+		return
+	}
+	v.runsLoaded, v.runs, v.historyDegraded = true, runs.Runs, runs.HistoryDegraded
+	if r := v.open; r != nil {
+		for _, x := range runs.Runs {
+			if x.ID == r.run.ID {
+				r.run = x
+			}
+		}
+	}
 }
 
 func (a *App) loadAI() {
@@ -463,25 +511,35 @@ func (a *App) startInvestigation(s aiStart) {
 	}
 	if !v.agents.Consented[surface] {
 		v.consent = &aiConsent{start: s, surface: surface, label: orDefault(ag.Label, ag.Name)}
+		v.startErr, v.capacity = nil, nil
+		a.checkSignin(v.consent, false)
 		return
 	}
-	v.starting, v.startErr = true, nil
+	v.starting, v.startErr, v.capacity = true, nil, nil
 	go func() {
 		run, err := a.client.AIStart(context.Background(), s)
 		a.post(func() {
 			v.starting = false
 			if err != nil {
+				var ae *APIError
+				if errors.As(err, &ae) && ae.Code == investigationsAtCapacity && ae.Limit > 0 {
+					v.capacity = &aiCapacity{start: s, limit: ae.Limit, context: ae.Context, stopping: map[string]bool{}, settled: map[string]bool{}}
+					a.closeAIRun()
+					a.showPage(pageAI)
+					a.loadAIRuns()
+					return
+				}
 				v.startErr = err
 				if IsContextChanged(err) {
 					a.refreshCluster()
 				}
 				if a.page != pageAI {
-					a.toast = "The investigation did not start: " + err.Error()
+					a.toast = "The investigation did not start: " + startRefusal(err)
 				}
 				return
 			}
-			if s.Question != "" && s.Name == "" {
-				v.question, v.scope = "", nil
+			if s.composed {
+				v.ask = aiComposer{context: a.context}
 			}
 			a.showPage(pageAI)
 			a.openAIRun(run)
@@ -492,7 +550,12 @@ func (a *App) startInvestigation(s aiStart) {
 
 func (a *App) approveConsent() {
 	cn := a.ai.consent
-	if cn == nil || cn.busy {
+	if cn == nil || cn.busy || cn.waiting {
+		return
+	}
+	// A check still running may say the run would fail; hear it first.
+	if cn.checking && cn.signin == nil {
+		cn.waiting = true
 		return
 	}
 	cn.busy, cn.err = true, nil
@@ -513,194 +576,6 @@ func (a *App) approveConsent() {
 			consented[cn.surface] = true
 			a.ai.agents.Consented = consented
 			a.startInvestigation(cn.start)
-		})
-	}()
-}
-
-// openAIRun shows a run and follows its event stream; the run itself keeps
-// going on the server whatever the window does.
-func (a *App) openAIRun(run AIRun) {
-	a.closeAIRun()
-	r := &aiRunView{run: run}
-	a.ai.open = r
-	a.followAIRun(r)
-}
-
-func (a *App) closeAIRun() {
-	if r := a.ai.open; r != nil && r.cancel != nil {
-		r.cancel()
-	}
-	a.ai.open = nil
-}
-
-func (a *App) followAIRun(r *aiRunView) {
-	ctx, cancel := context.WithCancel(context.Background())
-	r.cancel = cancel
-	path := "/diagnose/runs/" + url.PathEscape(r.run.ID) + "/stream"
-	go func() {
-		after := 0
-		for ctx.Err() == nil {
-			var q url.Values
-			if after > 0 {
-				q = url.Values{"after": {strconv.Itoa(after)}}
-			} else {
-				// The server replays the whole run first.
-				a.post(func() { r.turns, r.phase = nil, "" })
-			}
-			closed := false
-			err := a.client.Stream(ctx, path, q, func(ev StreamEvent) {
-				if n, err := strconv.Atoi(ev.ID); err == nil && n > after {
-					after = n
-				}
-				var e AIStreamEvent
-				if err := json.Unmarshal(ev.Data, &e); err != nil {
-					log.Printf("[nativeui] Unreadable investigation event %q: %v", ev.Name, err)
-					return
-				}
-				if e.Type == "closed" || (e.Type == "history_unavailable" && !e.Retryable) {
-					closed = true
-				}
-				a.post(func() { a.applyAIEvent(r, e) })
-			})
-			if ctx.Err() != nil {
-				return
-			}
-			var ae *APIError
-			if errors.As(err, &ae) {
-				a.post(func() {
-					r.closed, r.closedMsg = true, "This investigation is no longer available."
-				})
-				return
-			}
-			if err != nil {
-				log.Printf("[nativeui] Investigation stream ended: %v", err)
-			}
-			if closed {
-				a.post(func() { r.closed = true; a.refreshAIRun(r) })
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(2 * time.Second):
-			}
-		}
-	}()
-}
-
-func (r *aiRunView) current() *aiTurn {
-	if len(r.turns) == 0 || r.turns[len(r.turns)-1].done {
-		r.turns = append(r.turns, &aiTurn{})
-	}
-	return r.turns[len(r.turns)-1]
-}
-
-func (a *App) applyAIEvent(r *aiRunView, e AIStreamEvent) {
-	switch e.Type {
-	case "turn":
-		r.turns = append(r.turns, &aiTurn{question: e.Question, apply: e.Apply})
-		r.phase = ""
-	case "phase":
-		r.phase = e.Phase
-		if e.Model != "" {
-			r.model = e.Model
-		}
-	case "step":
-		if e.Step == nil {
-			return
-		}
-		t := r.current()
-		for _, it := range t.activity {
-			if s := it.step; s != nil && s.ID == e.Step.ID && e.Step.ID != "" {
-				// A finished step names neither its tool nor its arguments again.
-				tool, args := s.Tool, s.Summary
-				*s = *e.Step
-				s.Tool, s.Summary = orDefault(s.Tool, tool), orDefault(s.Summary, args)
-				return
-			}
-		}
-		step := *e.Step
-		t.activity = append(t.activity, &aiActivity{step: &step})
-	case "thinking":
-		t := r.current()
-		if n := len(t.activity); n == 0 || t.activity[n-1].step != nil {
-			t.activity = append(t.activity, &aiActivity{})
-		}
-		t.activity[len(t.activity)-1].text.WriteString(e.Token)
-	case "done":
-		t := r.current()
-		t.diagnosis, t.done = e.Diagnosis, true
-		a.refreshAIRun(r)
-	case "error":
-		t := r.current()
-		t.err, t.done = orDefault(e.Error, "The agent stopped with an error."), true
-		a.refreshAIRun(r)
-	case "history_unavailable":
-		r.closedMsg = "Radar could not read this investigation's history: " + e.Error
-	case "closed":
-		r.closed = true
-	}
-}
-
-// refreshAIRun rereads the run's summary: its status and whether it takes a
-// follow-up come from the server, not from the events.
-func (a *App) refreshAIRun(r *aiRunView) {
-	id := r.run.ID
-	go func() {
-		run, err := a.client.AIRun(context.Background(), id)
-		a.post(func() {
-			if err != nil {
-				log.Printf("[nativeui] Failed to read investigation %s: %v", id, err)
-				return
-			}
-			r.run = run
-			r.stopping = false
-			a.loadAIRuns()
-		})
-	}()
-}
-
-func (a *App) sendFollowUp(r *aiRunView) {
-	q := strings.TrimSpace(r.followUp)
-	if q == "" || r.sending {
-		return
-	}
-	r.sending, r.sendErr = true, nil
-	go func() {
-		err := a.client.AIFollowUp(context.Background(), r.run.ID, q)
-		a.post(func() {
-			r.sending = false
-			if err != nil {
-				r.sendErr = err
-				if IsContextChanged(err) {
-					a.refreshCluster()
-				}
-				return
-			}
-			r.followUp = ""
-			r.run.Status = "running"
-			if r.closed {
-				r.closed = false
-				a.followAIRun(r)
-			}
-		})
-	}()
-}
-
-func (a *App) stopAIRun(r *aiRunView) {
-	if r.stopping {
-		return
-	}
-	r.stopping = true
-	go func() {
-		err := a.client.AIStop(context.Background(), r.run.ID)
-		a.post(func() {
-			if err != nil {
-				r.stopping = false
-				a.toast = "Could not stop the investigation: " + err.Error()
-				return
-			}
-			a.refreshAIRun(r)
 		})
 	}()
 }

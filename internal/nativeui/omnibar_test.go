@@ -224,10 +224,10 @@ func TestOmnibarAsksAnInvestigation(t *testing.T) {
 	h.api.writes = nil
 	h.wantTexts("results", "Investigate “why slow”", "as a question")
 	h.click("Investigate why slow")
-	if h.app.page != pageAI || h.app.ai.question != "why slow" {
-		t.Fatalf("page %q question %q", h.app.page, h.app.ai.question)
+	if h.app.page != pageAI || h.app.ai.ask.text != "why slow" {
+		t.Fatalf("page %q question %q", h.app.page, h.app.ai.ask.text)
 	}
-	if got := h.app.askNamespaces(); len(got) != 0 {
+	if got, _ := h.app.startIn(); len(got) != 0 {
 		t.Errorf("the question starts in %v though the search named no namespace", got)
 	}
 	if n := len(h.api.writes); n != 0 {

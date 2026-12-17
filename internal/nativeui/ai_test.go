@@ -30,7 +30,7 @@ func (f *fakeAPI) serveAI(w http.ResponseWriter, r *http.Request, p string) {
 	case p == "/api/agents":
 		write(map[string]any{
 			"agents": []map[string]any{
-				{"name": "claude", "label": "Claude Code", "version": "2.1.0", "present": true, "supported": true,
+				{"name": "claude", "label": "Claude Code", "version": "2.1.0", "present": true, "supported": true, "questions": true,
 					"profiles":        []string{"safeguarded", "full-local"},
 					"consentSurfaces": map[string]string{"safeguarded": "claude-safe", "full-local": "claude-full"}},
 				{"name": "gemini", "label": "Gemini", "present": true, "supported": false},
@@ -57,6 +57,8 @@ func (f *fakeAPI) serveAI(w http.ResponseWriter, r *http.Request, p string) {
 		write(run(orDefault(f.aiStatus, "running")))
 	case p == "/api/diagnose/runs/run-1/turns":
 		write(map[string]any{"ok": true})
+	case f.routes[p] != nil:
+		f.routes[p].(func(http.ResponseWriter, *http.Request))(w, r)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		write(map[string]any{"error": "not found"})
@@ -104,8 +106,8 @@ func openAI(t *testing.T) *harness {
 
 func TestAIInvestigationAsksForConsentThenFollowsTheRun(t *testing.T) {
 	h := openAI(t)
-	h.wantTexts("the agent card", "Claude Code 2.1.0", "Radar safeguards")
-	h.app.ai.question = "Why is web-1 failing?"
+	h.wantTexts("the agent card", "via Claude Code · Radar safeguards")
+	h.app.ai.ask.text = "Why is web-1 failing?"
 	h.settle()
 	if err := h.tt.Click("Investigate"); err != nil {
 		t.Fatal(err)
@@ -134,13 +136,13 @@ func TestAIInvestigationAsksForConsentThenFollowsTheRun(t *testing.T) {
 	h.until("the diagnosis", func() bool { return len(r.turns) == 1 && r.turns[0].diagnosis != nil })
 	h.until("the run's status", func() bool { return r.run.Status == "done" })
 	h.settle()
-	h.wantTexts("the transcript", "Reading logs for default/web-1", "1.5s", "The image tag does not exist",
-		"established", "Set the image back to web:v1", "Node pressure", "Full report")
+	h.wantTexts("the transcript", "Reading logs for pod default/web-1", "The image tag does not exist",
+		"Established", "Set the image back to web:v1", "Why · Agent analysis", "AI-generated — review before applying")
 	act := r.turns[0].activity
 	if len(act) != 2 || act[0].step != nil || act[1].step == nil || act[1].step.Tool != "mcp__radar__get_pod_logs" {
 		t.Errorf("activity %+v: want the text, then the tool call it led to, keeping the tool its start named", act)
 	}
-	if !h.tt.HasText("Follow-up question") {
+	if !h.tt.HasText("Send") {
 		t.Error("a finished run offers no follow-up")
 	}
 }
@@ -158,10 +160,10 @@ func TestAIFollowUpIsSentToTheRun(t *testing.T) {
 	h.settle()
 	r.followUp = "What changed the image?"
 	h.settle()
-	if err := h.tt.Click("Ask"); err != nil {
+	if err := h.tt.Click("Send"); err != nil {
 		t.Fatal(err)
 	}
-	h.until("the question", func() bool { return !r.sending })
+	h.until("the question", func() bool { return r.sending == "" })
 	w, ok := h.api.lastWrite("/api/diagnose/runs/run-1/turns")
 	if !ok || !strings.Contains(w.body, "What changed the image?") {
 		t.Fatalf("follow-up sent %+v", w)
@@ -225,9 +227,9 @@ func TestMCPDialogListsTheServedTools(t *testing.T) {
 func TestDescribeToolCall(t *testing.T) {
 	for _, c := range []struct{ tool, args, want string }{
 		{"diagnose", `{"kind":"Deployment","namespace":"shop","name":"api"}`, "Diagnosing Deployment shop/api"},
-		{"mcp__radar__list_resources", `{"kind":"pods","namespace":"shop"}`, "Listing pods in shop"},
+		{"mcp__radar__list_resources", `{"kind":"pods","namespace":"shop"}`, "Listing Pods in shop"},
 		{"search", `{"query":"oom"}`, "Searching for “oom”"},
-		{"something_new", ``, "something_new"},
+		{"something_new", ``, "Something New"},
 	} {
 		if got := describeToolCall(c.tool, c.args); got != c.want {
 			t.Errorf("%s(%s) = %q, want %q", c.tool, c.args, got, c.want)

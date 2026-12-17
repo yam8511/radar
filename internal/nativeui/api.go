@@ -47,6 +47,10 @@ type APIError struct {
 	Code    string
 	// ErrorType is the server's class of a failed connection.
 	ErrorType string
+	// Limit and Context come with an investigation refused for want of a slot:
+	// how many run at once, and the cluster it was asked in.
+	Limit   int
+	Context string
 }
 
 func (e *APIError) Error() string {
@@ -125,13 +129,17 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 			// The Helm handlers spell it this way.
 			HelmCode  string `json:"errorCode"`
 			ErrorType string `json:"errorType"`
+			// An investigation refused for want of a slot says why here.
+			Code    string `json:"code"`
+			Limit   int    `json:"limit"`
+			Context string `json:"context"`
 		}
 		_ = json.Unmarshal(respBody, &payload)
 		msg := payload.Error
 		if msg == "" {
 			msg = strings.TrimSpace(string(respBody))
 		}
-		return &APIError{Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode), ErrorType: payload.ErrorType}
+		return &APIError{Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
 	}
 	if raw, ok := out.(*rawOut); ok {
 		raw.data = respBody
@@ -472,6 +480,8 @@ type Capabilities struct {
 	Exec          bool `json:"exec"`
 	HelmWrite     bool `json:"helmWrite"`
 	LocalTerminal bool `json:"localTerminal"`
+	// LocalShell is the shell commands run in here: "powershell" or "posix".
+	LocalShell string `json:"localShell"`
 	// ConfigManagement is who owns Radar's settings: "local" or "operator".
 	ConfigManagement string `json:"configManagement"`
 	// CloudConnect is how this cluster can be connected to Radar Cloud, nil

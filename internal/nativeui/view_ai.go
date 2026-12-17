@@ -1,724 +1,427 @@
 package nativeui
 
 import (
-	"encoding/json"
-	"fmt"
-	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/code"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
-	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/markdown"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
 
-var profileLabels = map[string]string{
-	"safeguarded": "Radar safeguards",
-	"full-local":  "My agent setup",
-}
+// The investigations page (web/src/components/diagnose/DiagnoseSurface.tsx,
+// maximized): the history on the left, and on the right the composer, a run,
+// or what stands between the user and one.
 
-func profileLabel(p string) string { return orDefault(profileLabels[p], p) }
+const (
+	aiHistoryWidth = 288
+	// aiHistoryBeside is how wide the page must be for the history to stay
+	// beside a run, which has two panes of its own.
+	aiHistoryBeside = 1750
+	aiPollEvery     = 4 * time.Second
+)
 
-func runStatusTag(c *ui.Context, status string) {
-	tone := ToneNeutral
-	switch status {
-	case "running", "stopping":
-		tone = ToneDegraded
-	case "done":
-		tone = ToneHealthy
-	case "error", "stale":
-		tone = ToneUnhealthy
-	}
-	label := map[string]string{
-		"running": "Investigating", "stopping": "Stopping", "done": "Done",
-		"error": "Failed", "stopped": "Stopped", "stale": "Interrupted",
-	}[status]
-	statusTag(c, orDefault(label, status), tone)
+func profileLabel(p string) string {
+	return map[string]string{"safeguarded": "Radar safeguards", "full-local": "agent setup"}[p]
 }
 
 func (a *App) aiPage(c *ui.Context, tk *theme.Tokens) {
-	v := a.ai
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		if r := v.open; r != nil {
-			a.aiRunPage(c, tk, r)
-			return
+	v, p := a.ai, a.pal()
+	a.keepComposer()
+	a.pollAI(c)
+	setup := v.setupPending()
+	showHistory := v.agents.Eligible && (!setup || len(v.runs) > 0)
+	run := v.open
+	if v.consent != nil || v.capacity != nil || v.startErr != nil {
+		run = nil
+	}
+	page := ui.Column(c).Fill().Background(p.Base)
+	width := v.width
+	if width == 0 {
+		width, _ = c.Size()
+	}
+	page.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if r.W != v.width {
+			v.width = r.W
+			c.Invalidate()
 		}
-		pageHeader(c, tk, "AI investigations", "Your own agent CLI investigates through Radar's read-only tools", v.agentsLoading && !v.agentsLoaded, func() {
-			if action.Button(c.Key("mcp"), "Connect an AI tool (MCP)", action.ButtonProps{Size: theme.Small}).Clicked() {
-				a.openMCPDialog()
-			}
-		})
-		ui.Scroll(c.Key("ai-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Column(c).Gap(12).MaxWidth(880).Children(func() {
-				a.aiSetupCard(c, tk)
-				if v.agents.Enabled {
-					a.aiAskCard(c, tk)
-				}
-				a.aiRunsCard(c, tk)
-			})
-		})
 	})
-}
-
-func (a *App) aiSetupCard(c *ui.Context, tk *theme.Tokens) {
-	v := a.ai
-	if v.agentsErr != nil {
-		feedback.Alert(c, "Could not read the AI agents", feedback.AlertProps{Type: feedback.Error, Description: v.agentsErr.Error(), Selectable: true})
-		return
-	}
-	if !v.agentsLoaded {
-		return
-	}
-	if !v.agents.Eligible {
-		msg := "AI investigations are off in this Radar"
-		if v.agents.UnavailableReason == "no-mcp" {
-			msg = "AI investigations need Radar's MCP server, which is off"
-		}
-		feedback.Alert(c, msg, feedback.AlertProps{Type: feedback.Info, Variant: feedback.Outlined})
-		return
-	}
-	card(c.Key("agent"), tk, "Agent", func() {
-		agents := v.usableAgents()
-		if len(agents) == 0 {
-			desc := "Install Claude Code, Codex, Cursor CLI or OpenCode and sign in to it, then check again. " +
-				"Radar runs it on this machine under your own account."
-			if v.agents.CLIOverride {
-				desc = "RADAR_AI_CLI_BIN is set, and Radar cannot drive the CLI it names."
+	beside := run == nil || width >= aiHistoryBeside
+	page.Children(func() {
+		a.aiHeader(c, p, run, showHistory, beside)
+		ui.Row(c.Key("ai-body")).Grow(1).Basis(0).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			if showHistory && beside && (run == nil || !v.historyHidden) {
+				a.aiHistory(c.Key("history"), p)
 			}
-			display.Empty(c, display.EmptyProps{Icon: lucide.Sparkles(), Title: "No agent CLI found", Description: desc})
-		} else {
-			ag, profile, _ := v.chosen()
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
-				opts := make([]field.SelectOption, 0, len(agents))
-				for _, x := range agents {
-					label := orDefault(x.Label, x.Name)
-					if x.Version != "" {
-						label += " " + x.Version
+			ui.Column(c.Key("ai-main")).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				switch {
+				case v.agentsErr != nil && len(v.agents.Agents) == 0:
+					a.aiCentered(c, p, "Couldn't read the AI agents: "+v.agentsErr.Error(), "Try again", func() { a.loadAIAgents(true) })
+				case !v.agentsLoaded:
+					ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
+				case !v.agents.Eligible:
+					msg := "AI investigations are not available in this Radar."
+					if v.agents.UnavailableReason == "no-mcp" {
+						msg = "AI investigations need Radar's MCP server, which is off."
 					}
-					opts = append(opts, field.SelectOption{Value: x.Name, Label: label})
-				}
-				name := ag.Name
-				ui.Box(c.Key("agent-pick")).Width(240).Children(func() {
-					if field.Select(c, &name, field.SelectProps{Options: opts, Size: theme.Small}).Changed() {
-						// A model or effort belongs to the agent it was chosen for.
-						a.SetAIChoice(AIChoice{Agent: name})
-						_ = a.keepAIChoice() // logged there; the choice still holds for this run of the app
-					}
-				})
-				if len(ag.Profiles) > 1 {
-					labels := make([]string, len(ag.Profiles))
-					idx := 0
-					for i, p := range ag.Profiles {
-						labels[i] = profileLabel(p)
-						if p == profile {
-							idx = i
-						}
-					}
-					if action.Segmented(c.Key("profile"), &idx, labels, action.SegmentedProps{Size: theme.Small}).Changed() {
-						next := AIChoice{Agent: ag.Name, Profile: ag.Profiles[idx]}
-						if ag.Name == v.agent {
-							next.Model, next.Effort = v.model, v.effort
-						}
-						a.SetAIChoice(next)
-						_ = a.keepAIChoice()
-					}
+					a.aiCentered(c, p, msg, "", nil)
+				case v.consent != nil:
+					ui.Scroll(c.Key("consent")).Fill().Children(func() {
+						ui.Column(c).AlignItems(ui.Center).Padding(32, 24).Children(func() {
+							ui.Column(c).Width(min(720, width-aiHistoryWidth-48)).Children(func() { a.consentCard(c, p, v.consent) })
+						})
+					})
+				case v.capacity != nil:
+					a.aiCapacityView(c, p, v.capacity)
+				case v.startErr != nil:
+					a.aiStartError(c, p)
+				case run != nil:
+					a.aiRunPage(c, tk, run)
+				case setup:
+					a.aiSetup(c, p)
+				default:
+					a.aiHome(c, p, width)
 				}
 			})
-			if profile == "safeguarded" {
-				ui.Text(c, "Radar safeguards: the agent gets only Radar's read-only investigation tools.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-			} else {
-				ui.Text(c, "My agent setup: the agent keeps its own tools and MCP servers, which Radar cannot constrain.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-			}
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if action.Button(c.Key("check"), "Check again", action.ButtonProps{Size: theme.Small}).Disabled(v.agentsLoading).Clicked() {
-				a.loadAIAgents(true)
-			}
-			if v.agentsLoading {
-				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+			if showHistory && !beside && v.historyOpen {
+				a.aiHistoryOverlay(c, p)
 			}
 		})
 	})
 }
 
-// askNamespaces are where a question starts looking.
-func (a *App) askNamespaces() []string {
-	if a.ai.scope != nil {
-		return *a.ai.scope
-	}
-	return a.selectedNamespaces()
-}
-
-func (a *App) aiAskCard(c *ui.Context, tk *theme.Tokens) {
+// pollAI keeps the history fresh while the page is open, as runs go on
+// without the window.
+func (a *App) pollAI(c *ui.Context) {
 	v := a.ai
-	card(c.Key("ask"), tk, "Ask a question", func() {
-		field.TextArea(c.Key("question"), &v.question, field.TextAreaProps{
-			Placeholder: "Why are the pods in shop restarting?", MinRows: 2, MaxRows: 6,
-		}).Label("Question")
-		scope := "Starts looking across the cluster."
-		nss := a.askNamespaces()
-		if len(nss) > 0 {
-			scope = "Starts looking in " + strings.Join(nss, ", ") + "."
-		}
-		ui.Text(c, scope+" To investigate one object, open it and choose Investigate.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-		if v.startErr != nil {
-			feedback.Alert(c, "The investigation did not start", feedback.AlertProps{Type: feedback.Error, Description: v.startErr.Error(), Selectable: true})
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			q := strings.TrimSpace(v.question)
-			if action.Button(c.Key("investigate"), "Investigate", action.ButtonProps{
-				Variant: action.Primary, Size: theme.Small,
-			}).Disabled(q == "" || v.starting).Clicked() {
-				a.startInvestigation(aiStart{Question: q, Namespaces: nss})
-			}
-			if v.starting {
-				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-			}
-		})
-	})
-}
-
-func (a *App) aiRunsCard(c *ui.Context, tk *theme.Tokens) {
-	v := a.ai
-	if !v.runsLoaded {
+	if !v.agentsLoaded || !v.agents.Eligible {
 		return
 	}
-	card(c.Key("runs"), tk, "", func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Investigations").Bold().Grow(1)
-			finished := 0
-			for _, r := range v.runs {
-				if !r.running() {
-					finished++
+	if v.polled.IsZero() {
+		v.polled = c.Now()
+	}
+	wait := aiPollEvery - c.Now().Sub(v.polled)
+	if wait <= 0 {
+		v.polled, wait = c.Now(), aiPollEvery
+		a.loadAIRuns()
+	}
+	c.After(wait)
+}
+
+func (a *App) aiCentered(c *ui.Context, p *palette, text, button string, run func()) {
+	ui.Column(c).Grow(1).Center().Gap(12).Padding(24).Children(func() {
+		ui.Text(c, text).FontSize(14).TextColor(p.Text2).TextAlign(ui.Center).MaxWidth(560).Selectable()
+		if button != "" && a.settingsButton(c, button, setSecondary, false) {
+			run()
+		}
+	})
+}
+
+// aiConfigLine is how a run is driven: "via Claude Code · Radar safeguards · Opus".
+func aiConfigLine(agent, profile, model, effort string) string {
+	effort = cond(agent == "codex", orDefault(effort, "medium"), "")
+	for _, o := range claudeModels {
+		if o.value == model && model != "" {
+			model = o.label
+		}
+	}
+	return "via " + joinParts(" · ", agentLabel(agent), profileLabel(profile), model, effort)
+}
+
+func (a *App) aiHeader(c *ui.Context, p *palette, r *aiRunView, showHistory, beside bool) {
+	v := a.ai
+	ui.Row(c.Key("ai-header")).Shrink(0).MinHeight(56).Padding(8, 16).Gap(12).AlignItems(ui.Center).Background(p.Surface).
+		BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
+		if r != nil {
+			if a.iconButton(c.Key("ai-home"), lucide.ArrowLeft(), "All investigations", p.Text2) {
+				a.closeAIRun()
+				a.loadAIRuns()
+			}
+		}
+		if showHistory && r != nil {
+			shown := cond(beside, !v.historyHidden, v.historyOpen)
+			if a.iconButton(c.Key("ai-history"), lucide.PanelLeftOpen(), cond(shown, "Hide", "Show")+" investigation history", p.Text2) {
+				if beside {
+					v.historyHidden = !v.historyHidden
+				} else {
+					v.historyOpen = !v.historyOpen
 				}
 			}
-			if finished == 0 {
+		} else if r == nil {
+			ui.Box(c).Size(32, 32).Center().Shrink(0).Children(func() {
+				ui.Icon(c, lucide.Sparkles()).FontSize(16).TextColor(p.AccentText)
+			})
+		}
+		title, config := "AI investigations", ""
+		if r != nil {
+			title, config = r.run.title(), aiConfigLine(r.run.Agent, r.run.Profile, orDefault(r.run.Model, r.model), r.run.Effort)
+		} else if ag, profile, ok := v.chosen(); ok {
+			config = aiConfigLine(ag.Name, profile, cond(ag.Name == v.agent, v.model, ""), v.effort)
+		}
+		ui.Column(c.Key("ai-identity")).Grow(1).Basis(0).MinWidth(0).Gap(1).Children(func() {
+			ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
+				ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Text).SingleLine().MinWidth(0).Tooltip(title)
+				if r != nil && r.run.ID != exampleRunID {
+					word, color := runWord(p, r.run.Status)
+					ui.Text(c, word).FontSize(12).FontWeight(500).TextColor(color).Shrink(0)
+					ui.Text(c, shortClock(r.run.UpdatedAt, time.Now())).FontSize(12).TextColor(p.Text3).Shrink(0)
+				}
+			})
+			if config == "" {
 				return
 			}
-			if v.confirmClear {
-				ui.Text(c, "Clear "+plural(finished, "finished investigation", "finished investigations")+"?").FontSize(tk.FontSizeSM)
-				if action.Button(c.Key("clear-no"), "Cancel", action.ButtonProps{Size: theme.Small}).Clicked() {
-					v.confirmClear = false
+			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, config).FontSize(12).TextColor(p.Text3).SingleLine().MinWidth(0)
+				if a.smallIcon(c.Key("ai-settings"), lucide.Settings2(), "AI settings", p.Text3) {
+					a.openSettings(settingsAI)
 				}
-				if action.Button(c.Key("clear-yes"), "Clear", action.ButtonProps{Size: theme.Small, Variant: action.Primary}).Disabled(v.clearing).Clicked() {
-					a.clearAIHistory()
-				}
-			} else if action.Button(c.Key("clear"), "Clear history", action.ButtonProps{Size: theme.Small}).Clicked() {
-				v.confirmClear = true
-			}
+			})
 		})
-		if v.historyDegraded {
-			feedback.Alert(c, "Radar cannot save investigations right now, so they will be gone after it restarts", feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
-		}
-		if v.runsErr != nil {
-			feedback.Alert(c, "Could not list the investigations", feedback.AlertProps{Type: feedback.Error, Description: v.runsErr.Error(), Selectable: true})
+		if r == nil {
+			if v.agents.Eligible && a.settingsButton(c.Key("mcp"), "Connect an AI tool (MCP)", setSecondary, false) {
+				a.openMCPDialog()
+			}
 			return
 		}
-		if len(v.runs) == 0 {
-			ui.Text(c, "No investigations yet.").TextColor(tk.TextSecondary)
+		if r.run.ID == exampleRunID {
 			return
 		}
-		for i, r := range v.runs {
-			a.aiRunRow(c.Key(i), tk, r)
+		if !r.run.running() && r.run.Trigger != "background" && v.agents.Enabled {
+			if a.iconButton(c.Key("ai-rerun"), lucide.RotateCcw(), "Re-run this investigation from scratch", p.Text3) {
+				a.startInvestigation(r.run.rerun(time.Now()))
+			}
+		}
+		if r.handoffAllowed() {
+			if cmd := resumeCommand(r.run, a.handoffURL(), a.powershell); cmd != "" {
+				a.handoffButton(c, p, r.run, cmd)
+			}
 		}
 	})
 }
 
-func (a *App) aiRunRow(c *ui.Context, tk *theme.Tokens, r AIRun) {
-	row := ui.ButtonBase(c).Label(r.title()).Column().Gap(4).Padding(8, 10).Radius(tk.BorderRadius).Cursor(ui.CursorPointer)
-	if row.Hovered() {
-		row.Background(tk.FillTertiary)
+// smallIcon is an icon to press beside text.
+func (a *App) smallIcon(c *ui.Context, icon *ui.SVG, label string, color ui.Color) bool {
+	b := ui.ButtonBase(c).Label(label).Padding(2).Radius(4).Cursor(ui.CursorPointer).Tooltip(label).Shrink(0)
+	if b.Hovered() {
+		b.Background(a.pal().Hover)
+	}
+	b.Children(func() { ui.Icon(c, icon).FontSize(12).TextColor(color) })
+	return b.Clicked()
+}
+
+func runWord(p *palette, status string) (string, ui.Color) {
+	switch status {
+	case "running":
+		return "Running", p.AccentText
+	case "done":
+		return "Completed", p.Text2
+	case "error":
+		return "Failed", p.Error
+	case "stopped":
+		return "Stopped", p.Text3
+	case "stopping":
+		return "Stopping", p.Text3
+	case "stale":
+		return "Read-only", p.Text3
+	}
+	return status, p.Text3
+}
+
+func (a *App) handoffButton(c *ui.Context, p *palette, run AIRun, command string) {
+	v := a.ai
+	name := agentLabel(run.Agent)
+	b := ui.ButtonBase(c.Key("handoff")).Label("Continue in "+name).Row().Gap(6).Height(28).Padding(0, 8).Radius(6).Shrink(0).
+		AlignItems(ui.Center).Border(1, p.Border).Background(p.Surface).Cursor(ui.CursorPointer)
+	if b.Hovered() || v.handoff {
+		b.Background(p.Hover)
+	}
+	b.Children(func() {
+		ui.Icon(c, lucide.SquareTerminal()).FontSize(14).TextColor(p.Text3)
+		ui.Text(c, "Continue in "+name+"…").FontSize(12).FontWeight(500).TextColor(p.Text).SingleLine()
+	})
+	if b.Clicked() {
+		v.handoff = !v.handoff
+	}
+	if !v.handoff {
+		return
+	}
+	ui.PopoverBase(c.Key("handoff-panel"), b, &v.handoff, func(panel ui.Element) {
+		popupPanel(panel, p, 352, "Continue in "+name).Padding(12).Gap(10).Children(func() {
+			ui.Text(c, "Resumes this session in "+name+" with Radar's MCP attached.").FontSize(12).TextColor(p.Text2)
+			if name == "Claude Code" {
+				ui.Text(c, "The first time, Claude Code may ask to trust Radar's agent folder. Select Yes before pressing Enter; the default exits.").
+					FontSize(12).TextColor(p.Text3)
+			}
+			if a.localShell && a.settingsButton(c.Key("handoff-run"), "Run in Radar terminal", setBrand, false) {
+				v.handoff = false
+				a.runLocalCommand("Radar Investigation", command)
+			}
+			ui.Text(c, cond(a.localShell, "Or paste it", "Paste it")+" where you run "+name+":").FontSize(11).TextColor(p.Text3)
+			ui.Row(c).Gap(4).AlignItems(ui.Start).Padding(4, 4, 4, 8).Radius(6).Background(p.Well).Border(1, p.Border).Children(func() {
+				ui.Text(c, command).Font(fontMono).FontSize(11).TextColor(p.Text2).MaxLines(6).Selectable().Grow(1).Basis(0).MinWidth(0)
+				action.CopyButton(c, command, action.CopyButtonProps{Size: theme.Small})
+			})
+		})
+	})
+}
+
+// --- The history ---
+
+func (a *App) aiHistoryOverlay(c *ui.Context, p *palette) {
+	v := a.ai
+	shade := ui.ButtonBase(c.Key("history-shade")).Label("Close investigation history").Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.RGBA(0, 0, 0, 0.2))
+	if shade.Clicked() || c.Shortcut(0, ui.KeyEscape) {
+		v.historyOpen = false
+	}
+	ui.Row(c.Key("history-over")).Absolute().Left(0).Top(0).Bottom(0).AlignItems(ui.Stretch).Shadow(4, 0, 20, 0, ui.RGBA(0, 0, 0, 0.25)).Children(func() {
+		a.aiHistory(c, p)
+	})
+}
+
+func (a *App) aiHistory(c *ui.Context, p *palette) {
+	v := a.ai
+	ui.Scroll(c).Width(aiHistoryWidth).Shrink(0).Background(p.Surface).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).
+		Label("Investigation history").Children(func() {
+		ui.Column(c).Padding(12).Gap(4).Children(func() {
+			if v.historyDegraded {
+				ui.Text(c, "History isn't being saved right now (disk error) — investigations won't survive a restart.").FontSize(11).TextColor(p.Text2).
+					Padding(6, 10).Radius(6).MarginBottom(8).Background(p.Warning.Alpha(0.1)).Border(1, p.Warning.Alpha(0.4))
+			}
+			if !v.runsLoaded {
+				a.aiHistoryLoading(c, p)
+				return
+			}
+			if v.runsErr != nil {
+				ui.Row(c).Gap(8).Padding(6, 10).Radius(6).MarginBottom(8).AlignItems(ui.Center).Border(1, p.Border).Tooltip(v.runsErr.Error()).Children(func() {
+					ui.Text(c, "Couldn't refresh investigations; showing the last list.").FontSize(11).TextColor(p.Text2).Grow(1).Basis(0).MinWidth(0)
+					if homeLink(c, "Try again", 11, p.Text).Clicked() {
+						a.loadAIRuns()
+					}
+				})
+			}
+			if len(v.runs) == 0 {
+				ui.Column(c).AlignItems(ui.Center).Padding(40, 12).Gap(4).Children(func() {
+					ui.Icon(c, lucide.Sparkles()).FontSize(28).TextColor(p.AccentText).MarginBottom(8)
+					ui.Text(c, "No investigations yet").FontSize(14).FontWeight(500).TextColor(p.Text)
+					ui.Text(c, "Investigations run in the background and are kept here.").FontSize(14).TextColor(p.Text3).TextAlign(ui.Center)
+				})
+				return
+			}
+			a.aiHistoryRows(c, p)
+		})
+	})
+}
+
+func (a *App) aiHistoryLoading(c *ui.Context, p *palette) {
+	if a.ai.runsErr == nil {
+		for i := range 3 {
+			ui.Column(c.Key(i)).Gap(6).Padding(6, 8).Children(func() {
+				ui.Box(c).Height(14).Width(170).Radius(4).Background(p.Hover)
+				ui.Box(c).Height(12).Width(90).Radius(4).Background(p.Hover)
+			})
+		}
+		return
+	}
+	ui.Column(c).AlignItems(ui.Center).Padding(40, 12).Gap(6).Children(func() {
+		ui.Icon(c, lucide.CircleAlert()).FontSize(24).TextColor(p.Text3)
+		ui.Text(c, "Couldn't load investigations").FontSize(14).FontWeight(500).TextColor(p.Text)
+		ui.Text(c, "Radar keeps retrying while this page is open.").FontSize(14).TextColor(p.Text3).TextAlign(ui.Center)
+		if a.settingsButton(c.Key("again"), "Try again", setSecondary, false) {
+			a.loadAIRuns()
+		}
+	})
+}
+
+func (a *App) aiHistoryRows(c *ui.Context, p *palette) {
+	now := time.Now()
+	runs := sortedByStart(a.ai.runs)
+	clusterOf := func(r AIRun) string { return orDefault(parseContextName(r.Context).cluster, r.Context) }
+	// Two contexts can shorten to one cluster name; the full one tells them apart.
+	names := map[string]map[string]bool{}
+	for _, r := range runs {
+		n := clusterOf(r)
+		if names[n] == nil {
+			names[n] = map[string]bool{}
+		}
+		names[n][r.Context] = true
+	}
+	ui.Text(c, "Investigations").FontSize(14).FontWeight(500).TextColor(p.Text2).PaddingX(8)
+	day := ""
+	for _, r := range runs {
+		if d := historyDay(r.CreatedAt, now); d != day {
+			day = d
+			ui.Text(c.Key("day:"+d), d).FontSize(12).FontWeight(500).TextColor(p.Text3).Padding(12, 8, 4, 8)
+		}
+		a.aiHistoryRow(c.Key("run:"+r.ID), p, r, clusterOf(r), len(names[clusterOf(r)]) > 1, now)
+	}
+}
+
+func (a *App) aiHistoryRow(c *ui.Context, p *palette, r AIRun, cluster string, ambiguous bool, now time.Time) {
+	v := a.ai
+	on := v.open != nil && v.open.run.ID == r.ID
+	title := r.title()
+	found := plainVerdict(r.Preview)
+	row := ui.ButtonBase(c).Label(title).Column().Gap(2).Padding(8).Radius(6).AlignItems(ui.Stretch).Cursor(ui.CursorPointer).
+		BorderWidth(0, 0, 0, 2).BorderColor(cond(on, p.Accent, ui.Color{})).AccessSelected(on)
+	switch {
+	case on:
+		row.Background(p.AccentMuted)
+	case row.Hovered():
+		row.Background(p.Hover)
+	}
+	small := func(s string, lines int) ui.Element {
+		return ui.Text(c, s).FontSize(12).LineHeight(1.35).TextColor(p.Text3).MaxLines(lines)
 	}
 	row.Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, r.title()).Bold().SingleLine().Grow(1).MinWidth(0)
-			runStatusTag(c, r.Status)
+		ui.Row(c).Gap(6).AlignItems(ui.Start).Children(func() {
+			ui.Text(c, cond(r.questionOnly(), title, r.Name)).FontSize(14).FontWeight(500).TextColor(p.Text).MaxLines(2).
+				Grow(1).Basis(0).MinWidth(0).Tooltip(title)
+			word := ""
+			switch r.Status {
+			case "running", "stopping":
+				word = cond(r.Status == "running", "Running", "Stopping")
+				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+			case "error":
+				word = "Failed"
+				ui.Icon(c, lucide.CircleAlert()).FontSize(14).TextColor(p.Error).MarginTop(3).Shrink(0)
+			case "stopped":
+				word = "Stopped"
+				ui.Icon(c, lucide.Square()).FontSize(14).TextColor(p.Text2).MarginTop(3).Shrink(0)
+			}
+			if word != "" {
+				ui.Text(c, word).FontSize(12).LineHeight(1.6).TextColor(cond(r.Status == "running", p.AccentText, p.Text2)).Shrink(0)
+			}
 		})
-		meta := []string{}
-		if r.Agent != "" {
-			meta = append(meta, r.Agent)
+		if found != "" {
+			small(found, 2).TextColor(p.Text2)
 		}
-		if r.Context != "" {
-			meta = append(meta, r.Context)
+		ui.Row(c).Gap(8).AlignItems(ui.Baseline).Children(func() {
+			where := r.questionScope(now)
+			if !r.questionOnly() {
+				where = joinParts(" · ", r.Namespace, r.Kind)
+			}
+			small(where, 1).SingleLine().Grow(1).Basis(0).MinWidth(0)
+			small(historyTime(r.CreatedAt, now), 1).Shrink(0)
+		})
+		current := r.Context == a.context
+		ui.Row(c).Gap(4).AlignItems(ui.Center).Tooltip(r.Context + cond(current, " · Current cluster", "")).Children(func() {
+			ui.Icon(c, lucide.Server()).FontSize(12).TextColor(cond(current, p.AccentText, p.Text3)).Shrink(0)
+			small(cluster, 1).SingleLine().Grow(1).Basis(0).MinWidth(0)
+		})
+		if ambiguous && r.Context != cluster {
+			small(r.Context, 2)
 		}
-		if !r.CreatedAt.IsZero() {
-			meta = append(meta, ago(r.CreatedAt))
+		if r.Question != "" && !r.questionOnly() {
+			small("Asked: "+r.Question, 1)
 		}
-		ui.Text(c, strings.Join(meta, " · ")).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-		if r.Preview != "" {
-			ui.Text(c, r.Preview).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).MaxLines(2)
+		if found == "" && r.Question == "" && r.Health != nil && r.Health.TopReason != "" {
+			small("Started with "+r.Health.TopReason, 1)
 		}
 	})
 	if row.Clicked() {
+		v.consent = nil
 		a.openAIRun(r)
-	}
-}
-
-func (a *App) aiRunPage(c *ui.Context, tk *theme.Tokens, r *aiRunView) {
-	run := r.run
-	ui.Row(c).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
-		if action.Button(c.Key("ai-back"), "← Investigations", action.ButtonProps{Size: theme.Small}).Clicked() {
-			a.closeAIRun()
-			a.loadAIRuns()
-		}
-		ui.Text(c, run.title()).FontSize(18).Bold().SingleLine().Grow(1).MinWidth(0)
-		runStatusTag(c, run.Status)
-		if run.running() {
-			if action.Button(c.Key("ai-stop"), "Stop", action.ButtonProps{Size: theme.Small}).Disabled(r.stopping || run.Status == "stopping").Clicked() {
-				a.stopAIRun(r)
-			}
-		}
-	})
-	meta := []string{}
-	if run.Agent != "" {
-		meta = append(meta, run.Agent)
-	}
-	if run.Profile != "" {
-		meta = append(meta, profileLabel(run.Profile))
-	}
-	if m := orDefault(r.model, run.Model); m != "" {
-		meta = append(meta, m)
-	}
-	if run.Context != "" {
-		meta = append(meta, run.Context)
-	}
-	if run.Name != "" && run.Question != "" {
-		meta = append(meta, "asked: "+run.Question)
-	}
-	ui.Text(c, strings.Join(meta, " · ")).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Selectable()
-	if run.ManagedBy != "" {
-		ui.Text(c, run.ManagedBy+" manages this object: a change made by hand may be reverted.").FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-	}
-
-	ui.Scroll(c.Key("ai-run-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).Gap(16).PaddingY(4).MaxWidth(880).Children(func() {
-			if len(r.turns) == 0 && !r.closed {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-					ui.Text(c, "Starting the agent…").TextColor(tk.TextSecondary)
-				})
-			}
-			for i, t := range r.turns {
-				a.aiTurnView(c.Key(i), tk, r, t, i == len(r.turns)-1)
-			}
-			if r.closedMsg != "" {
-				feedback.Alert(c, r.closedMsg, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
-			}
-		})
-	})
-
-	if run.continuable() {
-		ui.Column(c).Shrink(0).Gap(8).MaxWidth(880).Children(func() {
-			field.TextArea(c.Key("follow-up"), &r.followUp, field.TextAreaProps{Placeholder: "Ask a follow-up question", MinRows: 1, MaxRows: 5}).Label("Follow-up question")
-			if r.sendErr != nil {
-				feedback.Alert(c, "The question was not sent", feedback.AlertProps{Type: feedback.Error, Description: r.sendErr.Error(), Selectable: true})
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if action.Button(c.Key("ask"), "Ask", action.ButtonProps{
-					Variant: action.Primary, Size: theme.Small,
-				}).Disabled(strings.TrimSpace(r.followUp) == "" || r.sending).Clicked() {
-					a.sendFollowUp(r)
-				}
-				if r.sending {
-					feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-				}
-			})
-		})
-	} else if !run.running() && run.ContinueBlockedReason != "" {
-		ui.Text(c, run.ContinueBlockedReason).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-	}
-}
-
-func (a *App) aiTurnView(c *ui.Context, tk *theme.Tokens, r *aiRunView, t *aiTurn, last bool) {
-	ui.Column(c).Gap(10).Children(func() {
-		if t.question != "" {
-			ui.Column(c).AlignSelf(ui.End).MaxWidth(640).Padding(8, 12).Radius(tk.BorderRadiusLG).
-				Background(tk.FillTertiary).Children(func() {
-				ui.Text(c, t.question).Selectable()
-			})
-		}
-		if t.apply {
-			ui.Text(c, "An Apply turn from the web UI: the agent was asked to make a change.").FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-		}
-		for i, it := range t.activity {
-			if it.step != nil {
-				aiStepRow(c.Key(i), tk, it.step)
-				continue
-			}
-			if th := strings.TrimSpace(it.text.String()); th != "" {
-				ui.Column(c.Key(i)).Padding(0, 0, 0, 10).BorderWidth(0, 0, 0, 2).BorderColor(tk.BorderSecondary).Children(func() {
-					markdown.Markdown(c, th, markdown.MarkdownProps{FontSize: tk.FontSizeSM, Animated: last && !t.done && i == len(t.activity)-1})
-				})
-			}
-		}
-		if !t.done && last && r.run.running() {
-			label := "Investigating…"
-			switch r.phase {
-			case "investigating", "":
-				label = "Starting the agent…"
-			case "connected":
-				label = "Connecting to Radar…"
-			}
-			if len(t.activity) > 0 {
-				label = "Investigating…"
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-				ui.Text(c, label).TextColor(tk.TextSecondary)
-			})
-		}
-		if t.err != "" {
-			feedback.Alert(c, "The agent stopped", feedback.AlertProps{Type: feedback.Error, Description: t.err, Selectable: true})
-		}
-		if d := t.diagnosis; d != nil {
-			a.aiDiagnosisCard(c, tk, t, d)
-		}
-	})
-}
-
-func aiStepRow(c *ui.Context, tk *theme.Tokens, s *AIStep) {
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		switch {
-		case s.Status == "running":
-			feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-		case s.IsError != nil && *s.IsError:
-			ui.Icon(c, lucide.CircleX()).TextColor(tk.Error)
-		default:
-			ui.Icon(c, lucide.CircleCheck()).TextColor(tk.Success)
-		}
-		ui.Text(c, describeToolCall(s.Tool, s.Summary)).FontSize(tk.FontSizeSM).SingleLine().Grow(1).MinWidth(0).
-			Tooltip(strings.TrimPrefix(s.Tool, "mcp__radar__"))
-		if s.Ms > 0 {
-			ui.Text(c, fmt.Sprintf("%.1fs", float64(s.Ms)/1000)).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-		}
-	})
-}
-
-// describeToolCall says what a tool call looks at, from its arguments, as
-// the web UI's activity list does; an unknown tool shows its name.
-func describeToolCall(tool, args string) string {
-	tool = strings.TrimPrefix(tool, "mcp__radar__")
-	var a map[string]any
-	_ = json.Unmarshal([]byte(args), &a)
-	s := func(k string) string { v, _ := a[k].(string); return v }
-	target := s("name")
-	if target != "" && s("namespace") != "" {
-		target = s("namespace") + "/" + target
-	}
-	kind := s("kind")
-	what := func(verb, fallback string) string {
-		if target == "" {
-			return fallback
-		}
-		return strings.Join(strings.Fields(verb+" "+kind+" "+target), " ")
-	}
-	in := ""
-	if ns := s("namespace"); ns != "" {
-		in = " in " + ns
-	}
-	switch tool {
-	case "diagnose":
-		return what("Diagnosing", "Diagnosing")
-	case "get_resource":
-		return what("Reading", "Reading a resource")
-	case "list_resources":
-		return "Listing " + orDefault(kind, "resources") + in
-	case "get_events":
-		return what("Reading events for", "Reading events"+in)
-	case "get_pod_logs", "get_workload_logs":
-		return what("Reading logs for", "Reading logs")
-	case "get_changes":
-		return what("Reading recent changes for", "Reading recent changes"+in)
-	case "issues":
-		return "Listing issues" + in
-	case "search":
-		if q := s("query"); q != "" {
-			return "Searching for “" + q + "”"
-		}
-		return "Searching"
-	case "query_prometheus":
-		return "Querying Prometheus"
-	case "get_neighborhood":
-		return what("Mapping what connects to", "Mapping connections")
-	case "get_topology":
-		return "Mapping the topology" + in
-	case "list_namespaces":
-		return "Listing namespaces"
-	case "get_helm_release":
-		return what("Reading Helm release", "Reading a Helm release")
-	case "list_helm_releases":
-		return "Listing Helm releases" + in
-	}
-	if tool == "" {
-		return "Tool call"
-	}
-	return tool
-}
-
-func certaintyTone(c string) Tone {
-	switch c {
-	case "established":
-		return ToneHealthy
-	case "likely":
-		return ToneDegraded
-	}
-	return ToneNeutral
-}
-
-func (a *App) aiDiagnosisCard(c *ui.Context, tk *theme.Tokens, t *aiTurn, d *AIDiagnosis) {
-	card(c.Key("diagnosis"), tk, "", func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-			ui.Text(c, orDefault(d.Summary, d.RootCause)).Bold().Selectable().Grow(1).MinWidth(0)
-			switch {
-			case d.Healthy:
-				statusTag(c, "Healthy", ToneHealthy)
-			case d.Inconclusive:
-				statusTag(c, "Inconclusive", ToneDegraded)
-			}
-			if d.Certainty != "" {
-				statusTag(c, d.Certainty, certaintyTone(d.Certainty))
-			}
-		})
-		if d.Summary != "" && d.RootCause != "" && d.RootCause != d.Summary {
-			ui.Text(c, d.RootCause).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Selectable()
-		}
-		list := func(title string, items []string) {
-			if len(items) == 0 {
-				return
-			}
-			ui.Column(c.Key(title)).Gap(4).Children(func() {
-				ui.Text(c, title).Bold().FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-				for i, s := range items {
-					ui.Text(c.Key(i), "• "+s).Selectable()
-				}
-			})
-		}
-		list("Not yet resolved", d.Unresolved)
-		if len(d.Steps) > 0 {
-			ui.Column(c.Key("steps")).Gap(6).Children(func() {
-				ui.Text(c, "Next steps").Bold().FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-				for i, s := range d.Steps {
-					ui.Row(c.Key(i)).Gap(8).AlignItems(ui.Start).Children(func() {
-						if s.Kind != "" {
-							display.Tag(c, s.Kind, display.TagProps{Size: theme.Small})
-						}
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, s.Text).Selectable()
-							if s.Precondition != "" {
-								ui.Text(c, "When "+s.Precondition).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-							}
-						})
-					})
-				}
-			})
-		} else {
-			list("Next steps", d.Remediation)
-		}
-		ruled := make([]string, 0, len(d.RuledOut))
-		for _, r := range d.RuledOut {
-			ruled = append(ruled, r.Hypothesis)
-		}
-		list("Ruled out", ruled)
-		if strings.TrimSpace(d.Report) != "" {
-			if t.report == nil {
-				t.report = map[string]bool{"report": d.Summary == "" && len(d.Steps) == 0}
-			}
-			display.Accordion(c.Key("report"), t.report, display.AccordionProps{
-				Items: []display.AccordionItem{{Key: "report", Title: "Full report"}},
-			}, func(string) {
-				markdown.Markdown(c, d.Report, markdown.MarkdownProps{FontSize: tk.FontSizeSM})
-			})
-		}
-	})
-}
-
-// aiConsentDialog asks once per agent and profile before Radar runs an agent
-// with cluster data, as the server requires.
-func (a *App) aiConsentDialog(c *ui.Context, tk *theme.Tokens) {
-	cn := a.ai.consent
-	if cn == nil {
-		return
-	}
-	open := true
-	ui.Modal(c.Key("ai-consent"), &open, func() {
-		ui.Column(c).Width(520).Gap(12).Children(func() {
-			title := "Run an AI investigation with Radar safeguards?"
-			if cn.start.Profile != "safeguarded" {
-				title = "Run using your " + cn.label + " setup?"
-			}
-			ui.Text(c, title).Bold().FontSize(tk.FontSizeLG)
-			about := "this object"
-			if cn.start.Name == "" {
-				about = "the objects it reads"
-			}
-			body := "This runs your own " + cn.label + " on this machine: no Radar cloud, no API key, no account. " +
-				"Radar sends the spec, recent events and pod logs of " + about + " to it, and on to its model provider under your account, not to Radar. " +
-				"Transcripts stay in your local Radar history on this machine until cleared."
-			ui.Text(c, body).TextColor(tk.TextSecondary)
-			if cn.start.Profile == "safeguarded" {
-				ui.Text(c, "Radar's investigation tools can only read your cluster.").TextColor(tk.TextSecondary)
-			} else {
-				feedback.Alert(c, "Radar cannot constrain the agent's other tools or MCP servers. They may read local files, reach the network, and may be able to change your cluster.",
-					feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
-			}
-			if cn.err != nil {
-				feedback.Alert(c, "Consent was not recorded", feedback.AlertProps{Type: feedback.Error, Description: cn.err.Error(), Selectable: true})
-			}
-			ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-				if cn.busy {
-					feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-				}
-				if action.Button(c.Key("cancel"), "Cancel", action.ButtonProps{}).Clicked() {
-					a.ai.consent = nil
-				}
-				label := "Approve & investigate"
-				if cn.start.Profile != "safeguarded" {
-					label = "Continue with my agent setup"
-				}
-				if action.Button(c.Key("approve"), label, action.ButtonProps{Variant: action.Primary}).Disabled(cn.busy).Clicked() {
-					a.approveConsent()
-				}
-			})
-		})
-	})
-	if !open && a.ai.consent == cn && !cn.busy {
-		a.ai.consent = nil
-	}
-}
-
-type mcpClient struct {
-	name, where, config string
-}
-
-func mcpClients(url string) []mcpClient {
-	j := func(v any) string {
-		b, _ := json.MarshalIndent(v, "", "  ")
-		return string(b)
-	}
-	servers := func(key string) string {
-		return j(map[string]any{"mcpServers": map[string]any{"radar": map[string]any{key: url}}})
-	}
-	return []mcpClient{
-		{"Claude Code", "", "claude mcp add --transport http radar " + url},
-		{"Codex", "", "codex mcp add radar --url " + url},
-		{"Cursor", "~/.cursor/mcp.json", servers("url")},
-		{"VS Code (GitHub Copilot)", ".vscode/mcp.json", j(map[string]any{"servers": map[string]any{"radar": map[string]any{"type": "http", "url": url}}})},
-		{"GitHub Copilot CLI", "", "copilot mcp add --transport http radar " + url},
-		{"OpenCode", "~/.config/opencode/opencode.json", j(map[string]any{"mcp": map[string]any{"radar": map[string]any{"type": "remote", "url": url, "enabled": true}}})},
-		{"Claude Desktop", "claude_desktop_config.json", j(map[string]any{"mcpServers": map[string]any{"radar": map[string]any{"command": "npx", "args": []string{"-y", "mcp-remote", url}}}})},
-		{"Gemini CLI", "~/.gemini/settings.json", servers("httpUrl")},
-		{"Zed", "Zed settings.json", j(map[string]any{"context_servers": map[string]any{"radar": map[string]any{"url": url}}})},
-		{"Other clients", "Streamable HTTP", servers("url")},
-	}
-}
-
-func (a *App) mcpDialogView(c *ui.Context, tk *theme.Tokens) {
-	m := a.ai.mcp
-	if m == nil || !m.open {
-		return
-	}
-	ui.Modal(c.Key("mcp"), &m.open, func() {
-		ui.Column(c).Width(760).Height(620).Gap(12).Children(func() {
-			ui.Text(c, "MCP server").Bold().FontSize(tk.FontSizeLG)
-			ui.Scroll(c.Key("mcp-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
-				ui.Column(c).Gap(14).PaddingX(2).Children(func() {
-					a.mcpDialogBody(c, tk, m)
-				})
-			})
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if action.Button(c.Key("docs"), "Documentation", action.ButtonProps{}).Clicked() && a.OpenURL != nil {
-					_ = a.OpenURL("https://github.com/skyhook-io/radar/blob/main/docs/mcp.md")
-				}
-				if action.Button(c.Key("close"), "Close", action.ButtonProps{Variant: action.Primary}).Clicked() {
-					m.open = false
-				}
-			})
-		})
-	})
-}
-
-func (a *App) mcpDialogBody(c *ui.Context, tk *theme.Tokens, m *mcpDialog) {
-	url := a.mcpURL()
-	ui.Text(c, "Radar serves a Model Context Protocol (MCP) endpoint, so AI tools can inspect, investigate and operate your cluster through Radar: "+
-		"topology, health, deduplicated events and filtered logs rather than raw kubectl output. "+
-		"Write tools (restart, scale, sync, apply, drain) are marked as destructive, so your AI tool can ask before running them.").
-		TextColor(tk.TextSecondary)
-	ui.Text(c, "Endpoint").Bold()
-	code.Snippet(c, url, code.SnippetProps{Variant: code.Filled})
-	port := a.mcpPort()
-	switch {
-	case m.pinned || (a.PinnedPort != 0 && a.PinnedPort == port):
-		ui.Text(c, fmt.Sprintf("Port %d is saved, so this address stays the same when Radar restarts.", port)).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-	case a.PinnedPort != 0:
-		feedback.Alert(c, fmt.Sprintf("The saved port %d was in use, so Radar listens on %d this time", a.PinnedPort, port), feedback.AlertProps{
-			Type: feedback.Warning, Variant: feedback.Outlined,
-			Description: "AI tools set up with the saved port cannot reach this Radar until it gets that port back.",
-		})
-	case a.PinPort != nil:
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "The port changes each time Radar starts. Save it to keep this address.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Grow(1)
-			if action.Button(c.Key("pin"), fmt.Sprintf("Keep port %d", port), action.ButtonProps{Size: theme.Small}).Disabled(m.pinning).Clicked() {
-				a.pinMCPPort()
-			}
-		})
-	}
-	if m.pinErr != nil {
-		feedback.Alert(c, "The port was not saved", feedback.AlertProps{Type: feedback.Error, Description: m.pinErr.Error(), Selectable: true})
-	}
-
-	ui.Text(c, "Connect your AI tool").Bold()
-	clients := mcpClients(url)
-	items := make([]display.AccordionItem, len(clients))
-	for i, cl := range clients {
-		title := cl.name
-		if cl.where != "" {
-			title += " · " + cl.where
-		}
-		items[i] = display.AccordionItem{Key: cl.name, Title: title}
-	}
-	display.Accordion(c.Key("clients"), m.sections, display.AccordionProps{Items: items, Variant: display.AccordionOutlined}, func(key string) {
-		for _, cl := range clients {
-			if cl.name != key {
-				continue
-			}
-			if strings.Contains(cl.config, "\n") {
-				code.Highlighter(c, cl.config, code.HighlighterProps{Language: "json"})
-			} else {
-				code.Snippet(c, cl.config, code.SnippetProps{Language: "sh"})
-			}
-		}
-	})
-	ui.Text(c, "Name Radar in your prompt so the agent uses it rather than kubectl, for example: “Use Radar to find what's broken in my cluster and why.”").
-		FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "Tools").Bold().Grow(1)
-		if m.loaded && m.toolsErr == nil {
-			ui.Text(c, plural(len(m.tools), "tool", "tools")).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-		}
-	})
-	switch {
-	case !m.loaded:
-		feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-	case m.toolsErr != nil:
-		feedback.Alert(c, "Could not list the tools", feedback.AlertProps{Type: feedback.Error, Description: m.toolsErr.Error(), Selectable: true})
-	default:
-		for i, t := range m.tools {
-			ui.Column(c.Key(i)).Gap(4).Padding(8, 10).Radius(tk.BorderRadius).Background(tk.FillQuaternary).Children(func() {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, t.Name).Bold().FontSize(tk.FontSizeSM).Selectable()
-					if t.write() {
-						statusTag(c, "write", ToneDegraded)
-					}
-				})
-				desc, _, _ := strings.Cut(t.Description, "\n")
-				ui.Text(c, desc).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).MaxLines(3)
-			})
-		}
 	}
 }
 
@@ -728,8 +431,7 @@ func (a *App) investigateButton(c *ui.Context, d *detailState) {
 	if !a.ai.agents.Enabled {
 		return
 	}
-	busy := a.ai.starting
-	if action.ActionIcon(c.Key("investigate"), lucide.Sparkles(), action.ActionIconProps{Title: "Investigate with AI"}).Disabled(busy).Clicked() {
+	if action.ActionIcon(c.Key("investigate"), lucide.Sparkles(), action.ActionIconProps{Title: "Investigate with AI"}).Disabled(a.ai.starting).Clicked() {
 		a.startInvestigation(aiStart{Kind: d.item.Kind, Group: d.item.Group, Namespace: d.namespace, Name: d.name})
 	}
 }

@@ -260,7 +260,6 @@ func (a *App) setNamespaces(picks []string) {
 
 // picksChanged reloads the window for another pick.
 func (a *App) picksChanged() {
-	a.ai.scope = nil
 	a.selected = -1
 	a.lastSelKey = ""
 	a.gpu.wlNS, a.gpu.wlScopeAll = "", false

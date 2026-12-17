@@ -225,6 +225,9 @@ func exposureUnknownIn(gaps []resourceapi.Gap, namespace string) bool {
 }
 
 func kindPlural(kind string) string {
+	if stem, ok := strings.CutSuffix(kind, "y"); ok && !strings.HasSuffix(stem, "a") && !strings.HasSuffix(stem, "e") {
+		return stem + "ies"
+	}
 	for _, end := range []string{"s", "x", "ch", "sh"} {
 		if strings.HasSuffix(kind, end) {
 			return kind + "es"

@@ -158,7 +158,9 @@ type App struct {
 
 	dock dock
 	// localShell is whether Radar opens shells on this machine.
-	localShell bool
+	localShell  bool
+	powershell  bool // the local shell is Windows PowerShell
+	mcpReadOnly bool // the MCP server offers only its read-only tools
 
 	newTerminal func(terminal.Options) (*terminal.Terminal, error)
 }
@@ -344,6 +346,8 @@ func (a *App) refreshCluster() {
 			}
 			if capsErr == nil {
 				a.localShell = caps.LocalTerminal
+				a.powershell = caps.LocalShell == "powershell"
+				a.mcpReadOnly = caps.MCPReadOnly
 				a.configManaged = caps.ConfigManagement == "operator"
 				a.setCloudConnect(caps.CloudConnect)
 			}

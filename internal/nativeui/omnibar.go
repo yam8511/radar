@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,9 +54,13 @@ func (r *SearchResult) loading() bool {
 // Search looks for q in the whole cluster: the query's own ns: filters are
 // the only namespaces it keeps to.
 func (c *Client) Search(ctx context.Context, q string) (SearchResult, error) {
+	return c.SearchLimit(ctx, q, 20)
+}
+
+func (c *Client) SearchLimit(ctx context.Context, q string, limit int) (SearchResult, error) {
 	var out SearchResult
 	err := c.do(ctx, http.MethodGet, "/search", url.Values{
-		"q": {q}, "limit": {"20"}, "include": {"none"}, "context": {"status"}, "globalNs": {"1"},
+		"q": {q}, "limit": {strconv.Itoa(limit)}, "include": {"none"}, "context": {"status"}, "globalNs": {"1"},
 	}, &out)
 	return out, err
 }
@@ -674,9 +679,9 @@ func (o *omnibar) run(a *App, r omniRow) {
 	case rowCommand:
 		r.cmd.run()
 	case rowInvestigate:
-		a.ai.question = r.text
 		nss := slices.Clone(r.namespaces)
-		a.ai.scope = &nss
+		a.askAbout(r.text, nil, &nss)
+		a.ai.startErr, a.ai.capacity = nil, nil
 		a.closeAIRun()
 		a.showPage(pageAI)
 	default:
