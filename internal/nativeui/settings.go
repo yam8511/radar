@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/skyhook-io/radar/pkg/resourceapi"
 )
 
 // PinnedKind is a kind pinned to the Resources sidebar's Favorites, as the
@@ -36,8 +38,11 @@ func (c *Client) PutSettings(ctx context.Context, patch map[string]any) error {
 // ResourceCounts is GET /api/resource-counts: how many objects of each kind
 // the scope holds, keyed "Kind" for the core group and "group/Kind" else.
 type ResourceCounts struct {
-	Counts      map[string]int `json:"counts"`
-	Unavailable []string       `json:"unavailable"`
+	Counts      map[string]int                  `json:"counts"`
+	Unavailable []string                        `json:"unavailable"`
+	Coverage    map[string]resourceapi.Coverage `json:"coverage"`
+	// Forbidden are the kinds the caller may not list at all.
+	Forbidden []string `json:"forbidden"`
 }
 
 func (c *Client) ResourceCounts(ctx context.Context, namespaces []string) (ResourceCounts, error) {
@@ -104,6 +109,11 @@ func (a *App) loadCounts() {
 				return
 			}
 			a.shell.counts = rc.Counts
+			a.shell.countsCoverage = rc.Coverage
+			a.shell.countsForbidden = map[string]bool{}
+			for _, k := range rc.Forbidden {
+				a.shell.countsForbidden[k] = true
+			}
 			a.shell.countsUnavailable = map[string]bool{}
 			for _, k := range rc.Unavailable {
 				a.shell.countsUnavailable[k] = true

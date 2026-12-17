@@ -53,7 +53,7 @@ func TestWhatsNewMatchesTheWebUI(t *testing.T) {
 func TestEveryNoteHasAnIconAndAKnownPage(t *testing.T) {
 	h := newHarness(t)
 	// Pages of the web UI this window does not have.
-	missing := []string{"", "/gitops", "/checks/vulnerabilities"}
+	missing := []string{"", "/gitops"}
 	for _, n := range releaseCatalog {
 		for _, hl := range n.Highlights {
 			if noteIcons[hl.Icon] == nil {

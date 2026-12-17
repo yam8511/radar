@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/skyhook-io/radar/internal/helm"
+
+	"github.com/skyhook-io/radar/pkg/resourceapi"
 )
 
 // HelmInventory is the Helm list as far as the caller's access reaches:
@@ -21,6 +23,8 @@ type HelmInventory struct {
 		Names []string `json:"names"`
 	} `json:"storageDenied"`
 	StorageNotCollected bool `json:"storageNotCollected"`
+	// ObjectCoverage is what the search for Helm's labels reached, when it ran.
+	ObjectCoverage *resourceapi.SearchCoverage `json:"objectCoverage"`
 }
 
 type HelmController struct {
@@ -37,20 +41,22 @@ type HelmOperation struct {
 }
 
 type HelmRelease struct {
-	Name             string          `json:"name"`
-	Namespace        string          `json:"namespace"`
-	StorageNamespace string          `json:"storageNamespace"`
-	Chart            string          `json:"chart"`
-	ChartVersion     string          `json:"chartVersion"`
-	AppVersion       string          `json:"appVersion"`
-	Status           string          `json:"status"`
-	Revision         int             `json:"revision"`
-	Updated          time.Time       `json:"updated"`
-	ResourceHealth   string          `json:"resourceHealth"`
-	HealthIssue      string          `json:"healthIssue"`
-	HealthSummary    string          `json:"healthSummary"`
-	Controller       *HelmController `json:"controller"`
-	LastOperation    *HelmOperation  `json:"lastOperation"`
+	Name             string    `json:"name"`
+	Namespace        string    `json:"namespace"`
+	StorageNamespace string    `json:"storageNamespace"`
+	Chart            string    `json:"chart"`
+	ChartVersion     string    `json:"chartVersion"`
+	AppVersion       string    `json:"appVersion"`
+	Status           string    `json:"status"`
+	Revision         int       `json:"revision"`
+	Updated          time.Time `json:"updated"`
+	ResourceHealth   string    `json:"resourceHealth"`
+	HealthIssue      string    `json:"healthIssue"`
+	HealthSummary    string    `json:"healthSummary"`
+	// StatusUnreadCount is how many of the release's objects the health leaves out.
+	StatusUnreadCount int             `json:"statusUnreadCount"`
+	Controller        *HelmController `json:"controller"`
+	LastOperation     *HelmOperation  `json:"lastOperation"`
 }
 
 // storage is the namespace Helm keeps the release's history in, which the
@@ -71,6 +77,7 @@ type ObservedRelease struct {
 	OtherCharts    []string        `json:"otherCharts"`
 	ResourceCount  int             `json:"resourceCount"`
 	ResourceHealth string          `json:"resourceHealth"`
+	HealthIssue    string          `json:"healthIssue"`
 	HealthSummary  string          `json:"healthSummary"`
 	Controller     *HelmController `json:"controller"`
 }

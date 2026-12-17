@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/display"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
@@ -101,32 +100,6 @@ func webCard(c *ui.Context, tk *theme.Tokens, title, sub string, body func()) ui
 	})
 }
 
-// homeCoverage says when the summary leaves things out, so a missing count
-// never reads as zero.
-func homeCoverage(d Dashboard) string {
-	var parts []string
-	if d.AccessRestricted {
-		parts = append(parts, "you cannot read any namespace")
-	}
-	if len(d.ResourceCounts.Restricted) > 0 {
-		parts = append(parts, "not counted for lack of access: "+strings.Join(d.ResourceCounts.Restricted, ", "))
-	}
-	if len(d.PartialData) > 0 {
-		parts = append(parts, "still loading: "+strings.Join(d.PartialData, ", "))
-	}
-	if d.NodesFailed {
-		parts = append(parts, "Nodes could not be loaded yet")
-	}
-	if d.NodesUncollected {
-		parts = append(parts, "Radar cannot list Nodes, so Node figures are missing")
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	s := strings.Join(parts, "; ")
-	return strings.ToUpper(s[:1]) + s[1:]
-}
-
 func formatMillicores(m int64) string {
 	if m >= 1000 {
 		return trimFloat(float64(m)/1000) + " cores"
@@ -149,81 +122,11 @@ func trimFloat(f float64) string {
 	return strings.TrimSuffix(s, ".0")
 }
 
-func (a *App) problemList(c *ui.Context, tk *theme.Tokens, problems []DashboardProblem) {
-	if len(problems) == 0 {
-		display.Empty(c, display.EmptyProps{Description: "Nothing needs attention"})
-		return
-	}
-	ui.Column(c).Gap(2).Children(func() {
-		for i, p := range problems {
-			if i >= 50 {
-				ui.Text(c, fmt.Sprintf("and %d more", len(problems)-i)).TextColor(tk.TextSecondary)
-				break
-			}
-			row := ui.ButtonBase(c.Key(i)).Label(p.Kind + " " + p.Name).Row().Gap(10).Padding(8).AlignItems(ui.Start).Radius(tk.BorderRadius)
-			row.Children(func() {
-				tone := ToneDegraded
-				if p.Severity == "critical" {
-					tone = ToneUnhealthy
-				}
-				ui.Box(c).Width(84).Shrink(0).Children(func() { statusTag(c, p.Reason, tone) })
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, refLabel(p.Kind, p.Namespace, p.Name)).SingleLine().TruncateMiddle()
-					if p.Message != "" {
-						ui.Text(c, p.Message).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).MaxLines(2)
-					}
-				})
-				if p.Duration != "" {
-					ui.Text(c, p.Duration).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary).Shrink(0)
-				}
-			})
-			if row.Clicked() {
-				a.openRef(p.Kind, p.Group, p.Namespace, p.Name)
-			}
-		}
-	})
-}
-
 func refLabel(kind, ns, name string) string {
 	if ns == "" {
 		return kind + " " + name
 	}
 	return kind + " " + ns + "/" + name
-}
-
-func (a *App) changeList(c *ui.Context, tk *theme.Tokens, changes []DashboardChange) {
-	if len(changes) == 0 {
-		display.Empty(c, display.EmptyProps{Description: "No changes seen yet"})
-		return
-	}
-	ui.Column(c).Gap(2).Children(func() {
-		for i, ch := range changes {
-			row := ui.ButtonBase(c.Key(i)).Label(ch.Kind + " " + ch.Name).Row().Gap(10).Padding(8).AlignItems(ui.Start).Radius(tk.BorderRadius)
-			row.Children(func() {
-				ui.Text(c, ch.ChangeType).Width(56).Shrink(0).FontSize(tk.FontSizeSM).TextColor(changeColor(tk, ch.ChangeType))
-				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-					ui.Text(c, refLabel(ch.Kind, ch.Namespace, ch.Name)).SingleLine().TruncateMiddle()
-					if ch.Summary != "" {
-						ui.Text(c, ch.Summary).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).MaxLines(2)
-					}
-				})
-				ui.Text(c, ago(ch.Timestamp)).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary).Shrink(0)
-			})
-			if row.Clicked() && ch.ChangeType != "delete" {
-				a.openRef(ch.Kind, "", ch.Namespace, ch.Name)
-			}
-		}
-	})
-}
-
-func changeColor(tk *theme.Tokens, typ string) ui.Color {
-	switch typ {
-	case "add":
-		return tk.Success
-	case "delete":
-		return tk.Error
-	}
-	return tk.Info
 }
 
 func ago(t time.Time) string {

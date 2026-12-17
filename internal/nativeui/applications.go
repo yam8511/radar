@@ -96,21 +96,22 @@ type appBatch struct {
 }
 
 type appWorkload struct {
-	Kind          string              `json:"kind"`
-	Group         string              `json:"group,omitempty"`
-	Namespace     string              `json:"namespace"`
-	Name          string              `json:"name"`
-	WorkloadClass string              `json:"workload_class,omitempty"`
-	Image         string              `json:"image,omitempty"`
-	Version       string              `json:"version,omitempty"`
-	AppVersion    string              `json:"appVersion,omitempty"`
-	Health        string              `json:"health"`
-	Ready         int                 `json:"ready"`
-	Desired       int                 `json:"desired"`
-	Restarts      int                 `json:"restarts"`
-	Reason        string              `json:"reason,omitempty"`
-	Rollout       *appRolloutActivity `json:"rollout,omitempty"`
-	Batch         *appBatch           `json:"batch,omitempty"`
+	Kind             string              `json:"kind"`
+	Group            string              `json:"group,omitempty"`
+	Namespace        string              `json:"namespace"`
+	Name             string              `json:"name"`
+	WorkloadClass    string              `json:"workload_class,omitempty"`
+	Image            string              `json:"image,omitempty"`
+	Version          string              `json:"version,omitempty"`
+	AppVersion       string              `json:"appVersion,omitempty"`
+	Health           string              `json:"health"`
+	Ready            int                 `json:"ready"`
+	Desired          int                 `json:"desired"`
+	Restarts         int                 `json:"restarts"`
+	Reason           string              `json:"reason,omitempty"`
+	Rollout          *appRolloutActivity `json:"rollout,omitempty"`
+	Batch            *appBatch           `json:"batch,omitempty"`
+	LatestRevisionAt string              `json:"latestRevisionAt,omitempty"`
 }
 
 type appEvent struct {

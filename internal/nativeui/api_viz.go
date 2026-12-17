@@ -11,101 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/skyhook-io/radar/internal/server"
 )
 
-// Dashboard is the part of GET /api/dashboard the Home page shows.
-type Dashboard struct {
-	Cluster struct {
-		Name     string `json:"name"`
-		Platform string `json:"platform"`
-		Version  string `json:"version"`
-	} `json:"cluster"`
-	Health struct {
-		Healthy       int `json:"healthy"`
-		Warning       int `json:"warning"`
-		Error         int `json:"error"`
-		WarningEvents int `json:"warningEvents"`
-	} `json:"health"`
-	Problems       []DashboardProblem `json:"problems"`
-	ResourceCounts struct {
-		Pods         CountSet `json:"pods"`
-		Deployments  CountSet `json:"deployments"`
-		StatefulSets CountSet `json:"statefulSets"`
-		DaemonSets   CountSet `json:"daemonSets"`
-		Jobs         CountSet `json:"jobs"`
-		CronJobs     CountSet `json:"cronJobs"`
-		PVCs         CountSet `json:"pvcs"`
-		Nodes        CountSet `json:"nodes"`
-		Services     int      `json:"services"`
-		Ingresses    int      `json:"ingresses"`
-		Namespaces   int      `json:"namespaces"`
-		ConfigMaps   int      `json:"configMaps"`
-		Secrets      int      `json:"secrets"`
-		Restricted   []string `json:"restricted"`
-	} `json:"resourceCounts"`
-	RecentChanges []DashboardChange `json:"recentChanges"`
-	Metrics       *struct {
-		CPU                 *MetricSummary `json:"cpu"`
-		Memory              *MetricSummary `json:"memory"`
-		UsageAvailable      bool           `json:"usageAvailable"`
-		RequestsUnavailable bool           `json:"requestsUnavailable"`
-		RequestsLoading     bool           `json:"requestsLoading"`
-	} `json:"metrics"`
-	NodePools        *DashboardNodePools `json:"nodePools"`
-	DeferredLoading  bool                `json:"deferredLoading"`
-	PartialData      []string            `json:"partialData"`
-	AccessRestricted bool                `json:"accessRestricted"`
-	NodesFailed      bool                `json:"nodesFailed"`
-	NodesUncollected bool                `json:"nodesUncollected"`
-}
-
-// CountSet holds the counters of every resource family; each family fills
-// the ones that apply to it.
-type CountSet struct {
-	Total       int `json:"total"`
-	Running     int `json:"running"`
-	Pending     int `json:"pending"`
-	Failed      int `json:"failed"`
-	Succeeded   int `json:"succeeded"`
-	Available   int `json:"available"`
-	Unavailable int `json:"unavailable"`
-	Ready       int `json:"ready"`
-	Unready     int `json:"unready"`
-	NotReady    int `json:"notReady"`
-	Cordoned    int `json:"cordoned"`
-	Active      int `json:"active"`
-	Suspended   int `json:"suspended"`
-	Bound       int `json:"bound"`
-}
-
-// MetricSummary is CPU in millicores, or memory in MiB.
-type MetricSummary struct {
-	UsageMillis    int64 `json:"usageMillis"`
-	RequestsMillis int64 `json:"requestsMillis"`
-	CapacityMillis int64 `json:"capacityMillis"`
-	UsagePercent   int   `json:"usagePercent"`
-	RequestPercent int   `json:"requestPercent"`
-}
-
-type DashboardProblem struct {
-	Kind      string `json:"kind"`
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	Group     string `json:"group"`
-	Severity  string `json:"severity"`
-	Reason    string `json:"reason"`
-	Message   string `json:"message"`
-	Duration  string `json:"duration"`
-}
-
-type DashboardChange struct {
-	Kind       string    `json:"kind"`
-	Namespace  string    `json:"namespace"`
-	Name       string    `json:"name"`
-	ChangeType string    `json:"changeType"`
-	Summary    string    `json:"summary"`
-	Timestamp  time.Time `json:"timestamp"`
-}
+// Dashboard is GET /api/dashboard, what the Home page is built on.
+type Dashboard = server.DashboardResponse
 
 func (c *Client) Dashboard(ctx context.Context, namespaces []string) (Dashboard, error) {
 	var out Dashboard

@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+
+	"github.com/skyhook-io/radar/pkg/resourceapi"
 )
 
 //go:embed radar-icon.svg
@@ -26,6 +28,8 @@ type shellState struct {
 	pinned            []PinnedKind
 	counts            map[string]int
 	countsUnavailable map[string]bool
+	countsForbidden   map[string]bool
+	countsCoverage    map[string]resourceapi.Coverage
 	favoritesOpen     bool
 	integrationsOpen  map[string]bool
 	showEmpty         bool

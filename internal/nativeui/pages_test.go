@@ -5,30 +5,6 @@ import (
 	"testing"
 )
 
-func TestHomePageShowsTheSummaryAndOpensProblems(t *testing.T) {
-	h := newHarness(t)
-	h.app.setKind(pageHome)
-	h.settle()
-	for _, want := range []string{"Kubernetes v1.31", "nodes, all ready", "2/3", "CrashLoopBackOff", "25%  1 / 4 cpu", "ACTIVE ISSUES"} {
-		if !h.tt.HasText(want) {
-			t.Errorf("Home lacks %q; texts %q", want, h.tt.Texts())
-		}
-	}
-	if !h.tt.HasText("Not counted for lack of access: secrets") {
-		t.Error("a count left out for lack of access is not said")
-	}
-	if err := h.tt.Click("Pod web-1"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if h.app.detail == nil || h.app.detail.key() != "pods/default/web-1" {
-		t.Fatalf("the problem did not open its Pod: %+v", h.app.detail)
-	}
-	if h.app.page != pageHome {
-		t.Error("opening an object left the page")
-	}
-}
-
 func TestPodOverviewChartsItsMetrics(t *testing.T) {
 	h := newHarness(t)
 	openWeb1(t, h)

@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"context"
 	"strings"
 	"time"
 
@@ -143,36 +142,4 @@ func (a *App) openRef(kind, group, namespace, name string) {
 		return
 	}
 	a.openDetail(item, namespace, name)
-}
-
-// homeView is the Home page: the cluster at a glance.
-type homeView struct {
-	scroll  ui.ScrollState
-	data    Dashboard
-	err     error
-	loaded  bool
-	loading bool
-	gen     int
-	at      time.Time
-}
-
-func (a *App) loadHome() {
-	h := a.home
-	h.gen++
-	gen, nss := h.gen, a.selectedNamespaces()
-	h.loading = true
-	go func() {
-		d, err := a.client.Dashboard(context.Background(), nss)
-		a.post(func() {
-			if gen != h.gen {
-				return
-			}
-			h.loading, h.loaded = false, true
-			if err != nil {
-				h.err = err
-				return
-			}
-			h.data, h.err, h.at = d, nil, time.Now()
-		})
-	}()
 }
