@@ -16,16 +16,6 @@ type workspaceNav struct {
 	pick    func(int)
 }
 
-func (a *App) cnpgNav() workspaceNav {
-	v := a.cnpg
-	return workspaceNav{cnpgTabs, max(slices.Index(cnpgTabs, v.tab), 0), func(i int) { v.openTab(cnpgTabs[i], "") }}
-}
-
-func (a *App) veleroNav() workspaceNav {
-	v := a.velero
-	return workspaceNav{veleroTabs, v.tab, a.veleroTab}
-}
-
 func (a *App) kagentNav() workspaceNav {
 	v := a.kagent
 	return workspaceNav{kagentTabs, max(slices.Index(kagentTabs, v.tab), 0), func(i int) {
@@ -34,11 +24,6 @@ func (a *App) kagentNav() workspaceNav {
 			v.tab, v.query = kagentTabs[i], ""
 		}
 	}}
-}
-
-func (a *App) sandboxNav() workspaceNav {
-	v := a.sandbox
-	return workspaceNav{sandboxTabs, max(slices.Index(sandboxTabs, v.tab), 0), func(i int) { v.tab = sandboxTabs[i] }}
 }
 
 func (a *App) substrateNav() workspaceNav {

@@ -75,7 +75,7 @@ func (a *App) objectTabs(d *detailState) []string {
 	kind := d.item.Kind
 	has := map[string]bool{
 		tabOverview: true, tabYAML: true, tabHistory: true, tabTopology: true,
-		tabSpec:    summaryKind(d.item) || isCNPG(d.item) || isVeleroDetail(d.item),
+		tabSpec:    summaryKind(d.item) || isCNPG(d.item) || isVeleroDetail(d.item) || isSandboxObject(d.item),
 		tabConfig:  kind == "Pod",
 		tabLogs:    hasLogs(kind) || runsParent(d.item),
 		tabMetrics: hasCharts(d.item),

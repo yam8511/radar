@@ -504,6 +504,7 @@ func (c *Client) AvailablePorts(ctx context.Context, typ, namespace, name string
 type Capabilities struct {
 	Exec      bool `json:"exec"`
 	HelmWrite bool `json:"helmWrite"`
+	Logs      bool `json:"logs"`
 	// PodDebugImage is the image debug containers start from, empty where the
 	// caller may not add them.
 	PodDebugImage string `json:"podDebugImage"`

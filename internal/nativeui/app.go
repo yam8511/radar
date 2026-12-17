@@ -456,6 +456,10 @@ func (a *App) setKind(id string) {
 		a.veleroTab(veleroTabOverview)
 		return
 	}
+	if id == pageSandbox {
+		a.sandboxTab(sandboxTabOverview)
+		return
+	}
 	if isPage(id) {
 		a.showPage(id)
 		return
@@ -472,6 +476,10 @@ func (a *App) setKind(id string) {
 		a.veleroTab(tab)
 		return
 	}
+	if tab, ok := sbScreenTabOf(item); ok {
+		a.sandboxTab(tab)
+		return
+	}
 	a.page = ""
 	a.showKind(item)
 	a.closeDetail()
@@ -485,6 +493,10 @@ func (a *App) openKind(item KindItem) {
 	}
 	if tab, ok := vlScreenTabOf(item); ok {
 		a.veleroTab(tab)
+		return
+	}
+	if tab, ok := sbScreenTabOf(item); ok {
+		a.sandboxTab(tab)
 		return
 	}
 	if a.page != "" || item.ID() != a.item.ID() {
@@ -526,6 +538,8 @@ func (a *App) followRef(r Ref) {
 	}
 	if tab, ok := vlScreenTabOf(item); ok && a.page == "" && (a.detail == nil || !a.detail.full) {
 		a.veleroTab(tab)
+	} else if tab, ok := sbScreenTabOf(item); ok && a.page == "" && (a.detail == nil || !a.detail.full) {
+		a.sandboxTab(tab)
 	} else if _, listed := a.catalog.ByID(item.ID()); listed && item.ID() != a.item.ID() {
 		a.showKind(item)
 	}

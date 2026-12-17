@@ -30,6 +30,11 @@ type issuesView struct {
 	focusID  string // an issue another page opened, by id, until the list has it
 }
 
+// issueSubjectKey can stand for an id in focusID: the first issue about the object.
+func issueSubjectKey(kind, group, namespace, name string) string {
+	return "subject:" + kind + "." + group + "/" + namespace + "/" + name
+}
+
 func newIssuesView() *issuesView {
 	return &issuesView{severity: map[issuesapi.Severity]bool{}}
 }
@@ -101,7 +106,7 @@ func (a *App) loadIssues() {
 			v.data, v.err, v.loaded, v.at = d, nil, true, time.Now()
 			if v.focusID != "" {
 				for _, is := range v.data.Issues {
-					if is.ID == v.focusID {
+					if is.ID == v.focusID || issueSubjectKey(is.Kind, is.Group, is.Namespace, is.Name) == v.focusID {
 						v.open = issueKey(is)
 						break
 					}

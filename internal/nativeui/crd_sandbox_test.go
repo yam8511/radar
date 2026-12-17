@@ -6,7 +6,7 @@ func TestAgentRuntimeKinds(t *testing.T) {
 	bkRun(t, []bkCase{
 		{name: "a suspended sandbox is not failing", key: "agents.x-k8s.io/sandboxes",
 			obj:    `{"apiVersion":"agents.x-k8s.io/v1beta1","kind":"Sandbox","metadata":{"name":"a","generation":2},"spec":{"operatingMode":"Suspended","shutdownTime":"2026-12-01T14:00:00Z"},"status":{"conditions":[{"type":"Ready","status":"False","reason":"SandboxSuspended","observedGeneration":2},{"type":"Suspended","status":"True","observedGeneration":2}]}}`,
-			status: "Suspended", cells: map[string]string{"operatingMode": "Suspended", "expires": "in 2h"}, shows: []string{"| Suspended | True |  |  | 0", "| Ready | False | SandboxSuspended |  | 0"}},
+			status: "Suspended", cells: map[string]string{"operatingMode": "Suspended", "expires": "in 2h"}, shows: []string{"Suspended", "!SandboxSuspended"}},
 		{name: "a warm pool leaves a zero out", key: "extensions.agents.x-k8s.io/sandboxwarmpools", obj: `{"metadata":{"generation":1},"spec":{"replicas":3},"status":{"observedGeneration":1}}`,
 			status: "Warming", tone: ToneDegraded, cells: map[string]string{"warmReady": "0/3"}},
 		{name: "unresolved worker class", key: "ate.dev/workerpools",

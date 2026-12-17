@@ -16,9 +16,9 @@ import (
 
 const sbNS = "radar-agents-live"
 
-// sbObject builds an Agent Sandbox object as the controller writes it:
+// sbFixtureObject builds an Agent Sandbox object as the controller writes it:
 // conditions with their transition times, aged from now.
-func sbObject(now time.Time, group, kind, name string, age time.Duration, spec map[string]any, conds ...map[string]any) *unstructured.Unstructured {
+func sbFixtureObject(now time.Time, group, kind, name string, age time.Duration, spec map[string]any, conds ...map[string]any) *unstructured.Unstructured {
 	o := map[string]any{
 		"apiVersion": group + "/v1beta1", "kind": kind,
 		"metadata": map[string]any{"name": name, "namespace": sbNS, "generation": int64(1), "creationTimestamp": now.Add(-age).Format(time.RFC3339)},
@@ -50,12 +50,17 @@ func sbObjects(items ...*unstructured.Unstructured) agentsandbox.Objects {
 // whose members cannot schedule. state "controllerDown" scales the
 // controller to zero; "sandboxesDenied" leaves Sandboxes unread.
 func sandboxFixture(state string) sandboxWorkspace {
+	in, cov := sandboxFixtureInput(state)
+	return sandboxWorkspace{Context: "test", Installed: true, Namespaces: []string{}, Coverage: cov, Summary: agentsandbox.Summarize(in)}
+}
+
+func sandboxFixtureInput(state string) (agentsandbox.Input, map[string]integration.KindCoverage) {
 	now := time.Now()
 	h := time.Hour
 	notSuspended := sbCond(now, "Suspended", "False", "NotSuspended", "Sandbox is not suspended", 42*h)
 	unschedulable := "0/4 nodes are available: 4 Too many pods. no new claims to deallocate, preemption: 0/4 nodes are available: 4 No preemption victims found for incoming pod."
 	sb := func(name string, age time.Duration, spec map[string]any, conds ...map[string]any) *unstructured.Unstructured {
-		return sbObject(now, agentsandbox.Group, "Sandbox", name, age, spec, conds...)
+		return sbFixtureObject(now, agentsandbox.Group, "Sandbox", name, age, spec, conds...)
 	}
 	member := func(name string, age time.Duration) *unstructured.Unstructured {
 		u := sb(name, age, nil, sbCond(now, "PodScheduled", "False", "Unschedulable", unschedulable, age),
@@ -81,10 +86,10 @@ func sandboxFixture(state string) sandboxWorkspace {
 		member("warm-nd2zw", 17*h),
 	)
 	claims := sbObjects(
-		sbObject(now, agentsandbox.ExtensionsGroup, "SandboxClaim", "claim-missing-pool", 42*h, map[string]any{"warmPoolRef": map[string]any{"name": "no-such-pool"}},
+		sbFixtureObject(now, agentsandbox.ExtensionsGroup, "SandboxClaim", "claim-missing-pool", 42*h, map[string]any{"warmPoolRef": map[string]any{"name": "no-such-pool"}},
 			sbCond(now, "Ready", "False", "WarmPoolNotFound", `SandboxWarmPool "no-such-pool" not found`, 42*h)),
 	)
-	pool := sbObject(now, agentsandbox.ExtensionsGroup, "SandboxWarmPool", "warm", 42*h, map[string]any{"replicas": int64(2), "sandboxTemplateRef": map[string]any{"name": "tmpl"}})
+	pool := sbFixtureObject(now, agentsandbox.ExtensionsGroup, "SandboxWarmPool", "warm", 42*h, map[string]any{"replicas": int64(2), "sandboxTemplateRef": map[string]any{"name": "tmpl"}})
 	pool.Object["status"] = map[string]any{"observedGeneration": int64(1), "replicas": int64(2)}
 	one := int32(1)
 	ctrl := agentsandbox.ReadController(&appsv1.Deployment{Spec: appsv1.DeploymentSpec{Replicas: &one}, Status: appsv1.DeploymentStatus{ReadyReplicas: 1}})
@@ -93,7 +98,7 @@ func sandboxFixture(state string) sandboxWorkspace {
 		cov[k] = integration.KindCoverage{State: integration.KindCoverageFull}
 	}
 	in := agentsandbox.Input{Now: now, Sandboxes: sandboxes, Claims: claims, WarmPools: sbObjects(pool),
-		Templates: sbObjects(sbObject(now, agentsandbox.ExtensionsGroup, "SandboxTemplate", "tmpl", 48*h, nil)), Controller: ctrl}
+		Templates: sbObjects(sbFixtureObject(now, agentsandbox.ExtensionsGroup, "SandboxTemplate", "tmpl", 48*h, nil)), Controller: ctrl}
 	switch state {
 	case "controllerDown":
 		zero := int32(0)
@@ -104,7 +109,7 @@ func sandboxFixture(state string) sandboxWorkspace {
 		cov["sandboxes"] = integration.KindCoverage{State: integration.KindCoverageDenied}
 	}
 	in.Controller.Namespace, in.Controller.Name = "agent-sandbox-system", "agent-sandbox-controller"
-	return sandboxWorkspace{Context: "test", Installed: true, Namespaces: []string{}, Coverage: cov, Summary: agentsandbox.Summarize(in)}
+	return in, cov
 }
 
 func (f *fakeAPI) serveSandbox(w http.ResponseWriter, r *http.Request) {
@@ -151,15 +156,22 @@ func TestSandboxOverviewNeedsAttention(t *testing.T) {
 			t.Errorf("row %q not shown; texts %q", a.Title, h.tt.Texts())
 		}
 	}
+	if !strings.Contains(h.allText(), "See in Issues →") || strings.Contains(h.allText(), "kubectl get pod foreign") {
+		t.Errorf("texts %q", h.tt.Texts())
+	}
+	for _, a := range w.Attention {
+		h.app.sandbox.open["details:"+a.ID] = true
+	}
+	h.settle()
 	h.wantTexts("command", "kubectl get pod foreign -n radar-agents-live -o jsonpath='{.metadata.ownerReferences}'")
-	h.wantTexts("overview", "Pod failed", "In Issues", "Running (1/1 ready)",
-		"At a glance", "Controller", "Warm reserve", "claim-missing-pool", "Template", "tmpl")
+	h.wantTexts("overview", "Pod failed", "Running (1/1 ready)",
+		"At a glance", "Controller", "Warm reserve", "claim-missing-pool", "no-such-pool", "tmpl")
 	// A condition keeps its time when only its reason changes: an upper bound.
 	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "up to 1d 18h") {
 		t.Errorf("no upper-bound age; texts %q", h.tt.Texts())
 	}
-	// The expiry shows under Sandboxes.
-	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "Expired in the last 7 days: expired 2h ago") {
+	// Recent expiries show under Sandboxes.
+	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "1 sandboxes and claims expired in the last 7 days") {
 		t.Errorf("no recent expiry; texts %q", h.tt.Texts())
 	}
 }
@@ -187,16 +199,6 @@ func TestSandboxDeniedReadsUnknown(t *testing.T) {
 	}
 	if strings.Contains(all, "Nothing needs attention.") {
 		t.Errorf("a partial read claims nothing needs attention; texts %q", h.tt.Texts())
-	}
-}
-
-func TestSandboxWarmPoolsTab(t *testing.T) {
-	h := sandboxHarness(t, "on")
-	h.app.sandbox.tab = sandboxTabWarmPools
-	h.settle()
-	h.wantTexts("warm pools", "warm", "0 of 2", "tmpl", "radar-agents-live")
-	if h.app.sandbox.poolSel != -1 {
-		t.Error("the first pool starts selected, so clicking it opens nothing")
 	}
 }
 

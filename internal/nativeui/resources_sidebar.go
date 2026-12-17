@@ -17,15 +17,12 @@ type workspaceLink struct {
 	icon        func() *ui.SVG
 	categories  []string // the categories it claims
 	installed   func(*App) bool
-	nav         func(*App) workspaceNav
 }
 
 var integrations = []workspaceLink{
-	{pageSandbox, "Agent Sandbox", lucide.Boxes, nil, (*App).sandboxInstalled, (*App).sandboxNav},
-	{pageSubstrate, "Agent Substrate", lucide.Bot, nil, (*App).substrateInstalled, (*App).substrateNav},
-	{pageCNPG, "CloudNativePG", lucide.Database, []string{"CloudNativePG"}, (*App).cnpgInstalled, (*App).cnpgNav},
-	{pageKagent, "kagent", lucide.Bot, []string{"Agents"}, (*App).kagentInstalled, (*App).kagentNav},
-	{pageVelero, "Velero", lucide.Archive, []string{"Velero"}, (*App).veleroInstalled, (*App).veleroNav},
+	{sbScreenAgents, sbScreenAgentsLabel, lucide.Bot, []string{sbScreenAgentsLabel}, (*App).sbScreenAgentsInstalled},
+	{pageCNPG, "CloudNativePG", lucide.Database, []string{"CloudNativePG"}, (*App).cnpgInstalled},
+	{pageVelero, "Velero", lucide.Archive, []string{"Velero"}, (*App).veleroInstalled},
 }
 
 const (
@@ -110,6 +107,8 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 		case pageCNPG:
 			screens, kinds := a.pgScreenNavShown(filter)
 			match = len(screens)+len(kinds) > 0
+		case sbScreenAgents:
+			match = a.sbScreenAgentsShown(filter)
 		case pageVelero:
 			tabs, kinds := a.vlScreenNavShown(filter)
 			match = len(tabs)+len(kinds) > 0
@@ -127,15 +126,16 @@ func (a *App) kindsNav(c *ui.Context, p *palette) {
 						ui.Column(c.Key("int:" + in.page)).Gap(2).MinWidth(0).Children(func() { a.pgScreenNav(c, p, filter) })
 						continue
 					}
+					if in.page == sbScreenAgents {
+						ui.Column(c.Key("int:" + in.page)).Gap(2).MinWidth(0).Children(func() { a.sbScreenNav(c, p, filter) })
+						continue
+					}
 					if in.page == pageVelero {
 						ui.Column(c.Key("int:" + in.page)).Gap(2).MinWidth(0).Children(func() { a.vlScreenNav(c, p, filter) })
 						continue
 					}
 					if a.navRow(c.Key("int:"+in.page), p, in.icon(), in.label, a.page == in.page, false, func() {}) {
 						a.setKind(in.page)
-					}
-					if a.page == in.page && in.nav != nil {
-						a.workspaceSubs(c.Key("subs:"+in.page), p, in.nav(a))
 					}
 				}
 			})
@@ -242,7 +242,7 @@ func (a *App) categoryHeader(c *ui.Context, p *palette, title string, count int,
 
 // kindRow is one kind: its icon, its name and its count.
 func (a *App) kindRow(c *ui.Context, p *palette, it KindItem) {
-	selected := a.page == "" && it.ID() == a.item.ID() || a.vlScreenListed(it)
+	selected := a.page == "" && it.ID() == a.item.ID() || a.vlScreenListed(it) || a.sbScreenListed(it)
 	n, known := a.kindCount(it)
 	if a.navRow(c, p, kindIcon(it.Kind, it.Group), it.Kind, selected, true, func() {
 		label := "–"
@@ -340,26 +340,4 @@ func countPill(c *ui.Context, p *palette, label string, selected, muted bool) {
 	}
 	ui.Text(c, label).Font(fontMono).FontSize(12).TextColor(fg).Background(bg).Radius(4).
 		MinWidth(countPillWidth).Padding(2, 4).TextAlign(ui.Center).Shrink(0)
-}
-
-// workspaceSubs lists the open workspace's screens under its row.
-func (a *App) workspaceSubs(c *ui.Context, p *palette, n workspaceNav) {
-	ui.Column(c).Gap(2).Children(func() {
-		for i, label := range n.items {
-			on := i == n.current
-			b := ui.ButtonBase(c.Key(label)).Label(label).Row().Padding(6, 10, 6, 38).Radius(8).Justify(ui.Start).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			switch {
-			case on:
-				b.Background(p.SelectionStrong)
-			case b.Hovered():
-				b.Background(p.Elevated)
-			}
-			b.Children(func() {
-				ui.Text(c, label).FontSize(14).FontWeight(cond(on, 500, 400)).TextColor(cond(on, p.Text, p.Text2)).SingleLine()
-			})
-			if b.Clicked() {
-				n.pick(i)
-			}
-		}
-	})
 }

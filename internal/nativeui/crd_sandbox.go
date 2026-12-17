@@ -13,9 +13,9 @@ import (
 // the rules their workspaces and Radar's issues read it by.
 
 var agentRuntimeKinds = map[string]kindView{
-	"agents.x-k8s.io/sandboxes":                   {status: sandboxKindStatus, cells: sandboxKindCells, sections: sandboxKindSections, ownConditions: true},
-	"extensions.agents.x-k8s.io/sandboxclaims":    {status: sandboxKindStatus, cells: sandboxClaimCells, sections: sandboxKindSections, ownConditions: true},
-	"extensions.agents.x-k8s.io/sandboxwarmpools": {status: sandboxPoolStatus, cells: sandboxPoolCells, sections: sandboxPoolSections},
+	"agents.x-k8s.io/sandboxes":                   {status: sandboxKindStatus, cells: sandboxKindCells, sections: sandboxObjectSections, ownConditions: true},
+	"extensions.agents.x-k8s.io/sandboxclaims":    {status: sandboxKindStatus, cells: sandboxClaimCells, sections: sandboxObjectSections, ownConditions: true},
+	"extensions.agents.x-k8s.io/sandboxwarmpools": {status: sandboxPoolStatus, cells: sandboxPoolCells, sections: sandboxObjectSections, ownConditions: true},
 	"ate.dev/workerpools":                         {status: workerPoolKindStatus, cells: workerPoolKindCells, sections: workerPoolKindSections},
 }
 
@@ -52,26 +52,14 @@ func sandboxClaimCells(obj map[string]any, r *Row, now time.Time) {
 	r.cells["expires"] = sandboxExpires(obj, now)
 }
 
-// sandboxKindSections keeps the generic overview from calling a suspended
-// sandbox failed while its badge says Suspended.
-func sandboxKindSections(obj map[string]any, _ time.Time) []Section {
-	v := health.AgentSandbox(bkUnstructured(obj))
-	message := ""
-	if v.Level != health.LevelHealthy {
-		message = strings.TrimSpace(firstNonEmpty(v.Message, str(conditionOf(obj, "Ready"), "message")))
+// sandboxObjectSections leave the state and the conditions to the object's own
+// tabs, which put them in plain words.
+func sandboxObjectSections(obj map[string]any, _ time.Time) []Section {
+	out := genericSections(obj)
+	if len(out) > 0 && out[0].Alert != nil {
+		out = out[1:]
 	}
-	sandbox := str(obj, "kind") == "Sandbox"
-	return append(bkGeneric(obj, levelTone(v.Level), v.Reason, message), bkConditions(list(obj, "status", "conditions"), func(c map[string]any) (Tone, bool) {
-		switch typ, state := str(c, "type"), str(c, "status"); {
-		case state != "True" && state != "False":
-			return ToneNeutral, true
-		case sandbox && typ == "Suspended":
-			return cond(state == "False" && str(c, "reason") == "PodNotOwned", ToneDegraded, ToneNeutral), true
-		case typ == "Ready" && state == "False" && v.Level != health.LevelHealthy:
-			return levelTone(v.Level), true
-		}
-		return ToneNeutral, false
-	})...)
+	return out
 }
 
 func sandboxPoolStatus(obj map[string]any) (string, Tone) {
@@ -87,11 +75,6 @@ func sandboxPoolCells(obj map[string]any, r *Row, _ time.Time) {
 	r.cells[colStatus] = badgeCell(sandboxPoolStatus(obj))
 	r.cells["warmReady"] = plainCell(firstNonEmpty(ready, "?") + "/" + firstNonEmpty(want, "?")).sortNum(float64(n64(obj, "status", "readyReplicas")))
 	r.cells["template"] = plainCell(agentsandbox.WarmPoolTemplate(bkUnstructured(obj)))
-}
-
-func sandboxPoolSections(obj map[string]any, _ time.Time) []Section {
-	text, tone := sandboxPoolStatus(obj)
-	return bkGeneric(obj, tone, text, "")
 }
 
 // --- Agent Substrate ---

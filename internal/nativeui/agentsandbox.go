@@ -3,12 +3,10 @@ package nativeui
 import (
 	"context"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/skyhook-io/radar/internal/integration"
 	"github.com/skyhook-io/radar/pkg/agentsandbox"
 	"github.com/skyhook-io/radar/pkg/health"
@@ -20,13 +18,22 @@ const (
 	sandboxGroup    = "agents.x-k8s.io"
 	sandboxExtGroup = "extensions.agents.x-k8s.io"
 
-	sandboxTabOverview  = "Overview"
-	sandboxTabWarmPools = "Warm pools"
-
 	// sandboxAttentionShown rows show before the rest fold; the server
 	// orders them worst first.
 	sandboxAttentionShown = 8
+
+	sandboxInterval = 30 * time.Second
 )
+
+// The workspace's screens, in the order the sidebar lists them.
+const (
+	sandboxTabOverview = iota
+	sandboxTabSandboxes
+	sandboxTabClaims
+	sandboxTabWarmPools
+)
+
+var sandboxTabs = []string{"Overview", "Sandboxes", "Claims", "Warm pools"}
 
 // sandboxWorkspace is GET /api/agentsandbox/workspace: the Overview and
 // Needs attention, computed from what the caller can read in the namespaces
@@ -46,28 +53,14 @@ func (c *Client) AgentSandboxWorkspace(ctx context.Context, namespaces []string)
 	return out, err
 }
 
-type sandboxView struct {
-	tab     string
-	ws      loaded[sandboxWorkspace]
-	showAll bool
-
-	poolSel   int
-	poolTable ui.ListState
-	scroll    ui.ScrollState
-}
-
-func newSandboxView() *sandboxView {
-	return &sandboxView{tab: sandboxTabOverview, poolSel: -1}
-}
-
+// sandboxInstalled says the cluster serves any of Agent Sandbox's kinds.
 func (a *App) sandboxInstalled() bool {
-	_, ok := a.catalog.ForRef("Sandbox", sandboxGroup)
-	return ok
-}
-
-func (a *App) loadSandbox() {
-	ns := a.selectedNamespaces()
-	load(a, &a.sandbox.ws, func(ctx context.Context) (sandboxWorkspace, error) { return a.client.AgentSandboxWorkspace(ctx, ns) })
+	for kind, group := range map[string]string{"Sandbox": sandboxGroup, "SandboxClaim": sandboxExtGroup, "SandboxWarmPool": sandboxExtGroup, "SandboxTemplate": sandboxExtGroup} {
+		if _, ok := a.catalog.ForRef(kind, group); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // showKindList opens the list of one kind, as the sidebar would.
@@ -93,15 +86,15 @@ var sandboxKindLabel = map[string]string{
 
 // sandboxLeftOut is what a kind the summary could not read at all reads as:
 // unknown with the reason, never none.
-func sandboxLeftOut(w sandboxWorkspace, key string) (string, Tone) {
+func sandboxLeftOut(w *sandboxWorkspace, key string) (string, health.Level) {
 	cov := w.Coverage[key]
 	switch cov.State {
 	case integration.KindCoverageNotInstalled:
-		return "Not installed", ToneNeutral
+		return "Not installed", health.LevelNeutral
 	case integration.KindCoverageDenied:
-		return "Unknown — no access (missing " + sandboxKindPermission[key] + ")", ToneNeutral
+		return "Unknown — no access (missing " + sandboxKindPermission[key] + ")", health.LevelUnknown
 	}
-	return "Unknown — " + strings.ToLower(coverageGap(cov, sandboxKindLabel[key], "")), ToneNeutral
+	return "Unknown — " + coverageLabel(covOf(w.Coverage, key)), health.LevelUnknown
 }
 
 var sandboxControllerUnread = map[string]string{
@@ -116,43 +109,43 @@ var sandboxControllerUnread = map[string]string{
 
 // sandboxController reads the controller Deployment; unknown says why, and
 // a Deployment under another name is not found, never stopped.
-func sandboxController(c agentsandbox.Controller, now time.Time) (text string, tone Tone, unknown bool) {
+func sandboxController(c agentsandbox.Controller, now time.Time) (text string, level health.Level, unknown bool) {
 	held := func(s string) string {
 		if c.Since != nil && now.After(*c.Since) {
-			return s + " for " + shortDuration(now.Sub(*c.Since))
+			return s + " for " + sandboxSpan(now.Sub(*c.Since))
 		}
 		return s
 	}
 	switch c.State {
 	case agentsandbox.ControllerRunning:
 		if c.Ready != nil && c.Desired != nil {
-			return fmt.Sprintf("Running (%d/%d ready)", *c.Ready, *c.Desired), ToneHealthy, false
+			return fmt.Sprintf("Running (%d/%d ready)", *c.Ready, *c.Desired), health.LevelHealthy, false
 		}
-		return "Running", ToneHealthy, false
+		return "Running", health.LevelHealthy, false
 	case agentsandbox.ControllerNotReady:
-		return held("Not ready"), ToneUnhealthy, false
+		return held("Not ready"), health.LevelUnhealthy, false
 	case agentsandbox.ControllerScaledToZero:
-		return held("Scaled to zero"), ToneUnhealthy, false
+		return held("Scaled to zero"), health.LevelUnhealthy, false
 	case agentsandbox.ControllerNotInstalled:
-		return "Not installed", ToneNeutral, false
+		return "Not installed", health.LevelNeutral, false
 	case agentsandbox.ControllerNotFound:
-		return "Unknown — not found as " + c.Namespace + "/" + c.Name, ToneNeutral, true
+		return "Unknown — not found as " + c.Namespace + "/" + c.Name, health.LevelUnknown, true
 	}
 	if c.Code == "user_forbidden" {
-		return "Unknown — no access (missing get deployments in namespace " + c.Namespace + ")", ToneNeutral, true
+		return "Unknown — no access (missing get deployments in namespace " + c.Namespace + ")", health.LevelUnknown, true
 	}
 	why := "not read"
 	if s, ok := sandboxControllerUnread[string(c.Code)]; ok {
 		why = s
 	} else if c.Code != "" {
-		why = string(c.Code)
+		why = gapReason(c.Code)
 	}
-	return "Unknown — " + why, ToneNeutral, true
+	return "Unknown — " + why, health.LevelUnknown, true
 }
 
 // sandboxCoverageGaps names each kind the summary read only in part, and the
 // controller when it could not be read.
-func sandboxCoverageGaps(w sandboxWorkspace) []string {
+func sandboxCoverageGaps(w *sandboxWorkspace) []string {
 	var gaps []string
 	for _, k := range []string{"sandboxes", "claims", "warmPools", "templates"} {
 		cov, ok := w.Coverage[k]
@@ -165,7 +158,7 @@ func sandboxCoverageGaps(w sandboxWorkspace) []string {
 		case integration.KindCoverageDenied:
 			gaps = append(gaps, sandboxKindLabel[k]+" (no access — missing "+sandboxKindPermission[k]+")")
 		default:
-			gaps = append(gaps, sandboxKindLabel[k]+" ("+strings.ToLower(coverageGap(cov, sandboxKindLabel[k], ""))+")")
+			gaps = append(gaps, sandboxKindLabel[k]+" ("+coverageLabel(&cov)+")")
 		}
 	}
 	if text, _, unknown := sandboxController(w.Controller, time.Now()); unknown {
@@ -185,24 +178,34 @@ func bounded(lowerBound bool, n int) string {
 // came from.
 type sandboxFact struct {
 	label, value, source string
-	tone                 Tone
-	kind, group          string
+	level                health.Level
+	link                 string // what its link reads; empty for none
 }
 
-func sandboxFacts(w sandboxWorkspace, now time.Time) []sandboxFact {
-	ctrl, tone, _ := sandboxController(w.Controller, now)
+func sandboxFacts(w *sandboxWorkspace, now time.Time) []sandboxFact {
+	ctrl, level, _ := sandboxController(w.Controller, now)
 	src := "Deployment " + w.Controller.Namespace + "/" + w.Controller.Name + " · cluster-level check, outside namespace filter"
 	if w.Controller.State == agentsandbox.ControllerNotInstalled {
 		src = "No Agent Sandbox CRDs served"
 	}
-	facts := []sandboxFact{{label: "Controller", value: ctrl, tone: tone, source: src}}
+	facts := []sandboxFact{{label: "Controller", value: ctrl, level: level, source: src}}
+	switch w.Controller.State {
+	case agentsandbox.ControllerRunning, agentsandbox.ControllerNotReady, agentsandbox.ControllerScaledToZero:
+		facts[0].link = "Deployment"
+	}
+	none := func(lowerBound bool) (string, health.Level) {
+		if lowerBound {
+			return "None Radar can read", health.LevelUnknown
+		}
+		return "None", health.LevelNeutral
+	}
 
-	sb := sandboxFact{label: "Sandboxes", source: sandboxGroup, kind: "Sandbox", group: sandboxGroup}
+	sb := sandboxFact{label: "Sandboxes", source: sandboxGroup, link: "Sandboxes"}
 	switch s := w.Counts.Sandboxes; {
 	case s == nil:
-		sb.value, sb.tone = sandboxLeftOut(w, "sandboxes")
+		sb.value, sb.level = sandboxLeftOut(w, "sandboxes")
 	case s.Total == 0:
-		sb.value = map[bool]string{true: "None Radar can read", false: "None"}[s.LowerBound]
+		sb.value, sb.level = none(s.LowerBound)
 	default:
 		lb := s.LowerBound
 		var problems, others []string
@@ -241,34 +244,40 @@ func sandboxFacts(w sandboxWorkspace, now time.Time) []sandboxFact {
 		}
 		switch {
 		case s.Failed > 0:
-			sb.tone = ToneUnhealthy
-		case s.SuspensionBlocked > 0 || s.Unschedulable > 0 || s.Starting > 0 || s.Unknown > 0:
-			sb.tone = ToneDegraded
-		case !lb && s.Running > 0:
-			sb.tone = ToneHealthy
+			sb.level = health.LevelUnhealthy
+		case s.SuspensionBlocked > 0 || s.Unschedulable > 0:
+			sb.level = sandboxAlert
+		case s.Starting > 0 || s.Unknown > 0:
+			sb.level = health.LevelDegraded
+		case lb:
+			sb.level = health.LevelUnknown
+		case s.Running > 0:
+			sb.level = health.LevelHealthy
+		default:
+			sb.level = health.LevelNeutral
 		}
 		sb.source = strings.Join(append(append([]string{bounded(lb, s.Total) + " total"}, sub...), sandboxGroup), " · ")
 	}
 	facts = append(facts, sb)
 
-	cl := sandboxFact{label: "Claims", source: sandboxExtGroup, kind: "SandboxClaim", group: sandboxExtGroup}
+	cl := sandboxFact{label: "Claims", source: sandboxExtGroup, link: "Claims"}
 	switch c := w.Counts.Claims; {
 	case c == nil:
-		cl.value, cl.tone = sandboxLeftOut(w, "claims")
+		cl.value, cl.level = sandboxLeftOut(w, "claims")
 	case c.Total == 0:
-		cl.value = map[bool]string{true: "None Radar can read", false: "None"}[c.LowerBound]
+		cl.value, cl.level = none(c.LowerBound)
 	default:
 		lb := c.LowerBound
 		switch {
 		case c.Waiting > 0:
-			cl.value, cl.tone = bounded(lb, c.Waiting)+" waiting · "+bounded(lb, c.Bound)+" bound", ToneDegraded
+			cl.value, cl.level = bounded(lb, c.Waiting)+" waiting · "+bounded(lb, c.Bound)+" bound", health.LevelDegraded
 		case c.Bound > 0:
-			cl.value = bounded(lb, c.Bound) + " bound"
-			if !lb {
-				cl.tone = ToneHealthy
-			}
+			cl.value, cl.level = bounded(lb, c.Bound)+" bound", health.LevelHealthy
 		default:
-			cl.value = bounded(lb, c.Expired) + " expired"
+			cl.value, cl.level = bounded(lb, c.Expired)+" expired", health.LevelNeutral
+		}
+		if lb && c.Waiting == 0 {
+			cl.level = health.LevelUnknown
 		}
 		src := []string{bounded(lb, c.Total) + " total"}
 		if c.Expired > 0 && (c.Waiting > 0 || c.Bound > 0) {
@@ -278,12 +287,12 @@ func sandboxFacts(w sandboxWorkspace, now time.Time) []sandboxFact {
 	}
 	facts = append(facts, cl)
 
-	wp := sandboxFact{label: "Warm reserve", source: sandboxExtGroup, kind: "SandboxWarmPool", group: sandboxExtGroup}
+	wp := sandboxFact{label: "Warm reserve", source: sandboxExtGroup, link: "Warm pools"}
 	switch p := w.Counts.WarmPools; {
 	case p == nil:
-		wp.value, wp.tone = sandboxLeftOut(w, "warmPools")
+		wp.value, wp.level = sandboxLeftOut(w, "warmPools")
 	case p.Total == 0:
-		wp.value = map[bool]string{true: "None Radar can read", false: "None"}[p.LowerBound]
+		wp.value, wp.level = none(p.LowerBound)
 	default:
 		readyLB, desiredLB := p.LowerBound || p.ReadyLowerBound, p.LowerBound || p.DesiredLowerBound
 		ready, target := bounded(readyLB, int(p.Ready)), bounded(desiredLB, int(p.Desired))
@@ -312,104 +321,39 @@ func sandboxFacts(w sandboxWorkspace, now time.Time) []sandboxFact {
 		}
 		switch {
 		case top != nil:
-			wp.tone = sandboxSeverityTone(top.Severity)
+			wp.level = sandboxSeverityLevel(top.Severity)
 			cause = top.Subject.Name + ": " + strings.ToLower(top.Title)
+			if plain, _ := sandboxSchedulerReason(top); plain != "" {
+				cause = top.Subject.Name + ": can’t schedule (" + strings.ToLower(plain) + ")"
+			}
 		case readyLB || desiredLB:
+			wp.level = health.LevelUnknown
 		case p.Ready >= p.Desired:
-			wp.tone = ToneHealthy
+			wp.level = health.LevelHealthy
 		default:
-			wp.tone = ToneDegraded
+			wp.level = health.LevelDegraded
 		}
 		wp.source = cause + " · " + sandboxExtGroup
 	}
 	return append(facts, wp)
 }
 
-func sandboxSeverityTone(s agentsandbox.Severity) Tone {
-	if s == agentsandbox.SeverityCritical {
-		return ToneUnhealthy
-	}
-	return ToneDegraded
-}
-
-// sandboxAge is how long a row's state has lasted. since is the latest
-// condition transition Radar can see, and Kubernetes keeps that time when
-// only the reason changes, so the state began no earlier: an upper bound,
-// rounded up. The controller's Available flip is exact.
-func sandboxAge(a agentsandbox.Attention, now time.Time) (text, tip string) {
-	if a.Since == nil || !now.After(*a.Since) {
-		return "", ""
-	}
-	d := now.Sub(*a.Since)
-	if a.Rule == agentsandbox.RuleControllerNotRunning {
-		return shortDuration(d), "Not running for " + shortDuration(d) + ", since its Available condition turned False."
-	}
-	up := ceilingDuration(d)
-	return "up to " + up, "Began up to " + up + " ago. Radar sees when the condition last changed; Kubernetes keeps that time when only the reason changes, so this state may have begun later."
-}
-
-// ceilingDuration rounds a duration up to its unit, since it is shown as
-// an upper bound: 90 minutes is "1h 30m", a day and a bit is "1d 2h".
-func ceilingDuration(d time.Duration) string {
-	up := func(unit time.Duration) time.Duration {
-		return time.Duration(math.Ceil(float64(d)/float64(unit))) * unit
-	}
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(up(time.Second).Seconds()))
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(up(time.Minute).Minutes()))
-	case d < 24*time.Hour:
-		r := up(time.Minute)
-		h, m := int(r.Hours()), int(r.Minutes())%60
-		if m == 0 {
-			return fmt.Sprintf("%dh", h)
-		}
-		return fmt.Sprintf("%dh %dm", h, m)
-	}
-	r := up(time.Hour)
-	days, h := int(r.Hours())/24, int(r.Hours())%24
-	if h == 0 {
-		return fmt.Sprintf("%dd", days)
-	}
-	return fmt.Sprintf("%dd %dh", days, h)
-}
-
-// sandboxDetail is Radar's reading, then for a slow state that it is an
-// advisory Radar's Issues do not raise yet.
-func sandboxDetail(a agentsandbox.Attention) string {
-	var parts []string
-	if a.Caveat != "" {
-		parts = append(parts, a.Caveat)
-	}
-	if a.Reading != "" {
-		parts = append(parts, a.Reading)
-	}
-	if a.Rule == agentsandbox.RuleSlow {
-		parts = append(parts, "Radar’s Issues raise it after 30 minutes.")
-	}
-	return strings.Join(parts, " ")
-}
-
-// sandboxImpact is what the row means for the objects around it.
-func sandboxImpact(a agentsandbox.Attention) string {
+// sandboxImpact is what a row means for the objects around it.
+func sandboxImpact(a agentsandbox.Attention) []pgHARun {
 	if a.Rule == agentsandbox.RuleControllerNotRunning && a.Related != nil {
-		return strings.TrimSuffix(a.Related.Lead, ":")
+		return []pgHARun{pgFaint(strings.TrimSuffix(a.Related.Lead, ":"))}
 	}
 	if w := a.WaitingClaims; w != nil && w.Count != nil {
 		if *w.Count == 0 {
-			return "No unbound claim in progress uses it."
+			return []pgHARun{pgFaint("no unbound claim in progress uses it")}
 		}
-		pre := ""
-		if w.LowerBound {
-			pre = "At least "
-		}
-		return sentence(pre + plural(*w.Count, "unbound claim in progress uses", "unbound claims in progress use") + " this pool")
+		return []pgHARun{pgFaint(cond(w.LowerBound, "at least ", "") +
+			plural(*w.Count, "unbound claim in progress uses", "unbound claims in progress use") + " this pool")}
 	}
 	if a.EmptyPool != nil {
-		return "Its warm pool " + a.EmptyPool.Name + " has no sandbox ready."
+		return []pgHARun{pgFaint("its warm pool "), sbScreenTo(*a.EmptyPool), pgFaint(" has no sandbox ready")}
 	}
-	return ""
+	return nil
 }
 
 func sandboxRefKey(r agentsandbox.Ref) string { return r.Kind + "/" + r.Namespace + "/" + r.Name }
@@ -453,18 +397,6 @@ func sandboxRelationLabel(r agentsandbox.Relation) string {
 		return "Sandbox"
 	}
 	return r.Role
-}
-
-func sandboxLevelTone(l health.Level) Tone {
-	switch l {
-	case health.LevelHealthy:
-		return ToneHealthy
-	case health.LevelDegraded:
-		return ToneDegraded
-	case health.LevelUnhealthy:
-		return ToneUnhealthy
-	}
-	return ToneNeutral
 }
 
 func sandboxFoldedSummary(rows []agentsandbox.Attention) string {

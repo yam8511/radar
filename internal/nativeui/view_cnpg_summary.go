@@ -66,40 +66,43 @@ func (a *App) cnpgClusterOverview(c *ui.Context, p *palette, d *detailState) {
 
 // pgHAConditions are the operator's own conditions, folded.
 func (a *App) pgHAConditions(c *ui.Context, p *palette, d *detailState) {
-	conds := list(d.read.Resource, "status", "conditions")
 	cnpgCard(c, p, "", nil, func() {
-		summary := "No conditions reported"
-		if len(conds) > 0 {
-			summary = fmt.Sprintf("%d reported · status.conditions", len(conds))
+		a.pgHAConditionsFold(c, p, d, "cnpg-conditions", "Operator conditions", "The operator has not reported status.conditions.", list(d.read.Resource, "status", "conditions"))
+	})
+}
+
+func (a *App) pgHAConditionsFold(c *ui.Context, p *palette, d *detailState, key, title, empty string, conds []map[string]any) {
+	summary := "No conditions reported"
+	if len(conds) > 0 {
+		summary = fmt.Sprintf("%d reported · status.conditions", len(conds))
+	}
+	a.pgHAFold(c, p, d, key, title, summary, false, func() {
+		if len(conds) == 0 {
+			small(c, empty, p.Text3)
+			return
 		}
-		a.pgHAFold(c, p, d, "cnpg-conditions", "Operator conditions", summary, false, func() {
-			if len(conds) == 0 {
-				small(c, "The operator has not reported status.conditions.", p.Text3)
-				return
-			}
-			for i, x := range conds {
-				ui.Row(c.Key(i)).Gap(16).AlignItems(ui.Start).MinWidth(0).Children(func() {
-					ui.Row(c).Width(240).Shrink(0).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-						small(c, str(x, "type"), p.Text3).FontSize(13)
-						webBadge(c, orDefault(str(x, "status"), "Unknown"), ToneNeutral)
-					})
-					ui.Column(c).Gap(2).Grow(1).Basis(0).MinWidth(0).Children(func() {
-						last := pgFaint("Not reported")
-						if t := parseTime(str(x, "lastTransitionTime")); !t.IsZero() {
-							last = pgHARun{Text: ago(t), Shade: shadeFaint, Tip: str(x, "lastTransitionTime")}
-						}
-						for j, l := range []pgHALine{
-							pgLine(pgDim("Reason: " + orDefault(str(x, "reason"), "Not reported"))),
-							pgLine(pgDim(orDefault(str(x, "message"), "No message reported"))),
-							pgLine(pgFaint("Last transition: "), last),
-						} {
-							l.Small = true
-							a.pgHADrawLine(c.Key(j), p, l)
-						}
-					})
+		for i, x := range conds {
+			ui.Row(c.Key(i)).Gap(16).AlignItems(ui.Start).MinWidth(0).Children(func() {
+				ui.Row(c).Width(240).Shrink(0).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+					small(c, str(x, "type"), p.Text3).FontSize(13)
+					webBadge(c, orDefault(str(x, "status"), "Unknown"), ToneNeutral)
 				})
-			}
-		})
+				ui.Column(c).Gap(2).Grow(1).Basis(0).MinWidth(0).Children(func() {
+					last := pgFaint("Not reported")
+					if t := parseTime(str(x, "lastTransitionTime")); !t.IsZero() {
+						last = pgHARun{Text: ago(t), Shade: shadeFaint, Tip: str(x, "lastTransitionTime")}
+					}
+					for j, l := range []pgHALine{
+						pgLine(pgDim("Reason: " + orDefault(str(x, "reason"), "Not reported"))),
+						pgLine(pgDim(orDefault(str(x, "message"), "No message reported"))),
+						pgLine(pgFaint("Last transition: "), last),
+					} {
+						l.Small = true
+						a.pgHADrawLine(c.Key(j), p, l)
+					}
+				})
+			})
+		}
 	})
 }
 

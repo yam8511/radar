@@ -23,6 +23,7 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 	ui.Column(c.Key("object:" + d.key())).Fill().Background(p.Base).Children(func() {
 		a.pollCNPGObject(c, d)
 		a.pollVeleroObject(c, d)
+		a.pollSandboxObject(c, d)
 		if isCNPGCluster(d.item) && d.cnpg != nil {
 			ui.Column(c.Key("cnpg-top")).Shrink(0).PaddingX(16).Children(func() {
 				a.cnpgOperatorBanner(c, p, &d.cnpg.cnpgSource, []string{d.namespace})
@@ -72,6 +73,10 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 			a.veleroObjectOverview(c, tk, p, d)
 			return
 		}
+		if isSandboxObject(d.item) {
+			a.sandboxObjectOverview(c, tk, p, d)
+			return
+		}
 		a.overviewTab(c, tk, d)
 	case tabSpec:
 		a.specTab(c, tk, d)
@@ -107,6 +112,9 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 		if isCNPG(d.item) {
 			a.cnpgCrumb(c, p, d)
 		}
+		if isSandboxObject(d.item) {
+			a.sandboxCrumb(c, p, d)
+		}
 		if isVeleroDetail(d.item) {
 			a.veleroCrumb(c, p, d)
 		} else if !cnpgNamesake(d.item) {
@@ -125,8 +133,7 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 			if isCNPGCluster(d.item) {
 				a.cnpgHeaderFacts(c, p, d)
 			} else {
-				status, tone, tip := a.headerStatus(d)
-				ui.Row(c.Key("status")).Shrink(0).Tooltip(tip).Children(func() { statusTag(c, status, tone) })
+				a.statusBadge(c, d)
 			}
 			shutdownBadge(c, d.read.Resource)
 			a.compareLauncher(c, d)
@@ -316,6 +323,10 @@ func (a *App) objectScroll(c *ui.Context, body func()) {
 func (a *App) specTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	if isVeleroDetail(d.item) {
 		a.veleroSpecTab(c, d)
+		return
+	}
+	if isSandboxObject(d.item) {
+		a.sandboxSpecTab(c, d)
 		return
 	}
 	a.objectScroll(c, func() {

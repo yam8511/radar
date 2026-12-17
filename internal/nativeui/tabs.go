@@ -21,7 +21,7 @@ const (
 func tabsFor(item KindItem) []string {
 	kind := item.Kind
 	tabs := []string{tabOverview, tabRelated, tabEvents}
-	if isCNPG(item) || isVeleroDetail(item) {
+	if isCNPG(item) || isVeleroDetail(item) || isSandboxObject(item) {
 		tabs = slices.Insert(tabs, 1, tabSpec)
 	}
 	if hasLogs(kind) || runsParent(item) {

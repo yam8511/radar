@@ -17,6 +17,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 	d := a.detail
 	ui.Column(c).Fill().Background(tk.BgContainer).Children(func() {
 		a.pollVeleroObject(c, d)
+		a.pollSandboxObject(c, d)
 		a.detailHeader(c, tk, d)
 		if a.detail != d || d.full {
 			return // closed from the header
@@ -25,6 +26,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		a.dockActions(c, d)
 		a.cnpgActionStrip(c, a.pal(), d)
 		a.veleroActionStrip(c, a.pal(), d)
+		a.sandboxActionStrip(c, d)
 		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
@@ -62,6 +64,9 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return
 		case d.tab == tabOverview && isVeleroDetail(d.item):
 			a.veleroObjectOverview(c, tk, a.pal(), d)
+			return
+		case d.tab == tabOverview && isSandboxObject(d.item):
+			a.sandboxObjectOverview(c, tk, a.pal(), d)
 			return
 		case d.tab == tabSpec:
 			a.specTab(c, tk, d)
@@ -143,8 +148,7 @@ func (a *App) detailHeader(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			ui.Text(c, sub).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
 		})
 		if d.loaded && d.err == nil {
-			status, tone, tip := a.headerStatus(d)
-			ui.Row(c.Key("status")).Shrink(0).Tooltip(tip).Children(func() { statusTag(c, status, tone) })
+			a.statusBadge(c, d)
 		}
 		if d.loaded && d.err == nil {
 			a.compareLauncher(c, d)
