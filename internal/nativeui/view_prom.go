@@ -40,8 +40,13 @@ func (a *App) ensureProm(c *ui.Context, d *detailState) *promView {
 }
 
 func (a *App) metricsTab(c *ui.Context, _ *theme.Tokens, p *palette, d *detailState) {
+	if isSubPool(d.item) {
+		a.subPoolMetricsTab(c, p, d)
+		return
+	}
 	v := a.ensureProm(c, d)
 	a.objectScroll(c, func() {
+		a.subWorkerPodScope(c.Key("pod-scope"), p, d, "metrics")
 		if !a.promReady(c, p, d, v) {
 			return
 		}
@@ -63,6 +68,9 @@ func (a *App) metricsTab(c *ui.Context, _ *theme.Tokens, p *palette, d *detailSt
 		}
 		a.restartLane(c.Key("restarts"), p, d, v)
 		a.gpuStrip(c.Key("gpu"), p, d, v)
+		if d.item.Kind == "Node" && !d.item.CRD {
+			a.subPoolNodeCharts(c.Key("substrate"), p, d)
+		}
 	})
 }
 

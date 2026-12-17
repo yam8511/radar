@@ -81,29 +81,33 @@ func (a *App) pgHAConditionsFold(c *ui.Context, p *palette, d *detailState, key,
 			small(c, empty, p.Text3)
 			return
 		}
-		for i, x := range conds {
-			ui.Row(c.Key(i)).Gap(16).AlignItems(ui.Start).MinWidth(0).Children(func() {
-				ui.Row(c).Width(240).Shrink(0).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-					small(c, str(x, "type"), p.Text3).FontSize(13)
-					webBadge(c, orDefault(str(x, "status"), "Unknown"), ToneNeutral)
-				})
-				ui.Column(c).Gap(2).Grow(1).Basis(0).MinWidth(0).Children(func() {
-					last := pgFaint("Not reported")
-					if t := parseTime(str(x, "lastTransitionTime")); !t.IsZero() {
-						last = pgHARun{Text: ago(t), Shade: shadeFaint, Tip: str(x, "lastTransitionTime")}
-					}
-					for j, l := range []pgHALine{
-						pgLine(pgDim("Reason: " + orDefault(str(x, "reason"), "Not reported"))),
-						pgLine(pgDim(orDefault(str(x, "message"), "No message reported"))),
-						pgLine(pgFaint("Last transition: "), last),
-					} {
-						l.Small = true
-						a.pgHADrawLine(c.Key(j), p, l)
-					}
-				})
-			})
-		}
+		a.pgHAConditionRows(c, p, conds)
 	})
+}
+
+func (a *App) pgHAConditionRows(c *ui.Context, p *palette, conds []map[string]any) {
+	for i, x := range conds {
+		ui.Row(c.Key(i)).Gap(16).AlignItems(ui.Start).MinWidth(0).Children(func() {
+			ui.Row(c).Width(240).Shrink(0).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+				small(c, str(x, "type"), p.Text3).FontSize(13)
+				webBadge(c, orDefault(str(x, "status"), "Unknown"), ToneNeutral)
+			})
+			ui.Column(c).Gap(2).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				last := pgFaint("Not reported")
+				if t := parseTime(str(x, "lastTransitionTime")); !t.IsZero() {
+					last = pgHARun{Text: ago(t), Shade: shadeFaint, Tip: str(x, "lastTransitionTime")}
+				}
+				for j, l := range []pgHALine{
+					pgLine(pgDim("Reason: " + orDefault(str(x, "reason"), "Not reported"))),
+					pgLine(pgDim(orDefault(str(x, "message"), "No message reported"))),
+					pgLine(pgFaint("Last transition: "), last),
+				} {
+					l.Small = true
+					a.pgHADrawLine(c.Key(j), p, l)
+				}
+			})
+		})
+	}
 }
 
 // ---- Shared: problems and verdicts

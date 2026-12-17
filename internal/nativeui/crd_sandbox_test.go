@@ -11,8 +11,8 @@ func TestAgentRuntimeKinds(t *testing.T) {
 			status: "Warming", tone: ToneDegraded, cells: map[string]string{"warmReady": "0/3"}},
 		{name: "unresolved worker class", key: "ate.dev/workerpools",
 			obj:    `{"metadata":{"generation":2},"spec":{"replicas":2,"sandboxClasses":[{"name":"gvisor"}]},"status":{"sandboxClasses":[{"name":"gvisor","configRef":{"name":"old"},"pendingConfigRef":{"name":"new"},"conditions":[{"type":"Resolved","status":"False","reason":"NotFound","message":"no such config","observedGeneration":1}]}]}}`,
-			status: "NotFound", tone: ToneDegraded, cells: map[string]string{"workers": "0/2", "sandboxClass": "gvisor", "sandboxConfig": "old → new"}, shows: []string{"Reported for generation 1; the pool is now at generation 2. no such config"}},
+			status: "NotFound", tone: ToneDegraded, cells: map[string]string{"workers": "0/2", "sandboxClass": "gvisor", "sandboxConfig": "old → new"}, shows: []string{"!Reported for generation"}},
 		{name: "workers on their way", key: "ate.dev/workerpools", obj: `{"metadata":{"generation":1},"spec":{"replicas":2},"status":{"readyReplicas":1,"replicas":2,"selector":"a=b","sandboxClasses":[{"name":"g","conditions":[{"type":"Resolved","status":"True","observedGeneration":1}]}]}}`,
-			status: "Scaling", tone: ToneDegraded, cells: map[string]string{"workers": "1/2"}, shows: []string{"1 of 2 workers ready."}},
+			status: "Scaling", tone: ToneDegraded, cells: map[string]string{"workers": "1/2"}, shows: []string{"!1 of 2 workers ready."}},
 	})
 }

@@ -98,6 +98,16 @@ func (f *fakeAPI) serveSubstrate(w http.ResponseWriter, r *http.Request) {
 		write(substrateFixture(f.substrate))
 		return
 	}
+	switch p {
+	case "/api/substrate/status":
+		write(map[string]any{"installed": true, "canConfigure": true, "apiTier": substrateFixture(f.substrate).APITier,
+			"apiService": map[string]any{"namespace": "ate-system", "name": "api", "port": 443, "found": true}})
+		return
+	case "/api/substrate/connection":
+		write(map[string]any{"view": "local", "saved": true, "settings": map[string]any{"identity": "shared"},
+			"target": map[string]any{"context": "kind-demo", "inFileName": "dev", "source": "/home/me/kube configs/dev"}})
+		return
+	}
 	if f.substrate == "notConfigured" {
 		w.WriteHeader(http.StatusConflict)
 		write(map[string]string{"error": "No Substrate connection is saved for this context.", "code": "notConfigured"})
@@ -157,72 +167,8 @@ func substrateHarness(t *testing.T, state string) *harness {
 	h.settle()
 	h.app.showPage(pageSubstrate)
 	h.settle()
+	h.settle() // the page's reads start with its first frame
 	return h
 }
 
 func (h *harness) allText() string { return strings.Join(h.tt.Texts(), "\n") }
-
-func TestSubstrateOverview(t *testing.T) {
-	h := substrateHarness(t, "on")
-	if !h.app.substrateInstalled() {
-		t.Error("the sidebar hides Agent Substrate on a cluster that serves WorkerPools")
-	}
-	h.wantTexts("overview", "3 actors crashed", "memory limit", "No pool can run template gpu-coder", "Worker batch-7c9 is draining", "In progress",
-		"Their worker killed them for exceeding the memory limit.", "kubectl ate revert actor <name> -a <atespace>",
-		"kubectl ate update actor <name> -a <atespace> --template <new-template>",
-		"2 pools · 1 short of workers", "2 active · 1 draining", "5 of 20 actor slots used", "12 total, 3 crashed",
-		"4 templates · 1 golden snapshot failed · 1 with no pool", "Unavailable · no Substrate series", "2 of 3 checks ran", "team-a")
-	if strings.Contains(h.allText(), "Substrate keeps them crashed") {
-		t.Error("the Overview shows the whole reading; only its first sentence belongs there")
-	}
-	if !strings.Contains(h.allText(), "at least 12m") {
-		t.Errorf("no lower-bound age; texts %q", h.tt.Texts())
-	}
-}
-
-func TestSubstrateFindingOpensFilteredActors(t *testing.T) {
-	h := substrateHarness(t, "on")
-	h.tt.Click("View actors")
-	h.settle()
-	if h.app.substrate.tab != substrateTabActors {
-		t.Fatalf("tab %q", h.app.substrate.tab)
-	}
-	h.api.mu.Lock()
-	q := h.api.substrateQuery
-	h.api.mu.Unlock()
-	if !strings.Contains(q, "state=crashed") || !strings.Contains(q, "sort=attention") {
-		t.Errorf("actors query %q", q)
-	}
-	h.wantTexts("filtered actors", "build-1", "Memory limit", "state: crashed", "Clear filter", "1 actor · 9 running · 3 crashed")
-	if h.tt.HasText("chat-2") {
-		t.Error("the filter did not narrow the list")
-	}
-	if h.app.substrate.actorSel != -1 {
-		t.Error("a row starts selected")
-	}
-}
-
-func TestSubstrateWorkersAndTemplates(t *testing.T) {
-	h := substrateHarness(t, "on")
-	h.tt.Click(substrateTabWorkers)
-	h.settle()
-	h.wantTexts("workers", "batch-5d2", "4 of 10", "Terminating", "at least 10m", "1 active · 1 draining · 0 unavailable")
-	h.tt.Click(substrateTabTemplates)
-	h.settle()
-	h.wantTexts("templates", "coder", "Golden ready", "Golden blocked: no pool", "No pool matches", "12 actors · 2 need attention", "500m CPU · 512 MiB")
-}
-
-func TestSubstrateNotConfigured(t *testing.T) {
-	h := substrateHarness(t, "notConfigured")
-	h.wantTexts("not configured", "Settings → Agent Substrate", "Not connected", "2 Pods ready of 3 desired", "2 pools", "No check could run on this read.", "0 of 3 checks ran")
-	h.tt.Click(substrateTabActors)
-	h.settle()
-	h.wantTexts("actors without the API", "Substrate’s API was not read", "No Substrate connection is saved for this context.")
-}
-
-func TestSubstrateNotInstalled(t *testing.T) {
-	h := newHarness(t)
-	if h.app.substrateInstalled() {
-		t.Error("the sidebar would show Agent Substrate on a cluster without WorkerPools")
-	}
-}

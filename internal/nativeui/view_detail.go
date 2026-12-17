@@ -18,6 +18,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 	ui.Column(c).Fill().Background(tk.BgContainer).Children(func() {
 		a.pollVeleroObject(c, d)
 		a.pollSandboxObject(c, d)
+		a.pollSubstrateObject(c, d)
 		a.detailHeader(c, tk, d)
 		if a.detail != d || d.full {
 			return // closed from the header
@@ -27,6 +28,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		a.cnpgActionStrip(c, a.pal(), d)
 		a.veleroActionStrip(c, a.pal(), d)
 		a.sandboxActionStrip(c, d)
+		a.subPoolActionStrip(c, d)
 		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
@@ -68,6 +70,9 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		case d.tab == tabOverview && isSandboxObject(d.item):
 			a.sandboxObjectOverview(c, tk, a.pal(), d)
 			return
+		case d.tab == tabOverview && isSubPool(d.item):
+			a.subPoolOverview(c, tk, a.pal(), d)
+			return
 		case d.tab == tabSpec:
 			a.specTab(c, tk, d)
 			return
@@ -91,6 +96,7 @@ func (a *App) sharedTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			a.runLogsTab(c, tk, d)
 		} else if d.logs != nil {
 			d.logs.setPod(d.read.Resource)
+			a.subWorkerPodScope(c.Key("pod-scope"), a.pal(), d, "logs").Padding(8, 16, 0, 16)
 			a.logsTab(c, tk, d.logs)
 		}
 	case tabPorts:
@@ -171,7 +177,9 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	sections := sectionsFor(d.item, d.read.Resource, time.Now())
 	ui.Scroll(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		ui.Column(c).Padding(12, 16, 24, 16).Gap(20).Children(func() {
+			a.subPoolNodeSection(c, d)
 			a.objectFactsStart(c, tk, d)
+			a.subWorkerPodCard(c.Key("substrate-worker"), a.pal(), d)
 			a.rolloutBar(c, d)
 			a.kueueSection(c.Key("kueue"), d)
 			a.secretSection(c, d)

@@ -9,8 +9,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/skyhook-io/radar/internal/integration"
-	substrateapi "github.com/skyhook-io/radar/internal/substrate"
 	"github.com/skyhook-io/radar/pkg/agentsandbox"
 	"github.com/skyhook-io/radar/pkg/kagent"
 	"github.com/skyhook-io/radar/pkg/substrate"
@@ -82,7 +80,8 @@ func (a *App) sbScreenAgentsInstalled() bool {
 // sbScreenListed says the open screen is the kind's list.
 func (a *App) sbScreenListed(it KindItem) bool {
 	tab, ok := sbScreenTabOf(it)
-	return ok && a.page == pageSandbox && a.sandbox.tab == tab
+	return ok && a.page == pageSandbox && a.sandbox.tab == tab ||
+		subPoolKind(it) && a.page == pageSubstrate && a.substrate.route.screen == subPools
 }
 
 func (a *App) sbScreenSidebarRead(c *ui.Context) {
@@ -101,7 +100,7 @@ func (a *App) sbScreenSidebarRead(c *ui.Context) {
 	}
 	c.After(homeStep)
 	if a.substrateInstalled() {
-		pollRead(a, s.due, "substrate", &a.substrate.ws, substrateSidebarInterval, a.client.SubstrateWorkspace, nil)
+		pollRead(a, s.due, "substrate", &a.substrate.ws, substrateSidebarInterval, a.client.SubstrateWorkspace, a.substrate.stamp)
 	}
 	if a.kagentInstalled() {
 		ns := a.selectedNamespaces()
@@ -160,12 +159,15 @@ func (a *App) sbScreenSubstrate() sbScreenRuntime {
 	if a.substrate.ws.ok {
 		r.count, screens = sbScreenSubstrateCounts(a.substrate.ws.data)
 	}
-	for _, tab := range []string{substrateTabOverview, substrateTabActors, substrateTabTemplates, substrateTabWorkers} {
-		r.dests = append(r.dests, sbScreenDest{section: "Substrate", label: tab, count: screens[strings.ToLower(tab)],
-			active: a.page == pageSubstrate && a.substrate.tab == tab, open: a.sbScreenPick(pageSubstrate, tab, a.substrateNav())})
-	}
-	if it := a.sbScreenKindItem("WorkerPool", substrateGroup); it != nil {
-		r.dests = append(r.dests, sbScreenDest{section: "Substrate", label: "Pools", kind: it, count: screens["pools"], open: func() { a.setKind(it.ID()) }})
+	for _, screen := range subScreens {
+		d := sbScreenDest{section: "Substrate", label: subScreenLabel[screen], count: screens[screen],
+			active: a.page == pageSubstrate && a.substrate.route.screen == screen, open: func() { a.subGo(screen, nil) }}
+		if screen == subPools {
+			if d.kind = a.sbScreenKindItem("WorkerPool", substrateGroup); d.kind == nil {
+				continue
+			}
+		}
+		r.dests = append(r.dests, d)
 	}
 	return r
 }
@@ -251,83 +253,6 @@ func sbScreenSandboxCount(k agentsandbox.Count, one, many string) *sbScreenCount
 		title += " Some couldn’t be read, so there may be more."
 	}
 	return &sbScreenCount{n: k.Count, lower: k.LowerBound, title: title}
-}
-
-// sbScreenSubstrateCounts are the findings across Agent Substrate, and the
-// objects that need attention on each of its screens
-// (web/src/components/substrate/attention.ts).
-func sbScreenSubstrateCounts(w substrateWorkspace) (*sbScreenCount, map[string]*sbScreenCount) {
-	connected := w.APITier.State == "connected"
-	cov := substrateapi.SnapshotCoverage{}
-	if w.Coverage.SnapshotCoverage != nil {
-		cov = *w.Coverage.SnapshotCoverage
-	}
-	part := func(list ...substrateapi.Coverage) bool {
-		return slices.ContainsFunc(list, func(k substrateapi.Coverage) bool { return k.State != "full" })
-	}
-	noPools := w.Coverage.Pools.State != integration.KindCoverageFull && coverageIncomplete(w.Coverage.Pools.State)
-	const pools, api = "some WorkerPools could not be read", "Radar is not connected to Substrate’s API"
-	why := map[string]string{}
-	for _, area := range []string{"actors", "templates", "workers", "pools"} {
-		switch {
-		case area == "pools" && noPools:
-			why[area] = pools
-		case area == "pools" && (!connected || part(cov.Workers)):
-			why[area] = "Substrate’s workers were not read"
-		case area == "pools":
-		case !connected:
-			why[area] = api
-		case area == "templates" && (noPools || w.Summary.Templates == nil || w.Summary.Templates.NoMatchingPool == nil):
-			why[area] = pools
-		case area == "actors" && part(cov.Actors, cov.Workers), area == "templates" && part(cov.Templates, cov.Actors, cov.Workers), area == "workers" && part(cov.Workers, cov.Actors):
-			why[area] = "some " + area + " could not be read"
-		}
-	}
-	count := func(n *int, why, one, many string) *sbScreenCount {
-		switch {
-		case why != "" && (n == nil || *n == 0):
-			return &sbScreenCount{lower: true, title: "Unknown: " + why + ", so nothing found does not mean nothing needs attention."}
-		case n == nil:
-			return &sbScreenCount{lower: true, title: "The attention count was not reported."}
-		case why != "":
-			return &sbScreenCount{n: n, lower: true, title: "At least " + plural(*n, one, many) + ". " + sandboxCapital(why) + ", so there may be more."}
-		}
-		return &sbScreenCount{n: n, title: plural(*n, one, many) + "."}
-	}
-
-	findings := 0
-	distinct := map[string]map[string]bool{"workers": {}, "pools": {}}
-	for _, r := range w.NeedsAttention {
-		// An info row is expected and still within its budget.
-		if r.Severity == "info" {
-			continue
-		}
-		findings++
-		switch area := substrateArea(string(r.Rule)); area {
-		case "workers":
-			distinct[area][r.ID] = true
-		case "pools":
-			distinct[area][sbScreenSubjectKey(r.Subject)] = true
-		}
-	}
-	unread := firstNonEmpty(why["actors"], why["templates"], why["workers"], why["pools"])
-	screens := map[string]*sbScreenCount{}
-	screen := func(area, noun string, n *int) {
-		screens[area] = count(n, why[area], noun+" needs attention", noun+"s need attention")
-	}
-	var actors, templates *int
-	if s := w.Summary.Actors; s != nil {
-		actors = &s.AttentionCount
-	}
-	if s := w.Summary.Templates; s != nil {
-		templates = &s.AttentionCount
-	}
-	workers, poolN := len(distinct["workers"]), len(distinct["pools"])
-	screen("actors", "actor", actors)
-	screen("templates", "template", templates)
-	screen("workers", "worker", &workers)
-	screen("pools", "pool", &poolN)
-	return count(&findings, unread, "finding needs attention in Overview", "findings need attention in Overview"), screens
 }
 
 func sbScreenSubjectKey(s substrate.Subject) string {

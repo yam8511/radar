@@ -129,6 +129,7 @@ type promView struct {
 	gpu         answer[prometheus.GPUTelemetryResponse]
 	hpa         answer[hpaReplicas]
 	pvc         answer[prometheus.PVCUsageResponse]
+	substrate   subPoolHealthState
 
 	busy  bool
 	gen   int

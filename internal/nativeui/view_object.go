@@ -24,6 +24,7 @@ func (a *App) objectPage(c *ui.Context, tk *theme.Tokens) {
 		a.pollCNPGObject(c, d)
 		a.pollVeleroObject(c, d)
 		a.pollSandboxObject(c, d)
+		a.pollSubstrateObject(c, d)
 		if isCNPGCluster(d.item) && d.cnpg != nil {
 			ui.Column(c.Key("cnpg-top")).Shrink(0).PaddingX(16).Children(func() {
 				a.cnpgOperatorBanner(c, p, &d.cnpg.cnpgSource, []string{d.namespace})
@@ -77,7 +78,13 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 			a.sandboxObjectOverview(c, tk, p, d)
 			return
 		}
+		if isSubPool(d.item) {
+			a.subPoolOverview(c, tk, p, d)
+			return
+		}
 		a.overviewTab(c, tk, d)
+	case tabPoolWorkers:
+		a.subPoolWorkersTab(c, p, d)
 	case tabSpec:
 		a.specTab(c, tk, d)
 	case tabConfig:
@@ -115,9 +122,12 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 		if isSandboxObject(d.item) {
 			a.sandboxCrumb(c, p, d)
 		}
+		if isSubPool(d.item) {
+			a.subPoolCrumb(c, p)
+		}
 		if isVeleroDetail(d.item) {
 			a.veleroCrumb(c, p, d)
-		} else if !cnpgNamesake(d.item) {
+		} else if !cnpgNamesake(d.item) && !isSubPool(d.item) {
 			kindBadge(c, d.item.Kind)
 		}
 		ui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
@@ -187,6 +197,8 @@ func (a *App) objectTabLabel(d *detailState, id string) string {
 			return countLabel("Timeline", true, len(d.history.tv.ring))
 		}
 		return "Timeline"
+	case tabPoolWorkers:
+		return "Workers"
 	case tabLogs:
 		return "Logs"
 	case tabMetrics:
@@ -327,6 +339,10 @@ func (a *App) specTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 	}
 	if isSandboxObject(d.item) {
 		a.sandboxSpecTab(c, d)
+		return
+	}
+	if isSubPool(d.item) {
+		a.subPoolSpecTab(c, a.pal(), d)
 		return
 	}
 	a.objectScroll(c, func() {

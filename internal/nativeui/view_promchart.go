@@ -38,6 +38,14 @@ type promChart struct {
 	height     float32
 	integers   bool // the axis counts whole things
 	restarts   []restartBucket
+	format     func(float64) string // how a value is written; by its unit when nil
+}
+
+func (ch promChart) text(v float64) string {
+	if ch.format != nil {
+		return ch.format(v)
+	}
+	return formatMetric(v, ch.unit)
 }
 
 func chartLines(series []promSeries, color *ui.Color) []chartLine {
@@ -133,7 +141,7 @@ func (a *App) drawPromChart(c *ui.Context, hover map[string]int, ch promChart) {
 	}).Children(func() {
 		for i := 0; i <= ticks; i++ {
 			v := top / float64(ticks) * float64(i)
-			ui.Text(c.Key(fmt.Sprint("y", i)), formatMetric(v, ch.unit)).Font(fontMono).FontSize(10).TextColor(p.Text3).SingleLine().
+			ui.Text(c.Key(fmt.Sprint("y", i)), ch.text(v)).Font(fontMono).FontSize(10).TextColor(p.Text3).SingleLine().
 				Absolute().Left(0).Width(ml - 6).TextAlign(ui.End).Top(mt + (height-mt-mb)*(1-float32(i)/float32(ticks)) - 7)
 		}
 		ui.Row(c.Key("x")).Absolute().Left(ml).Right(mr).Bottom(0).Justify(ui.SpaceBetween).Children(func() {
@@ -228,7 +236,7 @@ func chartTip(ch promChart, t int64) string {
 			lines = append(lines, fmt.Sprintf("+%d more", len(at)-i))
 			break
 		}
-		lines = append(lines, r.name+": "+formatMetric(r.v, ch.unit))
+		lines = append(lines, r.name+": "+ch.text(r.v))
 	}
 	for _, b := range ch.restarts {
 		if b.at == t {

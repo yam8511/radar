@@ -26,21 +26,6 @@ func (a *App) kagentNav() workspaceNav {
 	}}
 }
 
-func (a *App) substrateNav() workspaceNav {
-	v := a.substrate
-	return workspaceNav{substrateTabs, max(slices.Index(substrateTabs, v.tab), 0), func(i int) {
-		if substrateTabs[i] == v.tab {
-			return
-		}
-		v.tab = substrateTabs[i]
-		if v.tab == substrateTabActors {
-			v.filter, v.attention = nil, false
-		}
-		v.query = ""
-		a.loadSubstrate()
-	}}
-}
-
 // workspaceHeader is the web UI's WorkspaceHeader: the workspace's icon and
 // name as a breadcrumb before the screen's title, and under it what the
 // screen covers.

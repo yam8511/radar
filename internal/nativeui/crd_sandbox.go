@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/skyhook-io/radar/pkg/agentsandbox"
@@ -16,7 +15,7 @@ var agentRuntimeKinds = map[string]kindView{
 	"agents.x-k8s.io/sandboxes":                   {status: sandboxKindStatus, cells: sandboxKindCells, sections: sandboxObjectSections, ownConditions: true},
 	"extensions.agents.x-k8s.io/sandboxclaims":    {status: sandboxKindStatus, cells: sandboxClaimCells, sections: sandboxObjectSections, ownConditions: true},
 	"extensions.agents.x-k8s.io/sandboxwarmpools": {status: sandboxPoolStatus, cells: sandboxPoolCells, sections: sandboxObjectSections, ownConditions: true},
-	"ate.dev/workerpools":                         {status: workerPoolKindStatus, cells: workerPoolKindCells, sections: workerPoolKindSections},
+	"ate.dev/workerpools":                         {status: workerPoolKindStatus, cells: workerPoolKindCells, sections: sandboxObjectSections, ownConditions: true},
 }
 
 func sandboxKindStatus(obj map[string]any) (string, Tone) {
@@ -111,34 +110,4 @@ func workerPoolKindCells(obj map[string]any, r *Row, now time.Time) {
 	r.cells["workers"] = plainCell(workers).sortNum(float64(ready))
 	r.cells["sandboxClass"] = plainCell(class)
 	r.cells["sandboxConfig"] = plainCell(config)
-}
-
-func workerPoolKindSections(obj map[string]any, now time.Time) []Section {
-	u := bkUnstructured(obj)
-	v := health.SubstrateWorkerPool(u, now)
-	return bkGeneric(obj, levelTone(v.Level), v.Reason, workerPoolMessage(obj, v, health.UnresolvedWorkerPoolClass(health.WorkerPoolClasses(u))))
-}
-
-func workerPoolMessage(obj map[string]any, v health.Verdict, unresolved *health.WorkerPoolClass) string {
-	want, ready := val(obj, "spec", "replicas"), n64(obj, "status", "readyReplicas")
-	if c := unresolved; c != nil {
-		message := strings.TrimSpace(c.Message)
-		if c.Stale {
-			message = strings.TrimSpace(fmt.Sprintf("Reported for generation %d; the pool is now at generation %s. %s", c.ObservedGeneration, val(obj, "metadata", "generation"), message))
-		}
-		return message
-	}
-	switch v.Reason {
-	case "Provisioning stalled":
-		return want + " workers wanted, but no worker Deployment has appeared since every sandbox class resolved. Substrate's controller only logs a rejected create, so check its logs for the reason."
-	case "Pending":
-		return "Substrate's controller hasn't reported on this pool yet."
-	case "Resolving":
-		return "Substrate's controller hasn't confirmed a SandboxConfig for every sandbox class of the current spec yet."
-	case "Scaling":
-		return cond(want == "", "", fmt.Sprintf("%d of %s workers ready.", ready, want))
-	case "Scaling down":
-		return fmt.Sprintf("Scaled to zero; %d worker Pods are still running.", n64(obj, "status", "replicas"))
-	}
-	return ""
 }

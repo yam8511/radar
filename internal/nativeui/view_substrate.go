@@ -2,567 +2,328 @@ package nativeui
 
 import (
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/action"
-	"github.com/lobehub/lobe-mygo/pkg/display"
-	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
+	"github.com/skyhook-io/radar/pkg/health"
 	"github.com/skyhook-io/radar/pkg/substrate"
 )
 
-func (a *App) substratePage(c *ui.Context, tk *theme.Tokens) {
-	v := a.substrate
-	ws := v.ws
-	ui.Column(c).Fill().Padding(16).Gap(12).Children(func() {
-		a.workspaceHeader(c, lucide.Bot(), "Agent Substrate", v.tab, substrateSubtitles[v.tab], ws.loading, nil)
-		if ws.err != nil {
-			feedback.Alert(c, "Could not read Agent Substrate", feedback.AlertProps{Type: feedback.Error, Description: ws.err.Error(), Selectable: true})
+func (a *App) subOverviewScreen(c *ui.Context, tk *theme.Tokens, p *palette, w *substrateWorkspace) {
+	v, t := a.substrate, w.APITier
+	a.subHeader(c.Key("head"), p, "Overview", "Cluster-wide", nil)
+	pgScreenBody(c, func() {
+		a.subTierBanner(c.Key("banner"), tk, p, t)
+		if subAway(t) {
+			a.subConnectNotice(c.Key("connect"), p, t)
 		}
-		if !ws.ok {
-			if ws.err == nil {
-				ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
+		subCoverageNotice(c.Key("coverage"), p, w.Coverage, subActors, subTemplates, subWorkers, "atespaces")
+		subRefreshFailureNotice(c.Key("failure"), p, t)
+		vlScreenCard(c.Key("attention"), p, "Needs attention", func() {
+			summary, ran, lists := subChecks(w)
+			if len(w.NeedsAttention) > 0 {
+				smallLines(c.Key("about"), "Findings can group several actors. Each inventory counts individual objects in its Needs attention filter.", p.Text3)
+				a.subAttentionRows(c, tk, "overview", w.NeedsAttention)
+			} else {
+				ui.Text(c.Key("none"), cond(ran > 0, "No problems found by the checks that ran.", "No check could run on this read.")).FontSize(14).TextColor(p.Text).Wrap()
 			}
-			return
-		}
-		w := ws.data
-		if msg := substrateTierNotice(w.APITier); msg != "" {
-			kind := feedback.Warning
-			if w.APITier.State == "connecting" {
-				kind = feedback.Info
-			}
-			feedback.Alert(c, msg, feedback.AlertProps{Type: kind, Variant: feedback.Outlined, Selectable: true})
-		}
-		if gaps := substrateCoverageGaps(w); len(gaps) > 0 {
-			feedback.Alert(c, "Radar read only part of Agent Substrate: "+strings.Join(gaps, "; ")+". Counts that rest on it are lower bounds.",
-				feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined, Selectable: true})
-		}
-		switch v.tab {
-		case substrateTabActors:
-			a.substrateActors(c, tk, w)
-		case substrateTabWorkers:
-			a.substrateWorkers(c, tk, w)
-		case substrateTabTemplates:
-			a.substrateTemplates(c, tk, w)
-		default:
-			a.substrateOverview(c, tk, w)
-		}
-	})
-}
-
-func (a *App) substrateOverview(c *ui.Context, tk *theme.Tokens, w substrateWorkspace) {
-	v := a.substrate
-	ui.Scroll(c.Key("substrate-overview")).TrackScroll(&v.scroll).Grow(1).Basis(0).MinHeight(0).Children(func() {
-		ui.Column(c).Gap(12).PaddingBottom(16).Children(func() {
-			title := "Needs attention"
-			if n := len(w.NeedsAttention); n > 0 {
-				title += fmt.Sprintf(" · %d", n)
-			}
-			card(c, tk, title, func() { a.substrateAttention(c, tk, w) })
-			card(c, tk, "At a glance", func() {
-				for i, f := range substrateFacts(w) {
-					ui.Row(c.Key(fmt.Sprint("fact", i))).Gap(12).AlignItems(ui.Center).PaddingY(4).Children(func() {
-						ui.Text(c, f.label).Width(150).Shrink(0).TextColor(tk.TextSecondary)
-						ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(cnpgToneColor(tk, f.tone))
-						t := ui.Text(c, f.value).Selectable()
-						if f.tip != "" {
-							t.Tooltip(f.tip)
+			ui.Divider(c.Key("line")).Background(p.Border.Alpha(0.6))
+			subFold(c.Key("checks"), p, "What was checked", summary, v.open, func() {
+				for i, l := range lists {
+					ui.Column(c.Key(i)).Gap(2).MinWidth(0).Children(func() {
+						ui.Text(c, l.title).FontSize(12).TextColor(p.Text3).Wrap().MinWidth(0)
+						for j, it := range l.items {
+							ui.Text(c.Key(j), "•  "+it).FontSize(12).TextColor(p.Text2).Wrap().MinWidth(0).Selectable()
 						}
 					})
 				}
-				if action.Button(c.Key("pools"), "Open WorkerPools", action.ButtonProps{Size: theme.Small}).AlignSelf(ui.Start).Clicked() {
-					a.showKindList("WorkerPool", substrateGroup)
-				}
 			})
-			if len(w.Atespaces) > 0 {
-				card(c, tk, "Atespaces", func() {
-					for _, s := range w.Atespaces {
-						ui.Row(c.Key("ats:" + s.Name)).Gap(12).AlignItems(ui.Center).PaddingY(2).Children(func() {
-							ui.Text(c, s.Name).Width(200).Shrink(0).SingleLine().TruncateMiddle()
-							actors := "actors " + s.ActorsRead
-							if s.Actors != nil {
-								actors = plural(s.Actors.Total, "actor", "actors")
-								if s.ActorsRead == "partial" {
-									actors = "≥" + actors
-								}
-							}
-							templates := "templates " + s.TemplatesRead
-							if s.Templates != nil {
-								templates = plural(*s.Templates, "template", "templates")
-								if s.TemplatesRead == "partial" {
-									templates = "≥" + templates
-								}
-							}
-							ui.Text(c, actors+" · "+templates).TextColor(tk.TextSecondary)
-						})
+		})
+		vlScreenCard(c.Key("glance"), p, "At a glance", func() { a.subGlance(c, p, w) })
+		ui.Column(c.Key("sources")).Padding(12, 16).Gap(8).Radius(12).Border(1, p.Border).Background(p.Surface).MinWidth(0).Shrink(0).Children(func() {
+			what := cond(w.Atespaces != nil, "Atespaces, data sources and connection settings", "Data sources and connection settings")
+			subFold(c, p, "Coverage and connection", what, v.open, func() {
+				a.subSources(c.Key("line"), p, t, false)
+				a.subSettingsLink(c.Key("settings"), p)
+				a.subAtespacesTable(c.Key("atespaces"), p, w)
+			})
+		})
+	})
+}
+
+// subFold is the web UI's FoldSection: what it holds in a few words while
+// closed.
+func subFold(c *ui.Context, p *palette, title, summary string, open map[string]bool, body func()) {
+	key := "fold:" + title
+	ui.Column(c).Gap(8).MinWidth(0).Children(func() {
+		b := ui.ButtonBase(c.Key("head")).Label(title).Row().Gap(8).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer)
+		b.Children(func() {
+			ui.Icon(c, cond(open[key], lucide.ChevronDown(), lucide.ChevronRight())).FontSize(12).TextColor(p.Text3).Shrink(0)
+			ui.Text(c, title).FontSize(12).FontWeight(600).TextColor(cond(b.Hovered(), p.Text2, p.Text3)).SingleLine().Shrink(0)
+			if !open[key] {
+				ui.Text(c, summary).FontSize(14).TextColor(p.Text2).Wrap().MinWidth(0).Shrink(1)
+			}
+		})
+		if b.Clicked() {
+			open[key] = !open[key]
+		}
+		if open[key] {
+			ui.Column(c.Key("body")).Gap(10).PaddingLeft(20).MinWidth(0).Children(body)
+		}
+	})
+}
+
+// subGlance is the fleet by what it can do: each reading in its tone, where it
+// comes from, and the screen that lists it.
+func (a *App) subGlance(c *ui.Context, p *palette, w *substrateWorkspace) {
+	f := subFleetFacts(w)
+	to := func(screen string) func() { return func() { a.subGo(screen, nil) } }
+	a.subFactRow(c.Key("actors"), p, "Actors", f.actors.level, []subFact{f.actors}, subActorsSource(w), "Actors", to(subActors))
+	a.subFactRow(c.Key("capacity"), p, "Worker capacity", subWorseLevel(f.pools.level, f.workers.level), []subFact{f.pools, f.workers}, "Kubernetes WorkerPools and Substrate API", "Pools", to(subPools), f.slots)
+	a.subFactRow(c.Key("templates"), p, "Template startup", f.templates.level, []subFact{f.templates}, "Template records from Substrate", "Templates", to(subTemplates))
+	uploads, source, row := subUploads(w)
+	var open func()
+	if row != nil {
+		open = func() { a.subOpenSubject(row.Subject) }
+	}
+	a.subFactRow(c.Key("uploads"), p, "Snapshot uploads", uploads.level, []subFact{uploads}, source, "View all suspended actors", open)
+	delivery := subDeliveryFacts(w)
+	level := delivery[0].level
+	for i := range delivery {
+		level = subWorseLevel(level, delivery[i].level)
+		if len(delivery) > 1 {
+			delivery[i].value, delivery[i].lower = delivery[i].label+": "+delivery[i].text(), false
+		}
+	}
+	a.subFactRow(c.Key("delivery"), p, "Delivery metrics", level, delivery,
+		orDefault(w.Service.Why, "Substrate Prometheus series · last "+orDefault(w.Service.Window, "1h")), "", nil)
+}
+
+// subFactRow is a labelled reading; below are readings under it, in their own
+// tone.
+func (a *App) subFactRow(c *ui.Context, p *palette, label string, level health.Level, facts []subFact, source, link string, open func(), below ...subFact) {
+	fact := func(key any, f subFact, ink ui.Color) {
+		t := ui.Text(c.Key(key), f.text()).FontSize(14).TextColor(ink).Wrap().MinWidth(0)
+		if tip := f.hint(); tip != "" {
+			t.Tooltip(tip)
+		}
+	}
+	body := func() {
+		ui.Row(c).Gap(8).AlignItems(ui.Start).MinWidth(0).Grow(1).Basis(0).Children(func() {
+			subDot(c, p, level).MarginTop(6)
+			ui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
+				ui.Row(c).GapX(6).GapY(2).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
+					for i, f := range facts {
+						if i > 0 {
+							ui.Text(c.Key(fmt.Sprint("dot", i)), "·").FontSize(14).TextColor(p.Text3)
+						}
+						fact(i, f, subTone(p, level))
+					}
+					if open != nil && vlScreenLink(c.Key("open"), p, link+" →", 12).Clicked() {
+						open()
 					}
 				})
-			}
-		})
-	})
-}
-
-func (a *App) substrateAttention(c *ui.Context, tk *theme.Tokens, w substrateWorkspace) {
-	v := a.substrate
-	rows := w.NeedsAttention
-	ran, skipped := substrateChecksLine(w)
-	if len(rows) == 0 {
-		text := "No problems found by the checks that ran."
-		if ran == 0 {
-			text = "No check could run on this read."
-		}
-		ui.Text(c, text)
-	}
-	shown := rows
-	if !v.showAll && len(rows) > substrateAttentionShown {
-		shown = rows[:substrateAttentionShown]
-	}
-	now := time.Now()
-	for _, r := range shown {
-		a.substrateRow(c.Key(r.ID), tk, r, now)
-	}
-	if len(rows) > substrateAttentionShown {
-		label := "Show fewer"
-		if !v.showAll {
-			label = fmt.Sprintf("Show %d more", len(rows)-substrateAttentionShown)
-		}
-		if ui.ButtonBase(c.Key("more")).Label(label).AlignSelf(ui.Start).Children(func() {
-			ui.Text(c, label).TextColor(tk.Link)
-		}).Clicked() {
-			v.showAll = !v.showAll
-		}
-	}
-	line := fmt.Sprintf("%d of %d checks ran", ran, len(w.Checks))
-	tip := ""
-	if len(skipped) > 0 {
-		tip = "Not checked on this read:\n" + strings.Join(skipped, "\n")
-	}
-	if len(w.NotAssessed) > 0 {
-		if tip != "" {
-			tip += "\n\n"
-		}
-		tip += "Not assessed by any check: " + strings.Join(w.NotAssessed, ", ")
-	}
-	t := ui.Text(c, line).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-	if tip != "" {
-		t.Tooltip(tip)
-	}
-}
-
-func (a *App) substrateLink(c *ui.Context, tk *theme.Tokens, s substrate.Subject) {
-	label := substrateSubjectText(s)
-	if ui.ButtonBase(c.Key("subj:" + s.Kind + "/" + s.Atespace + s.Namespace + "/" + s.Name + substrateFilterText(s.Filter))).Label(label).AlignSelf(ui.Start).Children(func() {
-		ui.Text(c, label).SingleLine().TextColor(tk.Link)
-	}).Clicked() {
-		a.substrateOpen(s)
-	}
-}
-
-func (a *App) substrateRow(c *ui.Context, tk *theme.Tokens, r substrate.Attention, now time.Time) {
-	ui.Row(c).Gap(10).AlignItems(ui.Start).Padding(10).Radius(tk.BorderRadiusLG).Background(tk.FillQuaternary).Children(func() {
-		color := tk.TextTertiary
-		switch r.Severity {
-		case "critical":
-			color = tk.Error
-		case "alert":
-			color = tk.Orange
-		case "warning":
-			color = tk.Warning
-		}
-		ui.Box(c).Width(8).Height(8).Radius(4).MarginTop(6).Shrink(0).Background(color)
-		ui.Column(c).Gap(4).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.Text(c, r.Title).Bold()
-				if h := substrateHeld(r.Since, now); h != "" {
-					ui.Text(c, h).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary).
-						Tooltip("Substrate records no transition time; this is since the newest change among what the row covers.")
+				for i, f := range below {
+					fact(fmt.Sprint("below", i), f, subTone(p, f.level))
 				}
-				if r.Severity == "info" {
-					display.Tag(c, "In progress", display.TagProps{Size: theme.Small})
-				}
-			})
-			if r.Reading != "" {
-				lead, rest, _ := strings.Cut(r.Reading, ". ")
-				t := ui.Text(c, sentence(lead)).TextColor(tk.TextSecondary).Selectable()
-				if rest != "" {
-					t.Tooltip(r.Reading)
-				}
-			}
-			for i, g := range r.Groups {
-				if i >= 4 {
-					ui.Text(c, fmt.Sprintf("and %d more groups", len(r.Groups)-4)).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
-					break
-				}
-				ui.Row(c.Key(fmt.Sprint("g", i))).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d ×", g.Count)).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-					if g.Subject != nil {
-						a.substrateLink(c, tk, *g.Subject)
-					}
-					if g.Cause == "memoryLimit" {
-						ui.Text(c, "memory limit").FontSize(tk.FontSizeSM).TextColor(tk.Error)
-					}
-					if g.Text != "" {
-						ui.Text(c, g.Text).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).SingleLine().Tooltip(g.Text)
-					}
-				})
-			}
-			if r.NextStep != "" {
-				ui.Text(c, "Next: "+r.NextStep).FontSize(tk.FontSizeSM).Selectable()
-			}
-			for _, cmd := range []string{r.Command, r.ThenCommand} {
-				if cmd != "" {
-					ui.Text(c, cmd).FontSize(tk.FontSizeSM).Font("monospace").TextColor(tk.TextSecondary).Selectable()
-				}
-			}
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
-				a.substrateLink(c, tk, r.Subject)
-				for _, rel := range r.Related {
-					a.substrateLink(c, tk, rel)
-				}
+				ui.Text(c.Key("source"), source).FontSize(11.5).TextColor(p.Text3).Wrap().MinWidth(0)
 			})
 		})
-	})
-}
-
-func (a *App) substrateNotRead(c *ui.Context, err error) bool {
-	if err == nil {
-		return false
 	}
-	ui.Box(c).Grow(1).Center().Children(func() {
-		display.Empty(c, display.EmptyProps{Icon: lucide.Bot(), Title: "Substrate’s API was not read", Description: err.Error()})
-	})
-	return true
-}
-
-func (a *App) substrateToolbar(c *ui.Context, tk *theme.Tokens, extra func()) {
-	v := a.substrate
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		if extra != nil {
-			extra()
-		}
-		ui.Box(c.Key("search")).Width(240).Children(func() {
-			field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Search by name…"})
+	name := func() ui.Element { return ui.Text(c.Key("label"), label).FontSize(14).TextColor(p.Text3) }
+	if a.substrate.narrow() {
+		ui.Column(c).Gap(2).MinWidth(0).Children(func() {
+			name()
+			ui.Row(c.Key("value")).MinWidth(0).Children(body)
 		})
+		return
+	}
+	ui.Row(c).Gap(16).AlignItems(ui.Start).MinWidth(0).Children(func() {
+		name().Width(152).Shrink(0)
+		body()
 	})
 }
 
-func (a *App) substrateActors(c *ui.Context, tk *theme.Tokens, w substrateWorkspace) {
-	v := a.substrate
-	l := v.actors
-	if a.substrateNotRead(c, l.err) {
+func (a *App) subAtespacesTable(c *ui.Context, p *palette, w *substrateWorkspace) {
+	if w.Atespaces == nil {
 		return
 	}
-	if !l.ok {
-		ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-		return
+	empty := "No atespaces."
+	if w.Coverage.SnapshotCoverage == nil || subCoverageInPart(&w.Coverage.SnapshotCoverage.Atespaces) {
+		empty = "Atespaces could not be read."
 	}
-	d := l.data
-	a.substrateToolbar(c, tk, func() {
-		n := ""
-		if d.AttentionCount != nil {
-			n = fmt.Sprint(*d.AttentionCount)
-		}
-		all := ""
-		if d.Total != nil {
-			all = fmt.Sprint(*d.Total)
-		}
-		sel := cond(v.attention, 1, 0)
-		if a.segments(c.Key("attn"), []string{"All", "Needs attention"}, []string{all, n}, &sel) {
-			a.substrateShowActors(v.filter, sel == 1)
-		}
-		if len(v.filter) > 0 {
-			ui.Text(c, substrateFilterText(v.filter)).TextColor(tk.TextSecondary)
-			if action.Button(c.Key("clear"), "Clear filter", action.ButtonProps{Size: theme.Small}).Clicked() {
-				a.substrateShowActors(nil, v.attention)
+	var rows []pgScreenRow
+	for _, x := range subAtespaces(w) {
+		count := func(read string, n *int, noun string) func() {
+			text, tip, known := subAtespaceCount(read, n, noun)
+			return func() {
+				t := pgScreenText(c, text, cond(known, p.Text, p.Text3))
+				if tip != "" {
+					t.Tooltip(tip)
+				}
 			}
 		}
-	})
-	summary := ""
-	if d.Total != nil {
-		summary = plural(*d.Total, "actor", "actors")
-		if coverageInPart(&d.Coverage) {
-			summary = "≥" + summary
+		var total *int
+		if x.Actors != nil {
+			total = &x.Actors.Total
 		}
-		if *d.Total > len(d.Rows) {
-			summary += fmt.Sprintf(", first %d shown", len(d.Rows))
-		}
-	}
-	if s := substrateStateCounts(d.Counts); s != "" {
-		summary += " · " + s
-	}
-	if summary != "" {
-		ui.Text(c, summary).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-	}
-	q := strings.ToLower(v.query)
-	var rows []substrate.ActorRow
-	for _, r := range d.Rows {
-		if q == "" || strings.Contains(strings.ToLower(r.Name), q) {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) == 0 {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			display.Empty(c, display.EmptyProps{Icon: lucide.Bot(), Title: "No actors", Description: "No actor Radar read matches."})
-		})
-		return
-	}
-	now := time.Now()
-	cols := []ui.TableColumn{
-		{Title: "Actor", MinWidth: 200},
-		{Title: "State", Width: 160},
-		{Title: "Atespace", Width: 140},
-		{Title: "Template", MinWidth: 160},
-		{Title: "Worker", MinWidth: 160},
-		{Title: "Held for", Width: 120},
-	}
-	v.actorTable.Selected = &v.actorSel
-	v.actorTable.Key = func(i int) any { return rows[i].Atespace + "/" + rows[i].Name }
-	ui.Table(c, webTable(c, &v.actorTable), webCols(cols), len(rows), func(row, col int) {
-		r := rows[row]
-		switch col {
-		case 0:
-			ui.Text(c, r.Name).SingleLine().TruncateMiddle().Tooltip(r.Name)
-		case 1:
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Box(c).Shrink(0).Children(func() { statusTag(c, r.State, substrateStateTone(r.State)) })
-				if r.Cause == "memoryLimit" {
-					ui.Text(c, "Memory limit").FontSize(tk.FontSizeSM).TextColor(tk.Error).Tooltip(r.Reason)
-				} else if r.WorkerImpact != nil {
-					ui.Text(c, "Worker "+r.WorkerImpact.Kind).FontSize(tk.FontSizeSM).TextColor(tk.Warning).Tooltip(r.WorkerImpact.Reading)
-				} else if r.Reason != "" {
-					ui.Text(c, r.Reason).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary).SingleLine().Tooltip(r.Reason)
+		partial := x.ActorsRead == "partial"
+		rows = append(rows, pgScreenRow{key: x.Name, label: "Open the actors of atespace " + x.Name, open: func() { a.subShowActors(map[string]string{"atespace": x.Name}) }, cells: []func(){
+			func() { vlScreenName(c, p, x.Name) },
+			count(x.ActorsRead, total, "actors"),
+			func() {
+				switch {
+				case x.Actors == nil:
+					pgScreenText(c, "—", p.Text3)
+				case x.Actors.Total == 0:
+					pgScreenText(c, "none", p.Text3)
+				default:
+					ui.Box(c).PaddingTop(7).AlignSelf(ui.Stretch).Children(func() { subBar(c, p, x.Actors, partial, true) })
 				}
+			},
+			count(x.TemplatesRead, x.Templates, "templates"),
+			func() {
+				if x.Actors == nil {
+					pgScreenText(c, "—", p.Text3)
+					return
+				}
+				n := x.Actors.ByState[substrate.StateCrashed]
+				if partial && n == 0 {
+					pgScreenText(c, "Unknown", p.Text3)
+					return
+				}
+				t := pgScreenText(c, cond(partial, "≥", "")+fmt.Sprint(n), cond(n > 0, p.Error, p.Text3))
+				if partial {
+					t.Tooltip("At least: Radar read only part of this atespace’s actors")
+				}
+			},
+		}})
+	}
+	ui.Column(c).Gap(2).MinWidth(0).Children(func() {
+		ui.Text(c, "Atespaces").FontSize(14).FontWeight(600).TextColor(p.Text).Tooltip(subTerms["atespace"])
+		pgScreenSub(c, p, "Open one to see its actors.")
+		ui.Box(c.Key("table")).MarginTop(6).MinWidth(0).Children(func() {
+			pgScreenSection(c, p, "", empty, "", 640, []pgScreenCol{{title: "Atespace", share: 1}, {title: "Actors", width: 100}, {title: "States", width: 200}, {title: "Templates", width: 100}, {title: "Crashed", width: 90}}, rows)
+		})
+	})
+}
+
+// subPoolsScreen is the WorkerPool kind's list: Kubernetes' objects joined
+// with the workers Substrate registered, across namespaces.
+func (a *App) subPoolsScreen(c *ui.Context, p *palette, w *substrateWorkspace) {
+	v := a.substrate
+	a.subHeader(c.Key("head"), p, "Pools", "Cluster-wide", nil)
+	pgScreenBody(c, func() {
+		subCoverageNotice(c.Key("coverage"), p, w.Coverage, subWorkers, subActors)
+		rows, counts := subPoolRows(w, v.poolQuery, v.poolFilter)
+		partial := subPoolsPartial(w)
+		said := make([]string, len(counts))
+		for i, n := range counts {
+			said[i] = fmt.Sprint(n)
+			if partial {
+				said[i] = cond(n > 0, fmt.Sprintf("≥%d", n), "")
+			}
+		}
+		ui.Row(c.Key("bar")).Gap(8).Wrap().AlignItems(ui.Center).Shrink(0).Children(func() {
+			a.segments(c, []string{"All", "Needs attention", "Free slots"}, said, &v.poolFilter)
+			ui.Box(c.Key("search")).Width(208).Children(func() {
+				field.SearchBar(c, &v.poolQuery, field.SearchBarProps{Placeholder: "Search pools…", Size: theme.Small})
 			})
-		case 2:
-			ui.Text(c, r.Atespace).SingleLine().TextColor(tk.TextSecondary)
-		case 3:
-			ui.Text(c, r.Template.Name).SingleLine().TruncateMiddle().TextColor(tk.TextSecondary).Tooltip(r.Template.Name)
-		case 4:
-			if r.Worker != nil {
-				ui.Text(c, r.Worker.Pod).SingleLine().TruncateMiddle().TextColor(tk.TextSecondary).Tooltip(r.Worker.Pool + " · " + r.Node)
-			} else {
-				ui.Text(c, "—").TextColor(tk.TextTertiary)
-			}
-		case 5:
-			ui.Text(c, substrateHeld(r.UpdateTime, now)).TextColor(tk.TextSecondary)
-		}
-	}).Grow(1).Basis(0).MinHeight(0)
-	if v.actorSel >= 0 && v.actorSel < len(rows) {
-		if r := rows[v.actorSel]; r.Worker != nil {
-			a.openRef("Pod", "", r.Worker.Namespace, r.Worker.Pod)
-		} else {
-			a.toast = r.Name + " has no worker: it is " + r.State
-		}
-		v.actorSel = -1
-	}
-}
-
-func (a *App) substrateWorkers(c *ui.Context, tk *theme.Tokens, w substrateWorkspace) {
-	v := a.substrate
-	l := v.workers
-	if a.substrateNotRead(c, l.err) {
-		return
-	}
-	if !l.ok {
-		ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-		return
-	}
-	d := l.data
-	a.substrateToolbar(c, tk, nil)
-	if n := d.Counts; n != nil {
-		s := fmt.Sprintf("%d active · %d draining · %d unavailable", n.Active, n.Draining, n.Unavailable)
-		if coverageInPart(&d.Coverage.Workers) {
-			s = "At least: " + s
-		}
-		ui.Text(c, s).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-	}
-	q := strings.ToLower(v.query)
-	var rows []substrateWorkerRow
-	for _, r := range d.Workers {
-		if q == "" || strings.Contains(strings.ToLower(r.Name+" "+r.Pod+" "+r.Pool), q) {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) == 0 {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			display.Empty(c, display.EmptyProps{Icon: lucide.Bot(), Title: "No workers", Description: "No worker Radar read matches."})
 		})
-		return
-	}
-	cols := []ui.TableColumn{
-		{Title: "Worker Pod", MinWidth: 200},
-		{Title: "State", Width: 170},
-		{Title: "Pool", MinWidth: 140},
-		{Title: "Node", MinWidth: 140},
-		{Title: "Actors", Width: 120},
-		{Title: "Pod", Width: 110},
-		{Title: "Held for", Width: 120},
-	}
-	v.workerTable.Selected = &v.workerSel
-	v.workerTable.Key = func(i int) any { return rows[i].Namespace + "/" + rows[i].Pod }
-	ui.Table(c, webTable(c, &v.workerTable), webCols(cols), len(rows), func(row, col int) {
-		r := rows[row]
-		switch col {
-		case 0:
-			ui.Text(c, orDefault(r.Pod, r.Name)).SingleLine().TruncateMiddle().Tooltip(r.Name)
-		case 1:
-			tone := ToneHealthy
-			switch r.State {
-			case substrate.WorkerUnavailable:
-				tone = ToneUnhealthy
-			case substrate.WorkerDraining:
-				tone = ToneDegraded
-			case substrate.WorkerUnknown:
-				tone = ToneNeutral
-			}
-			if t := substrateSeverityTone(r.AttentionSeverity); toneRank(t) > toneRank(tone) {
-				tone = t
-			}
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Box(c).Shrink(0).Children(func() { statusTag(c, r.State, tone) })
-				if r.WorkerState != nil && r.WorkerState.Kind != r.State {
-					ui.Text(c, r.WorkerState.Kind).FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary).Tooltip(r.WorkerState.Reading)
-				}
-			})
-		case 2:
-			ui.Text(c, r.Pool).SingleLine().TextColor(tk.TextSecondary)
-		case 3:
-			ui.Text(c, r.Node).SingleLine().TextColor(tk.TextSecondary)
-		case 4:
-			switch {
-			case r.Capacity == nil:
-				ui.Text(c, "Unknown").TextColor(tk.TextTertiary)
-			default:
-				used := int32(0)
-				if r.Allocated != nil {
-					used = r.Allocated.Actors
-				}
-				ui.Text(c, fmt.Sprintf("%d of %d", used, r.Capacity.Actors)).TextColor(tk.TextSecondary).
-					Tooltip(fmt.Sprintf("CPU %dm · memory %s capacity", r.Capacity.CPUMillicores, formatBytes(float64(r.Capacity.MemoryBytes))))
-			}
-		case 5:
-			switch {
-			case r.PodReady == nil:
-				ui.Text(c, "Not read").TextColor(tk.TextTertiary)
-			case r.PodTerminating:
-				ui.Text(c, "Terminating").TextColor(tk.Warning)
-			case *r.PodReady:
-				ui.Text(c, "Ready").TextColor(tk.TextSecondary)
-			default:
-				ui.Text(c, "Not ready").TextColor(tk.Error)
-			}
-		case 6:
-			if r.HeldForSeconds != nil {
-				ui.Text(c, "at least "+shortDuration(time.Duration(*r.HeldForSeconds)*time.Second)).TextColor(tk.TextSecondary)
-			}
-		}
-	}).Grow(1).Basis(0).MinHeight(0)
-	if v.workerSel >= 0 && v.workerSel < len(rows) {
-		r := rows[v.workerSel]
-		a.openRef("Pod", "", r.Namespace, r.Pod)
-		v.workerSel = -1
-	}
+		a.subPoolsTable(c.Key("table"), p, w, rows)
+		a.subSourceLine(c.Key("source"), p, w.APITier)
+	})
 }
 
-func (a *App) substrateTemplates(c *ui.Context, tk *theme.Tokens, w substrateWorkspace) {
-	v := a.substrate
-	l := v.templates
-	if a.substrateNotRead(c, l.err) {
-		return
-	}
-	if !l.ok {
-		ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-		return
-	}
-	d := l.data
-	a.substrateToolbar(c, tk, nil)
-	q := strings.ToLower(v.query)
-	var rows []substrate.TemplateRow
-	for _, r := range d.Templates {
-		if q == "" || strings.Contains(strings.ToLower(r.Name), q) {
-			rows = append(rows, r)
+func (a *App) subPoolsTable(c *ui.Context, p *palette, w *substrateWorkspace, pools []substrate.PoolRow) {
+	one := ""
+	for i, r := range w.Pools {
+		if i == 0 {
+			one = r.Namespace
+		} else if r.Namespace != one {
+			one = ""
+			break
 		}
 	}
-	if len(rows) == 0 {
-		ui.Box(c).Grow(1).Center().Children(func() {
-			display.Empty(c, display.EmptyProps{Icon: lucide.Bot(), Title: "No templates", Description: "No template Radar read matches."})
-		})
-		return
-	}
-	cols := []ui.TableColumn{
-		{Title: "Template", MinWidth: 200},
-		{Title: "Startup", Width: 190},
-		{Title: "Atespace", Width: 140},
-		{Title: "Actors", MinWidth: 170},
-		{Title: "Pools", MinWidth: 160},
-		{Title: "Per actor", Width: 150},
-	}
-	v.templateTable.Selected = &v.templateSel
-	v.templateTable.Key = func(i int) any { return rows[i].Atespace + "/" + rows[i].Name }
-	ui.Table(c, webTable(c, &v.templateTable), webCols(cols), len(rows), func(row, col int) {
-		r := rows[row]
-		switch col {
-		case 0:
-			ui.Text(c, r.Name).SingleLine().TruncateMiddle().Tooltip(r.Name)
-		case 1:
-			text, tone := substrateGoldenText(r.Golden)
-			tag := ui.Box(c).Shrink(0).Children(func() { statusTag(c, text, tone) })
-			if r.Golden.Error != "" {
-				tag.Tooltip(r.Golden.Error)
-			}
-		case 2:
-			ui.Text(c, r.Atespace).SingleLine().TextColor(tk.TextSecondary)
-		case 3:
-			s := "Not read"
-			if r.Actors != nil {
-				s = plural(r.Actors.Total, "actor", "actors")
-				if r.AttentionCount != nil && *r.AttentionCount > 0 {
-					s += fmt.Sprintf(" · %d need attention", *r.AttentionCount)
-				}
-			}
-			ui.Text(c, s).SingleLine().TextColor(tk.TextSecondary).Tooltip(substrateStateCounts(r.Actors))
-		case 4:
-			switch {
-			case r.MatchingPools == nil:
-				ui.Text(c, "Unknown").TextColor(tk.TextTertiary)
-			case len(r.MatchingPools) == 0 && r.MatchingPoolsComplete:
-				ui.Text(c, "No pool matches").TextColor(tk.Error)
-			default:
-				names := make([]string, len(r.MatchingPools))
-				for i, p := range r.MatchingPools {
-					names[i] = p.Name
-				}
-				s := namesAndMore(names, 3)
-				if !r.MatchingPoolsComplete {
-					s += " (at least)"
-				}
-				ui.Text(c, s).SingleLine().TextColor(tk.TextSecondary).Tooltip(strings.Join(names, ", "))
-			}
-		case 5:
-			parts := []string{}
-			if r.CPUMillicores > 0 {
-				parts = append(parts, fmt.Sprintf("%dm CPU", r.CPUMillicores))
-			}
-			if r.MemoryBytes > 0 {
-				parts = append(parts, formatBytes(float64(r.MemoryBytes)))
-			}
-			ui.Text(c, orDefault(strings.Join(parts, " · "), "No limits")).TextColor(tk.TextSecondary)
+	connected := subConnected(w.APITier)
+	actorsPartial := w.Coverage.SnapshotCoverage == nil || subCoverageInPart(&w.Coverage.SnapshotCoverage.Actors)
+	var rows []pgScreenRow
+	for _, r := range pools {
+		finding := subPoolFinding(w, r.Namespace, r.Name)
+		open := func() { a.openRef("WorkerPool", substrateGroup, r.Namespace, r.Name) }
+		label := "Open pool " + r.Name
+		if r.Kubernetes == nil {
+			label, open = "Open workers for "+r.Name, func() { a.subShowWorkers(map[string]string{"pool": r.Namespace + "/" + r.Name}) }
 		}
-	}).Grow(1).Basis(0).MinHeight(0)
-	if v.templateSel >= 0 && v.templateSel < len(rows) {
-		r := rows[v.templateSel]
-		v.templateSel = -1
-		a.substrateShowActors(map[string]string{"template": r.Atespace + "/" + r.Name}, false)
+		rows = append(rows, pgScreenRow{key: r.Namespace + "/" + r.Name, label: label, open: open, active: a.pgScreenInspected("WorkerPool", substrateGroup, r.Namespace, r.Name), cells: []func(){
+			func() {
+				ui.Text(c, r.Name).Font(fontMono).FontSize(14).TextColor(p.Text).Wrap().MinWidth(0)
+				if one == "" {
+					pgScreenSub(c, p, r.Namespace)
+				}
+				if r.Kubernetes == nil {
+					pgScreenSub(c, p, "Named by Substrate workers")
+				}
+			},
+			func() {
+				text, sub, known := subPoolWorkers(&r)
+				pgScreenText(c, text, cond(known, p.Text, p.Text3))
+				if sub != "" {
+					pgScreenSub(c, p, sub)
+				}
+			},
+			func() {
+				text, sub, tip, known := subPoolSlotCell(&r, connected, actorsPartial)
+				t := pgScreenText(c, text, cond(known, p.Text, p.Text3))
+				if tip != "" {
+					t.Tooltip(tip)
+				}
+				if sub != "" {
+					pgScreenSub(c, p, sub)
+				}
+			},
+			func() {
+				text, sub := subPoolReady(r.Kubernetes)
+				if text == "" {
+					pgScreenText(c, "WorkerPool not read", p.Text3)
+					return
+				}
+				pgScreenText(c, text, p.Text)
+				if sub != "" {
+					pgScreenSub(c, p, sub)
+				}
+			},
+			func() {
+				x := subPoolReading(&r, finding)
+				if x.Kubernetes != "" {
+					x.Meaning += " Kubernetes: " + x.Kubernetes + "."
+				}
+				x.draw(c).Wrap().Shrink(1).MinWidth(0).MaxWidthPercent(100)
+				if why := subPoolWhy(&r, finding); why != "" {
+					pgScreenSub(c, p, why)
+				}
+			},
+			func() { ui.Text(c, "Open →").FontSize(12).TextColor(p.AccentText).SingleLine() },
+		}})
 	}
-}
-
-var substrateSubtitles = map[string]string{
-	substrateTabOverview:  "Cluster-wide",
-	substrateTabActors:    "Cluster-wide · all atespaces",
-	substrateTabWorkers:   "Cluster-wide",
-	substrateTabTemplates: "Cluster-wide · all atespaces",
+	empty := pgCoverageEmpty(&w.Coverage.Pools, "WorkerPools")
+	switch {
+	case len(w.Pools) > 0:
+		empty = "No pools match these filters."
+	case w.Coverage.Pools.State == "notInstalled":
+		empty = "The WorkerPool kind is not installed."
+	}
+	footer := ""
+	if coverageIncomplete(w.Coverage.Pools.State) {
+		footer = "WorkerPools Radar couldn’t read are not listed: " + coverageLabel(&w.Coverage.Pools) + "."
+	}
+	ui.Column(c).Gap(8).MinWidth(0).Shrink(0).Children(func() {
+		if one != "" {
+			pgScreenSub(c, p, "Namespace: "+one)
+		}
+		pgScreenSection(c.Key("rows"), p, "", empty, footer, 780, []pgScreenCol{{title: "Pool", share: 19}, {title: "Workers accepting actors", share: 17},
+			{title: "Slots on active workers", share: 16}, {title: "Kubernetes readiness", share: 19}, {title: "Needs attention", share: 29}, {width: 80}}, rows)
+	})
 }
