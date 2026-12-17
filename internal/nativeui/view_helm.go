@@ -21,26 +21,21 @@ func (a *App) helmPage(c *ui.Context, tk *theme.Tokens) {
 	h := a.helm
 	if h.open != nil {
 		a.helmReleasePage(c, tk, h.open)
+		a.installView(c, tk)
 		return
 	}
+	defer a.installView(c, tk)
 	rows := h.shown()
 	p := a.pal()
 	ui.Column(c).Fill().Children(func() {
 		ui.Box(c).Padding(16, 24).Children(func() {
-			pageHeader(c, tk, "Helm", "Installed Helm releases for this cluster.", h.loading, nil)
+			pageHeader(c, tk, "Helm", "Installed Helm releases and the chart catalog for this cluster.", h.loading, nil)
 		})
-		ui.Row(c).Shrink(0).PaddingX(16).Background(p.Well).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Column(c).AlignItems(ui.Stretch).PaddingTop(10).Children(func() {
-				ui.Row(c).Gap(8).PaddingX(16).PaddingBottom(10).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, lucide.List()).FontSize(16).TextColor(p.Text)
-					ui.Text(c, "Installed").FontSize(15).FontWeight(500).TextColor(p.Text)
-					if h.loaded {
-						countPill(c, p, fmt.Sprint(len(h.rows)), false, false)
-					}
-				})
-				ui.Box(c).Height(2).Background(p.Accent)
-			})
-		})
+		a.helmTabs(c)
+		if h.charts {
+			a.chartCatalogView(c)
+			return
+		}
 		ui.Row(c).Shrink(0).Padding(10, 16).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Background(p.Well).Children(func() {
 			ui.Box(c.Key("helm-search")).Width(450).Children(func() {
 				field.SearchBar(c, &h.query, field.SearchBarProps{Placeholder: "Search releases..."})
@@ -61,14 +56,21 @@ func (a *App) helmListBody(c *ui.Context, tk *theme.Tokens, rows []helmRow) {
 		if note := helmCoverage(h.inv); note != "" {
 			feedback.Alert(c, note, feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
 		}
+		if h.checkErr != nil {
+			feedback.Alert(c, "Upgrade checks failed: "+h.checkErr.Error(), feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined, Selectable: true})
+		}
 		if !h.loaded {
 			ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
 			return
 		}
 		if len(rows) == 0 {
-			ui.Box(c).Grow(1).Center().Children(func() {
+			ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
 				display.Empty(c, display.EmptyProps{Icon: lucide.Package(), Title: "No Helm releases found",
 					Description: "No release is installed in the namespaces shown."})
+				if h.query == "" && a.settingsButton(c.Key("browse"), "Browse charts to install", setSecondary, false) {
+					h.charts = true
+					a.loadCatalog(false)
+				}
 			})
 			return
 		}
@@ -129,6 +131,10 @@ func (a *App) helmTable(c *ui.Context, tk *theme.Tokens, rows []helmRow) {
 				ui.Text(c, r.Name).SingleLine()
 				if r.Controller != nil {
 					display.Tag(c, r.Controller.Tool, display.TagProps{Size: theme.Small, Color: display.TagColor("blue")})
+				}
+				if v := h.newerChart(r); v != "" {
+					tip := "Upgrade available: " + r.ChartVersion + " → " + v
+					ui.Icon(c, lucide.CircleArrowUp()).FontSize(14).TextColor(tk.Warning).Shrink(0).Label(tip).Tooltip(tip)
 				}
 			})
 		case 1:
@@ -221,6 +227,9 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 			if !row.Observed {
 				statusTag(c, cmp.Or(r.data.Status, row.Status), helmStatusTone(cmp.Or(r.data.Status, row.Status)))
 			}
+			if v := a.helm.newerChart(row); v != "" {
+				appChip(c, a.pal(), v+" available", a.pal().Warning)
+			}
 			if canWrite && r.loaded && r.err == nil {
 				if action.Button(c.Key("helm-upgrade"), "Upgrade", action.ButtonProps{Size: theme.Small}).Clicked() {
 					a.openUpgrade(r)
@@ -254,6 +263,7 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 			{Label: fmt.Sprintf("Resources (%d)", len(r.data.Resources))},
 			{Label: "Values"},
 			{Label: "Manifest"},
+			{Label: fmt.Sprintf("Hooks (%d)", len(r.data.Hooks))},
 		}
 		sel := r.tab
 		nav.Tabs(c.Key("helm-tabs"), &sel, nav.TabsProps{Items: items, Variant: nav.TabsSquare, Size: theme.Small}, nil)
@@ -269,6 +279,12 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 							ui.Text(c, strings.TrimSpace(r.data.Notes)).Font("monospace").FontSize(tk.FontSizeSM).Selectable()
 						})
 					}
+					if len(r.data.Dependencies) > 0 {
+						a.helmDependencies(c, tk, r.data.Dependencies)
+					}
+					if strings.TrimSpace(r.data.Readme) != "" {
+						a.helmReadme(c, tk, r)
+					}
 				})
 			})
 		case helmTabHistory:
@@ -277,6 +293,8 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 			a.helmResources(c, tk, r)
 		case helmTabValues:
 			a.helmValuesTab(c, tk, r, canWrite)
+		case helmTabHooks:
+			a.helmHooksTab(c, r)
 		case helmTabManifest:
 			if r.manErr != nil {
 				feedback.Alert(c, "Could not read the manifest", feedback.AlertProps{Type: feedback.Error, Description: r.manErr.Error()})
@@ -289,6 +307,7 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 	a.helmRollbackDialog(c, tk, r)
 	a.helmUpgradeDialog(c, tk, r)
 	a.helmUninstallDialog(c, tk, r)
+	a.chartSourceView(c, r)
 }
 
 func helmFacts(c *ui.Context, tk *theme.Tokens, row helmRow, d HelmReleaseDetail) {

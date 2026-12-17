@@ -87,6 +87,9 @@ type trafficView struct {
 	sources    *traffic.SourcesResponse
 	sourcesErr error
 	detecting  bool
+	// awaiting is set after a traffic source was installed, until it answers.
+	awaiting   bool
+	checkedAt  time.Time
 	connecting bool
 	connected  bool
 	connErr    string
@@ -169,7 +172,7 @@ func (a *App) detectTraffic() {
 	go func() {
 		s, err := a.client.TrafficSources(context.Background())
 		a.post(func() {
-			v.detecting = false
+			v.detecting, v.checkedAt = false, time.Now()
 			if err != nil {
 				v.sourcesErr = err
 				if IsContextChanged(err) {
@@ -179,10 +182,30 @@ func (a *App) detectTraffic() {
 			}
 			v.sources, v.sourcesErr = &s, nil
 			if trafficAvailable(&s) {
+				v.awaiting = false
 				a.connectTraffic()
 			}
 		})
 	}()
+}
+
+const trafficSourcePoll = 30 * time.Second
+
+// awaitTraffic looks for the source just installed until it answers or the
+// user goes back.
+func (a *App) awaitTraffic() {
+	v := a.traffic
+	if !v.awaiting {
+		return
+	}
+	a.detectTraffic()
+	time.AfterFunc(trafficSourcePoll, func() {
+		a.post(func() {
+			if a.traffic == v {
+				a.awaitTraffic()
+			}
+		})
+	})
 }
 
 func (a *App) connectTraffic() {

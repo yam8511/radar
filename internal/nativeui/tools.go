@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/skyhook-io/radar/internal/helm"
 	"sigs.k8s.io/yaml"
 )
 
@@ -29,6 +30,16 @@ type helmView struct {
 	open     *helmRelease
 	// want is the namespace/name of a release to open once the list holds it.
 	want string
+
+	charts  bool // the Catalog tab
+	catalog *chartCatalog
+
+	// upgrades are the newer chart versions found, by storage/name.
+	upgrades  map[string]*helm.UpgradeInfo
+	checkErr  error
+	checking  bool
+	checkedAt time.Time
+	checkedNS string
 }
 
 // helmRow is one release in the list, from Helm's storage or, where that was
@@ -57,7 +68,7 @@ func (r helmRow) managedBy() string {
 }
 
 func newHelmView() *helmView {
-	h := &helmView{selected: -1}
+	h := &helmView{selected: -1, catalog: newChartCatalog()}
 	h.table.Selected = &h.selected
 	return h
 }
@@ -91,8 +102,44 @@ func helmRows(inv HelmInventory) []helmRow {
 	return out
 }
 
+// upgradeChecksLast is how long an upgrade check holds: it reads the
+// registries charts come from, and the list reloads with every change.
+const upgradeChecksLast = 5 * time.Minute
+
+func (a *App) checkHelmUpgrades() {
+	h := a.helm
+	nss := a.selectedNamespaces()
+	key := strings.Join(nss, ",")
+	if h.checking || h.checkedNS == key && time.Since(h.checkedAt) < upgradeChecksLast {
+		return
+	}
+	h.checking = true
+	go func() {
+		found, err := a.client.HelmUpgradeChecks(context.Background(), nss)
+		a.post(func() {
+			h.checking, h.checkErr, h.checkedAt, h.checkedNS = false, err, time.Now(), key
+			if err == nil {
+				h.upgrades = found
+			}
+		})
+	}()
+}
+
+// newerChart is the version the release can be upgraded to, or "".
+func (h *helmView) newerChart(r helmRow) string {
+	u := h.upgrades[r.Storage+"/"+r.Name]
+	if u == nil || !u.UpdateAvailable || r.managedBy() != "" || r.Observed {
+		return ""
+	}
+	return u.LatestVersion
+}
+
 func (a *App) loadHelm() {
 	h := a.helm
+	if h.charts {
+		a.loadCatalog(false)
+	}
+	a.checkHelmUpgrades()
 	h.gen++
 	gen, nss := h.gen, a.selectedNamespaces()
 	h.loading = true
@@ -153,6 +200,8 @@ type helmRelease struct {
 	upgrade   *helmUpgrade
 	uninstall *helmUninstall
 	compare   *helmCompare
+	source    *chartSourceDialog
+	readme    ui.ScrollState
 }
 
 const (
@@ -161,6 +210,7 @@ const (
 	helmTabResources
 	helmTabValues
 	helmTabManifest
+	helmTabHooks
 )
 
 func (a *App) openHelmRelease(row helmRow) {

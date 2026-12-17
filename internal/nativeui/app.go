@@ -34,6 +34,8 @@ type App struct {
 	topo              *topoView
 	tl                *timelineView
 	helm              *helmView
+	install           *installWizard
+	images            remoteImages
 	audit             *auditView
 	upgrade           *upgradeView
 	velero            *veleroView
@@ -134,7 +136,8 @@ type App struct {
 	SaveNudgeState func(NudgeState) error
 	// SavePinnedLanes keeps the Timeline's pinned rows for the next start.
 	SavePinnedLanes func([]PinnedLane) error
-	// FetchURL reads a page of the internet: the star count, and the Radar
+	// FetchURL reads a page of the internet: the star count, the pictures of
+	// the chart catalog and of chart READMEs, and the Radar
 	// Cloud dialog's current terms. Without it neither is asked for.
 	FetchURL func(ctx context.Context, url string) ([]byte, error)
 	// SelfUpdateReady is whether the updater has a newer version to install.
@@ -221,6 +224,10 @@ func (a *App) newPageViews() {
 	a.tl = newTimelineView()
 	a.tl.pins = pins
 	a.helm = newHelmView()
+	// What it would install was chosen for the cluster just left.
+	if a.install != nil {
+		a.install.closed, a.install = true, nil
+	}
 	a.audit = newAuditView()
 	a.upgrade = newUpgradeView()
 	a.velero = newVeleroView()

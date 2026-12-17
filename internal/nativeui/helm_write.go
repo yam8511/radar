@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/skyhook-io/radar/internal/helm"
 	"sigs.k8s.io/yaml"
 )
 
@@ -202,6 +203,8 @@ type helmReview struct {
 	version    string
 	repository string
 	upgrade    bool
+	from       *helm.SourceUpgradeSelection
+	note       string
 }
 
 // helmUpgrade is the upgrade dialog: pick a version, optionally edit the
@@ -215,16 +218,12 @@ type helmUpgrade struct {
 	version    string
 	editValues bool
 	code       *editor.State
-	userValues map[string]any
 	busy       bool
 	err        error
 	review     *helmReview
-
-	source    *HelmSourceStatus
-	sourceErr error
-	pick      string
-	recording bool
-	recordErr error
+	// from is the source chosen for this upgrade, when it is not the one
+	// Radar follows on its own.
+	from *helm.SourceUpgradeSelection
 }
 
 type helmUninstall struct {
@@ -252,11 +251,16 @@ func (a *App) startValuesEdit(r *helmRelease) {
 				ed.err = err
 				return
 			}
-			buf := editor.NewBuffer(text)
-			buf.SetLanguage(editor.LanguageFor("values.yaml"))
-			ed.code = &editor.State{Buffer: buf, DiffBase: editor.NewBuffer(text)}
+			ed.code = valuesEditor(text, text)
 		})
 	}()
+}
+
+// valuesEditor edits text as YAML, marking what differs from base.
+func valuesEditor(text, base string) *editor.State {
+	buf := editor.NewBuffer(text)
+	buf.SetLanguage(editor.LanguageFor("values.yaml"))
+	return &editor.State{Buffer: buf, DiffBase: editor.NewBuffer(base)}
 }
 
 func (a *App) previewValuesEdit(r *helmRelease) {
@@ -296,21 +300,11 @@ func (a *App) openUpgrade(r *helmRelease) {
 		if err == nil && info.Error == "" && info.SourceIssue == "" {
 			versions, err = a.client.HelmVersions(ctx, r.row.Storage, r.row.Name)
 		}
-		var source *HelmSourceStatus
-		var sourceErr error
-		if err == nil && sourceCanBeRecorded(info.SourceIssue) {
-			st, serr := a.client.HelmSourceStatus(ctx, r.row.Storage, r.row.Name)
-			source, sourceErr = &st, serr
-			if serr != nil {
-				source = nil
-			}
-		}
 		a.post(func() {
 			if r.upgrade != u {
 				return
 			}
 			u.loading, u.info, u.infoErr, u.versions = false, info, err, versions
-			u.source, u.sourceErr, u.pick = source, sourceErr, "0"
 			u.version = info.LatestVersion
 			if u.version == "" && len(versions) > 0 {
 				u.version = versions[0]
@@ -361,9 +355,7 @@ func (a *App) setUpgradeEditValues(r *helmRelease, on bool) {
 				u.err = err
 				return
 			}
-			buf := editor.NewBuffer(text)
-			buf.SetLanguage(editor.LanguageFor("values.yaml"))
-			u.code = &editor.State{Buffer: buf, DiffBase: editor.NewBuffer(text)}
+			u.code = valuesEditor(text, text)
 		})
 	}()
 }
@@ -389,7 +381,7 @@ func (a *App) previewUpgrade(r *helmRelease) {
 		edited = vals
 	}
 	u.busy, u.err = true, nil
-	version, repo := u.version, u.info.RepositoryName
+	version, repo, from := u.version, u.info.RepositoryName, u.from
 	go func() {
 		ctx := context.Background()
 		vals := edited
@@ -402,7 +394,17 @@ func (a *App) previewUpgrade(r *helmRelease) {
 			}
 		}
 		var p HelmValuesPreview
-		if err == nil {
+		var bound *helm.SourceUpgradeSelection
+		note := ""
+		switch {
+		case err != nil:
+		case from != nil:
+			var sp helm.ValuesPreviewResponse
+			sp, err = a.client.HelmSourcePreview(ctx, r.row.Storage, r.row.Name, vals, version, *from)
+			sel := *from
+			sel.PreviewDigest = sp.PreviewDigest
+			bound, p.ManifestDiff, note = &sel, sp.ManifestDiff, sourcePreviewNote(*from, sp)
+		default:
 			p, err = a.client.HelmPreview(ctx, r.row.Storage, r.row.Name, vals, version, repo)
 		}
 		a.post(func() {
@@ -410,13 +412,30 @@ func (a *App) previewUpgrade(r *helmRelease) {
 				return
 			}
 			u.busy = false
+			if sourceMustBeChosen(err) {
+				a.reopenChartSource(r, err.Error())
+				return
+			}
 			if err != nil {
 				u.err = err
 				return
 			}
-			u.review = &helmReview{open: true, diff: newDiffText(p.ManifestDiff), values: vals, version: version, repository: repo, upgrade: true}
+			u.review = &helmReview{open: true, diff: newDiffText(p.ManifestDiff), values: vals, version: version, repository: repo, upgrade: true,
+				from: bound, note: note}
 		})
 	}()
+}
+
+func sourcePreviewNote(sel helm.SourceUpgradeSelection, p helm.ValuesPreviewResponse) string {
+	recorded := "not recorded"
+	if p.BaselineSource != nil {
+		recorded = firstNonEmpty(p.BaselineSource.URL, p.BaselineSource.Reference)
+	}
+	baseline := "unknown"
+	if p.BaselineRevision > 0 {
+		baseline = fmt.Sprint(p.BaselineRevision)
+	}
+	return fmt.Sprintf("Selected source: %s. Baseline revision: %s, recorded source: %s.", firstNonEmpty(sel.Source.URL, sel.Source.Reference), baseline, recorded)
 }
 
 // userSupplied takes the user's values out of the values response, which
@@ -440,13 +459,19 @@ func (a *App) applyReview(r *helmRelease, rv *helmReview) {
 	go func() {
 		ctx := context.Background()
 		var err error
-		if rv.upgrade {
+		if rv.from != nil {
+			err = a.client.HelmSourceUpgrade(ctx, r.row.Storage, r.row.Name, rv.values, rv.version, *rv.from)
+		} else if rv.upgrade {
 			err = a.client.HelmUpgrade(ctx, r.row.Storage, r.row.Name, rv.version, rv.repository, rv.values)
 		} else {
 			err = a.client.HelmApplyValues(ctx, r.row.Storage, r.row.Name, rv.values)
 		}
 		a.post(func() {
 			rv.busy = false
+			if err != nil && (rv.from != nil || sourceMustBeChosen(err)) && !IsContextChanged(err) {
+				a.reopenChartSource(r, err.Error())
+				return
+			}
 			if err != nil {
 				rv.err = err
 				if IsContextChanged(err) {
@@ -454,6 +479,7 @@ func (a *App) applyReview(r *helmRelease, rv *helmReview) {
 				}
 				return
 			}
+			a.helm.checkedAt = time.Time{}
 			if rv.upgrade {
 				a.notice = fmt.Sprintf("Upgraded %s to %s", r.row.Name, rv.version)
 				r.upgrade = nil
@@ -489,73 +515,6 @@ func (a *App) runUninstall(r *helmRelease) {
 				a.helm.open = nil
 			}
 			a.loadHelm()
-		})
-	}()
-}
-
-type HelmSourceCandidate struct {
-	Type      string `json:"type"`
-	Reference string `json:"reference"`
-	URL       string `json:"url,omitempty"`
-}
-
-// HelmSourceStatus is what Radar knows of where a release's chart came from.
-// Candidates are configured sources that publish the exact chart version.
-type HelmSourceStatus struct {
-	Changing             bool                  `json:"changing"`
-	Confirmed            bool                  `json:"confirmed"`
-	SourceChangeRequired bool                  `json:"sourceChangeRequired"`
-	Recorded             *HelmSourceCandidate  `json:"recorded"`
-	Candidates           []HelmSourceCandidate `json:"candidates"`
-}
-
-func (c *Client) HelmSourceStatus(ctx context.Context, ns, name string) (HelmSourceStatus, error) {
-	var out HelmSourceStatus
-	err := c.sendTimeout(ctx, helmPreviewTimeout, http.MethodGet, helmPath(ns, name)+"/source", nil, nil, &out)
-	return out, err
-}
-
-// HelmRecordSource records src as where the release's chart came from. The
-// server first checks the package src serves against the chart Helm stored.
-func (c *Client) HelmRecordSource(ctx context.Context, ns, name string, src HelmSourceCandidate) error {
-	return c.sendTimeout(ctx, helmPreviewTimeout, http.MethodPut, helmPath(ns, name)+"/source", nil, src, nil)
-}
-
-// sourceCanBeRecorded reports whether recording one of the configured
-// sources would let the upgrade go ahead. A failed chart change needs a
-// source chosen with a preview, which only the web UI offers.
-func sourceCanBeRecorded(issue string) bool {
-	switch issue {
-	case "untracked", "source_confirmation_required", "ambiguous_repository", "ambiguous_source":
-		return true
-	}
-	return false
-}
-
-func (a *App) recordSource(r *helmRelease) {
-	u := r.upgrade
-	if u == nil || u.source == nil || u.recording {
-		return
-	}
-	i, err := strconv.Atoi(u.pick)
-	if err != nil || i < 0 || i >= len(u.source.Candidates) {
-		return
-	}
-	src := u.source.Candidates[i]
-	u.recording, u.recordErr = true, nil
-	go func() {
-		err := a.client.HelmRecordSource(context.Background(), r.row.Storage, r.row.Name, src)
-		a.post(func() {
-			if r.upgrade != u {
-				return
-			}
-			u.recording = false
-			if err != nil {
-				u.recordErr = err
-				return
-			}
-			a.notice = "Recorded " + src.Reference + " as the chart's source"
-			a.openUpgrade(r)
 		})
 	}()
 }

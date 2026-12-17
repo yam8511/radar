@@ -122,6 +122,8 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 		var payload struct {
 			Error     string `json:"error"`
 			ErrorCode string `json:"error_code"`
+			// The Helm handlers spell it this way.
+			HelmCode  string `json:"errorCode"`
 			ErrorType string `json:"errorType"`
 		}
 		_ = json.Unmarshal(respBody, &payload)
@@ -129,7 +131,7 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 		if msg == "" {
 			msg = strings.TrimSpace(string(respBody))
 		}
-		return &APIError{Status: res.StatusCode, Message: msg, Code: payload.ErrorCode, ErrorType: payload.ErrorType}
+		return &APIError{Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode), ErrorType: payload.ErrorType}
 	}
 	if raw, ok := out.(*rawOut); ok {
 		raw.data = respBody
@@ -290,17 +292,35 @@ type StreamEvent struct {
 // ctx ends or the handler returns. The handler stops when ctx does: it watches
 // the request's context, as it does for a browser that went away.
 func (c *Client) Stream(ctx context.Context, path string, query url.Values, fn func(StreamEvent)) error {
+	return c.stream(ctx, http.MethodGet, path, query, nil, fn)
+}
+
+func (c *Client) stream(ctx context.Context, method, path string, query url.Values, body any, fn func(StreamEvent)) error {
+	var reader io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		reader = bytes.NewReader(data)
+	}
 	target := "/api" + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req := httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req := httptest.NewRequestWithContext(ctx, method, target, reader)
 	req.Host = c.host
 	req.RemoteAddr = "127.0.0.1:0"
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if id := c.ConnectionID(); id != "" && method != http.MethodGet {
+		req.Header.Set(connectionHeader, id)
+	}
 
 	pr, pw := io.Pipe()
 	w := &streamWriter{header: http.Header{}, pw: pw}
@@ -317,7 +337,12 @@ func (c *Client) Stream(ctx context.Context, path string, query url.Values, fn f
 	_ = pr.Close()
 	<-done
 	if w.status >= 300 {
-		return &APIError{Status: w.status, Message: "event stream refused"}
+		var payload struct {
+			Error     string `json:"error"`
+			ErrorCode string `json:"error_code"`
+		}
+		_ = json.Unmarshal(w.refusal.Bytes(), &payload)
+		return &APIError{Status: w.status, Message: firstNonEmpty(payload.Error, "event stream refused"), Code: payload.ErrorCode}
 	}
 	return err
 }
@@ -362,6 +387,8 @@ type streamWriter struct {
 	header http.Header
 	status int
 	pw     *io.PipeWriter
+	// refusal is the body of an answer that is not a stream.
+	refusal bytes.Buffer
 }
 
 func (w *streamWriter) Header() http.Header { return w.header }
@@ -375,6 +402,9 @@ func (w *streamWriter) WriteHeader(status int) {
 func (w *streamWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
+	}
+	if w.status >= 300 {
+		return w.refusal.Write(b)
 	}
 	return w.pw.Write(b)
 }

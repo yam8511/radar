@@ -3,8 +3,6 @@ package nativeui
 import (
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -57,6 +55,9 @@ func (a *App) helmReviewBody(c *ui.Context, tk *theme.Tokens, r *helmRelease, rv
 	if rv.upgrade {
 		ui.Text(c, "A preview does not check hooks, data or fields Kubernetes will not change in place, and Helm does not upgrade CRDs from a chart's crds/ directory.").
 			FontSize(tk.FontSizeSM).TextColor(tk.TextTertiary)
+	}
+	if rv.note != "" {
+		ui.Text(c, rv.note).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).Wrap().Selectable()
 	}
 	ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		diffView(c, tk, "review-diff", rv.diff, "The rendered manifest does not change. Helm still records a new revision.")
@@ -163,30 +164,13 @@ func (a *App) helmUpgradeDialog(c *ui.Context, tk *theme.Tokens, r *helmRelease)
 			if why := u.blocked(); why != "" {
 				feedback.Alert(c, "Radar will not upgrade this release from here", feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined,
 					Description: why, Selectable: true})
-				recordable := u.source != nil && !u.source.SourceChangeRequired && len(u.source.Candidates) > 0
-				if recordable {
-					a.helmSourcePicker(c, tk, r, u)
-				} else {
-					what := "Choosing a chart source"
-					if u.source != nil && len(u.source.Candidates) == 0 && !u.source.SourceChangeRequired {
-						what = "No configured source publishes this chart version. Adding a repository or OCI source, and choosing one"
-					}
-					if u.sourceErr != nil {
-						feedback.Alert(c, "Could not read the chart's source", feedback.AlertProps{Type: feedback.Error, Description: u.sourceErr.Error(), Selectable: true})
-					}
-					ui.Text(c, what+" with a preview, is done in Radar's web UI: Helm, this release, Choose chart source.").
-						FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-				}
 				ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					if u.recording {
-						feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-					}
 					if action.Button(c.Key("close"), "Close", action.ButtonProps{}).Clicked() {
 						u.open = false
 					}
-					if recordable && action.Button(c.Key("record"), "Record this source", action.ButtonProps{Variant: action.Primary}).
-						Disabled(u.recording).Clicked() {
-						a.recordSource(r)
+					if action.Button(c.Key("source"), "Choose chart source", action.ButtonProps{Variant: action.Primary}).Clicked() {
+						u.open = false
+						a.openChartSource(r, u.info.SourceIssue)
 					}
 				})
 				return
@@ -195,7 +179,17 @@ func (a *App) helmUpgradeDialog(c *ui.Context, tk *theme.Tokens, r *helmRelease)
 				ui.Text(c, "Installed").TextColor(tk.TextSecondary)
 				ui.Text(c, orDefault(u.info.CurrentVersion, "unknown"))
 				ui.Text(c, "From").TextColor(tk.TextSecondary)
-				ui.Text(c, orDefault(u.info.ChartRef, u.info.RepositoryName)).Selectable()
+				from := orDefault(u.info.ChartRef, u.info.RepositoryName)
+				if u.from != nil {
+					from = firstNonEmpty(u.from.Source.URL, u.from.Source.Reference)
+				}
+				ui.Row(c).Gap(10).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					ui.Text(c, from).Selectable().MinWidth(0).Wrap()
+					if !u.busy && setLink(c, a.pal(), "change-source", "Change source", false) {
+						u.open = false
+						a.openChartSource(r, u.info.SourceIssue)
+					}
+				})
 			})
 			opts := make([]field.SelectOption, 0, len(u.versions))
 			for _, v := range u.versions {
@@ -215,7 +209,9 @@ func (a *App) helmUpgradeDialog(c *ui.Context, tk *theme.Tokens, r *helmRelease)
 				ui.Text(c, "This is older than the installed version.").FontSize(tk.FontSizeSM).TextColor(tk.Warning)
 			}
 			edit := u.editValues
-			if choice.Checkbox(c.Key("edit-values"), &edit, "Edit the values for this upgrade", choice.CheckboxProps{}); edit != u.editValues {
+			if u.from != nil {
+				ui.Text(c, "Review your settings: these are the release's own, and exactly what is here gets applied.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
+			} else if choice.Checkbox(c.Key("edit-values"), &edit, "Edit the values for this upgrade", choice.CheckboxProps{}); edit != u.editValues {
 				a.setUpgradeEditValues(r, edit)
 			}
 			if !u.editValues {
@@ -294,21 +290,3 @@ func (a *App) helmUninstallDialog(c *ui.Context, tk *theme.Tokens, r *helmReleas
 
 // helmSourcePicker offers the configured sources that publish the release's
 // exact chart version, to record one as where it came from.
-func (a *App) helmSourcePicker(c *ui.Context, tk *theme.Tokens, r *helmRelease, u *helmUpgrade) {
-	chart := strings.TrimSpace(r.row.Chart + " " + r.row.ChartVersion)
-	ui.Text(c, "Configured sources that publish "+chart+":").FontSize(tk.FontSizeSM)
-	opts := make([]field.SelectOption, len(u.source.Candidates))
-	for i, s := range u.source.Candidates {
-		label := s.Reference
-		if s.URL != "" && s.URL != s.Reference {
-			label += " · " + s.URL
-		}
-		opts[i] = field.SelectOption{Value: strconv.Itoa(i), Label: label}
-	}
-	field.Select(c, &u.pick, field.SelectProps{Options: opts, Disabled: u.recording})
-	ui.Text(c, "Recording one first checks its package against the chart Helm stored. The same chart can be published in more than one place, so a match does not prove where the release was installed from.").
-		FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
-	if u.recordErr != nil {
-		feedback.Alert(c, "The source was not recorded", feedback.AlertProps{Type: feedback.Error, Description: u.recordErr.Error(), Selectable: true})
-	}
-}

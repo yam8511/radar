@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/skyhook-io/radar/internal/helm"
 )
 
 // HelmInventory is the Helm list as far as the caller's access reaches:
@@ -100,6 +102,11 @@ type HelmReleaseDetail struct {
 	Notes       string         `json:"notes"`
 	History     []HelmRevision `json:"history"`
 	Resources   []HelmResource `json:"resources"`
+
+	Hooks           []helm.HelmHook        `json:"hooks"`
+	HookDiagnostics []helm.HookDiagnostic  `json:"hookDiagnostics"`
+	Readme          string                 `json:"readme"`
+	Dependencies    []helm.ChartDependency `json:"dependencies"`
 }
 
 func helmPath(ns, name string) string {

@@ -38,7 +38,12 @@ func (a *App) trafficPage(c *ui.Context, tk *theme.Tokens) {
 		})
 		return
 	case !trafficAvailable(v.sources):
-		a.trafficWizard(c, v.sources)
+		if v.awaiting {
+			a.trafficAwaiting(c)
+		} else {
+			a.trafficWizard(c, v.sources)
+		}
+		a.installView(c, tk)
 		return
 	}
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
@@ -93,13 +98,33 @@ func (a *App) trafficWizard(c *ui.Context, s *traffic.SourcesResponse) {
 							ui.Text(c, titleCase(r.Name)).FontSize(14).FontWeight(500).TextColor(p.Text)
 						})
 						ui.Text(c, r.Reason).FontSize(14).TextColor(p.Text2).Wrap()
-						if r.InstallCommand != "" {
+						if h := r.HelmChart; h != nil {
+							if a.settingsButton(c.Key("install"), "Install "+titleCase(r.Name)+" with Helm", setBrand, false) {
+								a.startInstall(chartPick{repo: h.Repo, chart: h.ChartName, version: firstNonEmpty(h.Version, latestVersion), hub: true, repoURL: h.RepoURL, presets: h.DefaultValues},
+									func(string, string) {
+										a.traffic.awaiting = true
+										a.awaitTraffic()
+									})
+							}
+						} else if r.InstallCommand != "" {
 							terminalBlock(c, p, "", r.InstallCommand)
 						}
 						if r.DocsURL != "" && a.OpenURL != nil && a.secondaryButton(c.Key("docs"), "View documentation") {
 							a.openExternal(r.DocsURL)
 						}
 					})
+					if r.AlternativeName != "" {
+						ui.Column(c.Key("alternative")).Padding(16).Gap(10).Radius(8).Border(1, p.Border).Children(func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								appChip(c, p, "Alternative", p.Text2)
+								ui.Text(c, titleCase(r.AlternativeName)).FontSize(14).FontWeight(500).TextColor(p.Text)
+							})
+							ui.Text(c, r.AlternativeReason).FontSize(14).TextColor(p.Text2).Wrap()
+							if r.AlternativeDocsURL != "" {
+								a.settingsURL(c, "alternative-docs", "Learn more about "+r.AlternativeName, r.AlternativeDocsURL)
+							}
+						})
+					}
 				} else if !slices.ContainsFunc(s.Detected, func(d traffic.SourceStatus) bool { return d.Status == "not_found" }) {
 					ui.Column(c).Padding(16).Gap(10).Radius(8).Border(1, p.Border).Children(func() {
 						ui.Text(c, "No traffic source detected. Install Cilium with Hubble for traffic visibility.").FontSize(14).TextColor(p.Text2).Wrap()
@@ -115,6 +140,33 @@ func (a *App) trafficWizard(c *ui.Context, s *traffic.SourcesResponse) {
 					}
 				})
 			})
+		})
+	})
+}
+
+func (a *App) trafficAwaiting(c *ui.Context) {
+	v, p := a.traffic, a.pal()
+	ui.Column(c.Key("awaiting")).Fill().Center().Gap(20).Children(func() {
+		ui.Icon(c, lucide.Radar()).FontSize(44).TextColor(p.Success)
+		ui.Column(c).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "Waiting for traffic source…").FontSize(18).FontWeight(500).TextColor(p.Text)
+			ui.Text(c, "Checking for availability").FontSize(14).TextColor(p.Text2)
+		})
+		ui.Column(c).Width(360).Gap(4).Padding(16).Radius(8).Background(p.Elevated.Alpha(0.5)).Children(func() {
+			last := "never"
+			if !v.checkedAt.IsZero() {
+				last = compactAge(v.checkedAt)
+			}
+			ui.Text(c, "Last checked: "+last).FontSize(14).TextColor(p.Text3)
+			ui.Text(c, "Polls every 30 seconds automatically").FontSize(14).TextColor(p.Text3)
+		})
+		ui.Row(c).Gap(8).Children(func() {
+			if a.settingsButton(c.Key("back"), "Back", setSecondary, false) {
+				v.awaiting = false
+			}
+			if a.settingsButton(c.Key("check"), "Check Now", setSecondary, v.detecting) {
+				a.detectTraffic()
+			}
 		})
 	})
 }

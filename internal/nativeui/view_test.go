@@ -65,6 +65,8 @@ type fakeAPI struct {
 	// answers replaces the answer of one write, keyed by "METHOD path".
 	answers     map[string]func(body string) (int, any)
 	gpuDevQuery url.Values // the last devices read
+	// installEvents is what the install stream sends, one JSON object each.
+	installEvents []string
 }
 
 func newFakeAPI() *fakeAPI {
@@ -343,7 +345,31 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.helmUntracked = false
 		write(map[string]any{"status": "success"})
 	case p == "/api/helm/releases/default/web/source":
-		write(map[string]any{"candidates": []any{map[string]any{"type": "repository", "reference": "charts", "url": "https://charts.example.com"}}})
+		write(map[string]any{"revision": 3, "candidates": []any{map[string]any{"type": "repository", "reference": "charts", "url": "https://charts.example.com"}}})
+	case p == "/api/helm/upgrade-check":
+		write(map[string]any{"releases": map[string]any{
+			"default/web":         map[string]any{"currentVersion": "1.2.0", "latestVersion": "1.3.0", "updateAvailable": true},
+			"kube-system/traefik": map[string]any{"currentVersion": "30.0.0", "latestVersion": "31.0.0", "updateAvailable": true}}})
+	case p == "/api/helm/repositories" && r.Method == http.MethodGet:
+		write([]any{map[string]any{"name": "charts", "url": "https://charts.example.com", "lastUpdated": time.Now().Add(-3 * time.Hour).Format(time.RFC3339)},
+			map[string]any{"name": "extra", "url": "https://extra.example.com"}})
+	case strings.HasPrefix(p, "/api/helm/repositories/"):
+		write(map[string]any{"status": "success"})
+	case p == "/api/helm/oci-sources":
+		write([]string{"oci://registry.example.com/charts"})
+	case p == "/api/helm/charts":
+		write(map[string]any{"total": 3, "charts": []any{
+			map[string]any{"name": "web", "version": "1.3.0", "appVersion": "2.1", "description": "A web server", "repository": "charts"},
+			map[string]any{"name": "old", "version": "0.1.0", "repository": "charts", "deprecated": true},
+			map[string]any{"name": "cache", "version": "4.0.0", "repository": "extra"}}})
+	case p == "/api/helm/charts/charts/web/1.3.0":
+		write(map[string]any{"name": "web", "version": "1.3.0", "description": "A web server", "home": "https://web.example.com", "repository": "charts",
+			"maintainers": []any{map[string]any{"name": "Sam"}}, "readme": "# Web\n\nServes pages.", "values": map[string]any{"replicaCount": 1, "image": map[string]any{"tag": "2.1"}}})
+	case p == "/api/helm/releases/install-stream":
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, ev := range f.installEvents {
+			fmt.Fprintf(w, "data: %s\n\n", ev)
+		}
 	case p == "/api/helm/releases/default/web/upgrade-info" && f.helmUntracked:
 		write(map[string]any{"currentVersion": "1.2.0", "sourceIssue": "untracked", "error": "select and confirm a chart source to continue"})
 	case p == "/api/helm/releases/default/web/upgrade-info":

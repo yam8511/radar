@@ -333,7 +333,7 @@ func (a *App) timelineKinds(c *ui.Context, p *palette) {
 
 // menuRow is an entry of a menu that can be ticked.
 func menuRow(c *ui.Context, p *palette, label string, on bool) bool {
-	b := ui.ButtonBase(c).Label(label).Row().FillWidth().Gap(8).Padding(6, 8).Radius(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).AccessSelected(on)
+	b := ui.ButtonBase(c).Label(label).Row().FillWidth().Gap(8).Padding(6, 8).Radius(4).AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).AccessSelected(on)
 	if b.Hovered() {
 		b.Background(p.Hover)
 	}

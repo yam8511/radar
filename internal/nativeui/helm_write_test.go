@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+
+	"github.com/skyhook-io/radar/internal/helm"
 )
 
 func openWebRelease(t *testing.T) *harness {
@@ -225,16 +227,20 @@ func TestHelmUpgradeRecordsAConfiguredSourceFirst(t *testing.T) {
 	h.app.openUpgrade(r)
 	h.until("the source", func() bool { return r.upgrade != nil && !r.upgrade.loading })
 	h.settle()
-	h.wantTexts("the blocked dialog", "Radar cannot tell where this chart was installed from.", "Configured sources that publish web 1.2.0:")
-	if err := h.tt.Click("Record this source"); err != nil {
-		t.Fatal(err)
-	}
+	h.wantTexts("the blocked dialog", "Radar cannot tell where this chart was installed from.", "Choose chart source")
+	h.click("Choose chart source")
+	h.until("the sources", func() bool { return r.source != nil && !r.source.loading })
+	h.settle()
+	h.wantTexts("the source dialog", "Not recorded", "Configured repository", "https://charts.example.com")
+	h.click("Choose configured source: https://charts.example.com")
+	h.settle()
+	h.click("Check and record source")
 	h.until("the versions", func() bool { return r.upgrade != nil && !r.upgrade.loading && len(r.upgrade.versions) > 0 })
 	w, ok := h.api.lastWrite("/api/helm/releases/default/web/source")
 	if !ok || w.method != http.MethodPut || w.body == "" {
 		t.Fatalf("record sent %+v", w)
 	}
-	var src HelmSourceCandidate
+	var src helm.ChartSourceCandidate
 	if err := json.Unmarshal([]byte(w.body), &src); err != nil || src.Reference != "charts" || src.URL != "https://charts.example.com" {
 		t.Errorf("recorded %+v (%v)", src, err)
 	}
