@@ -35,6 +35,7 @@ var pageItems = []pageItem{
 	{pageHelm, "Helm", lucide.Ship},
 	{pageAudit, "Audit", lucide.ShieldCheck},
 	{pageUpgrade, "Upgrade impact", lucide.CircleArrowUp},
+	{pageVulns, "Vulnerabilities", lucide.ShieldAlert},
 	{pageCapacity, "Capacity", lucide.Gauge},
 	{pageGPUs, "GPUs", lucide.Cpu},
 	{pageCNPG, "Databases", lucide.Database},
@@ -85,6 +86,8 @@ func (a *App) loadPage() {
 		a.loadAudit()
 	case pageUpgrade:
 		a.loadUpgrade(false)
+	case pageVulns:
+		a.loadVulns()
 	case pageCapacity:
 		a.loadCapacity()
 	case pageGPUs:
@@ -112,7 +115,9 @@ func (a *App) loadPage() {
 // once every few seconds: a rollout sends dozens of changes, and each page
 // reads a summary of everything, not the one object that changed.
 func (a *App) pageChanged() {
-	if a.page == "" || a.pageReloadPending {
+	// A scan changes hourly and its table can run to megabytes, so that page
+	// reads on its own clock.
+	if a.page == "" || a.page == pageVulns || a.pageReloadPending {
 		return
 	}
 	a.pageReloadPending = true

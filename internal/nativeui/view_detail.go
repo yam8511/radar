@@ -146,6 +146,7 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 				}
 				if i == 1 {
 					a.sourceSection(c, tk, d)
+					a.vulnDetailSection(c, d)
 				}
 				if len(s.Fields) == 0 && len(s.Tags) == 0 && (s.Grid == nil || len(s.Grid.Rows) == 0) {
 					continue

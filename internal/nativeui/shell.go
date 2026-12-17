@@ -111,7 +111,7 @@ func (a *App) railView() string {
 		return viewTimeline
 	case pageHelm:
 		return viewHelm
-	case pageAudit, pageUpgrade:
+	case pageAudit, pageUpgrade, pageVulns:
 		return viewChecks
 	case pageCapacity:
 		return viewCapacity
@@ -146,7 +146,7 @@ func (a *App) openView(view string) {
 	case viewHelm:
 		a.setKind(pageHelm)
 	case viewChecks:
-		if a.page != pageAudit && a.page != pageUpgrade {
+		if a.page != pageAudit && a.page != pageUpgrade && a.page != pageVulns {
 			a.setKind(pageAudit)
 		}
 	case viewCapacity:
@@ -351,12 +351,15 @@ var slackIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" 
 func (a *App) checksPage(c *ui.Context, tk *theme.Tokens) {
 	ui.Column(c).Fill().Children(func() {
 		a.underlineTabs(c.Key("checks-tabs"), []tabLink{
-			{pageAudit, "Best practices"}, {pageUpgrade, "Upgrade impact"},
+			{pageAudit, "Best practices"}, {pageUpgrade, "Upgrade impact"}, {pageVulns, "Vulnerabilities"},
 		})
 		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			if a.page == pageUpgrade {
+			switch a.page {
+			case pageUpgrade:
 				a.upgradePage(c, tk)
-			} else {
+			case pageVulns:
+				a.vulnsPage(c, tk)
+			default:
 				a.auditPage(c, tk)
 			}
 		})

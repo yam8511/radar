@@ -38,6 +38,7 @@ type App struct {
 	images            remoteImages
 	audit             *auditView
 	upgrade           *upgradeView
+	vulns             *vulnView
 	velero            *veleroView
 	cnpg              *cnpgView
 	capacity          *capacityView
@@ -111,6 +112,9 @@ type App struct {
 	// chordAt is when g was pressed, the first key of "g h" and the rest.
 	chordAt time.Time
 
+	// vulnCols are the Vulnerabilities tables' optional columns turned on.
+	vulnCols []string
+
 	toast  string
 	notice string
 
@@ -136,6 +140,9 @@ type App struct {
 	SaveNudgeState func(NudgeState) error
 	// SavePinnedLanes keeps the Timeline's pinned rows for the next start.
 	SavePinnedLanes func([]PinnedLane) error
+	// SaveVulnColumns keeps which optional columns the Vulnerabilities tables
+	// show for the next start.
+	SaveVulnColumns func([]string) error
 	// FetchURL reads a page of the internet: the star count, the pictures of
 	// the chart catalog and of chart READMEs, and the Radar
 	// Cloud dialog's current terms. Without it neither is asked for.
@@ -182,6 +189,8 @@ type detailState struct {
 	edit    *editState
 	access  *accessView
 	source  *sourceView
+	vulns   *vulnSection
+	vulnsAt time.Time
 }
 
 func (d *detailState) key() string {
@@ -230,6 +239,8 @@ func (a *App) newPageViews() {
 	}
 	a.audit = newAuditView()
 	a.upgrade = newUpgradeView()
+	a.vulns.release()
+	a.vulns = newVulnView()
 	a.velero = newVeleroView()
 	a.cnpg = newCNPGView()
 	a.capacity = newCapacityView()
@@ -486,6 +497,7 @@ func (a *App) loadDetail() {
 			if hasSource(d.item) {
 				a.loadSource()
 			}
+			a.loadVulnSection(d)
 			if d.item.Group == veleroGroup && !a.velero.loaded && !a.velero.loading {
 				a.loadVelero()
 			}

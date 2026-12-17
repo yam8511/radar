@@ -42,6 +42,7 @@ const (
 	railKey     = "navRailCollapsed"
 	nudgesKey   = "notices"
 	pinsKey     = "timelinePinnedRows"
+	vulnColsKey = "vulnerabilityColumns"
 )
 
 func main() {
@@ -189,6 +190,11 @@ func main() {
 		state.SetPinnedLanes(pins)
 	}
 	state.SavePinnedLanes = func(pins []nativeui.PinnedLane) error { return preferences.Set(pinsKey, pins) }
+	var vulnColumns []string
+	if preferences.Get(vulnColsKey, &vulnColumns) {
+		state.SetVulnColumns(vulnColumns)
+	}
+	state.SaveVulnColumns = func(keys []string) error { return preferences.Set(vulnColsKey, keys) }
 	state.SelfUpdateReady = func() bool { return updater.AvailableVersion() != "" }
 	state.FetchURL = fetchURL
 	state.SaveText = func(name, text string) (string, error) {

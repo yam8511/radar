@@ -30,7 +30,7 @@ func (a *App) pagePane(c *ui.Context, tk *theme.Tokens) {
 		a.timelinePage(c, tk)
 	case pageHelm:
 		a.helmPage(c, tk)
-	case pageAudit, pageUpgrade:
+	case pageAudit, pageUpgrade, pageVulns:
 		a.checksPage(c, tk)
 	case pageKagent:
 		a.kagentPage(c, tk)
@@ -249,6 +249,7 @@ var pageIcons = map[string]func() *ui.SVG{
 	"Timeline":          lucide.Clock,
 	"Best practices":    lucide.ClipboardCheck,
 	"Upgrade impact":    lucide.CircleArrowUp,
+	"Vulnerabilities":   lucide.ShieldAlert,
 	"Issues":            lucide.TriangleAlert,
 	"Applications":      lucide.Boxes,
 	"Live Traffic":      lucide.Activity,

@@ -349,13 +349,14 @@ func (a *App) notesLink(path string) func() {
 		}
 	}
 	page, ok := map[string]string{
-		"/applications": pageApplications,
-		"/checks":       pageAudit,
-		"/cnpg":         pageCNPG,
-		"/issues":       pageIssues,
-		"/topology":     pageTopology,
-		"/traffic":      pageTraffic,
-		"/velero":       pageVelero,
+		"/applications":           pageApplications,
+		"/checks":                 pageAudit,
+		"/checks/vulnerabilities": pageVulns,
+		"/cnpg":                   pageCNPG,
+		"/issues":                 pageIssues,
+		"/topology":               pageTopology,
+		"/traffic":                pageTraffic,
+		"/velero":                 pageVelero,
 	}[path]
 	if !ok {
 		return nil
