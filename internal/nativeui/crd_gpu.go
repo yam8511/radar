@@ -26,7 +26,7 @@ func nvidiaStatus(obj map[string]any) (string, Tone) {
 	case "ready":
 		return "Ready", ToneHealthy
 	case "notReady":
-		return "Not Ready", ToneDegraded
+		return "Not Ready", ToneAlert
 	case "disabled":
 		return "Disabled", ToneNeutral
 	default:

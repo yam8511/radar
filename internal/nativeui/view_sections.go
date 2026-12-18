@@ -59,7 +59,7 @@ func overviewAlert(c *ui.Context, p *palette, al *Alert) {
 	switch al.Tone {
 	case ToneHealthy:
 		icon = lucide.CircleCheck()
-	case ToneDegraded, ToneUnhealthy:
+	case ToneDegraded, ToneAlert, ToneUnhealthy:
 		icon = lucide.TriangleAlert()
 	}
 	ui.Row(c).Gap(10).Padding(10, 12).Radius(8).Border(1, ink.Alpha(0.3)).Background(ink.Alpha(0.1)).AlignItems(ui.Start).Children(func() {
@@ -146,7 +146,7 @@ func codeBlock(c *ui.Context, p *palette, code string) {
 
 func (a *App) overviewCard(c *ui.Context, p *palette, x Card) {
 	ui.Column(c).Gap(6).Padding(10, 12).Radius(8).Border(1, p.Border).Background(p.Elevated).MinWidth(0).Children(func() {
-		if x.Title != "" || x.Badge != "" || x.Sub != "" {
+		if x.Title != "" || x.Badge != "" || x.Sub != "" || len(x.Marks) > 0 {
 			ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
 				switch {
 				case x.Ref != nil:
@@ -159,6 +159,13 @@ func (a *App) overviewCard(c *ui.Context, p *palette, x Card) {
 					ui.Text(c, x.Title).FontSize(13).FontWeight(500).TextColor(p.Text).Selectable()
 				}
 				statusTag(c, x.Badge, x.Tone)
+				for _, m := range x.Marks {
+					if m.Hue != "" {
+						hued(c, m.Text, m.Hue)
+					} else {
+						statusTag(c, m.Text, m.Tone)
+					}
+				}
 				if x.Sub != "" {
 					ui.Text(c, x.Sub).FontSize(12).TextColor(p.Text3).Selectable()
 				}
@@ -202,6 +209,9 @@ func (a *App) miniGrid(c *ui.Context, p *palette, g *Grid) {
 							statusTag(c, cell, tone)
 						default:
 							ui.Text(c, cell).Selectable().FontSize(12).Wrap().MinWidth(0).TextColor(p.Text)
+							if g.Copy[at] {
+								copyValue(c, cell)
+							}
 						}
 					})
 				}

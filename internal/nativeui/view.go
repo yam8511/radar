@@ -69,6 +69,7 @@ func (a *App) View(c *ui.Context) {
 		a.submitView(c)
 		a.debugView(c)
 		a.filesView(c)
+		a.imageFSView(c)
 		a.switchConfirm(c)
 		a.comparePickerView(c, tk)
 		a.rerunDialog(c, tk)
@@ -113,6 +114,8 @@ func toneColor(t Tone) display.TagColor {
 		return display.TagSuccess
 	case ToneDegraded:
 		return display.TagWarning
+	case ToneAlert:
+		return display.TagOrange
 	case ToneUnhealthy:
 		return display.TagError
 	}

@@ -22,9 +22,9 @@ func (a *App) listShortcuts(c *ui.Context, rows []Row) {
 		a.table.ScrollIntoView(a.selected)
 	}
 	switch {
-	case c.Shortcut(0, ui.KeyJ):
+	case c.Shortcut(0, ui.KeyJ), c.Shortcut(0, ui.KeyDown):
 		move(a.selected + 1)
-	case c.Shortcut(0, ui.KeyK):
+	case c.Shortcut(0, ui.KeyK), c.Shortcut(0, ui.KeyUp):
 		move(a.selected - 1)
 	case c.Shortcut(ui.Shift, ui.KeyG):
 		move(len(rows) - 1)
@@ -37,6 +37,8 @@ func (a *App) listShortcuts(c *ui.Context, rows []Row) {
 		}
 	case c.Shortcut(0, ui.KeyY):
 		a.setTab(tabYAML)
+	case c.Shortcut(0, ui.KeyE):
+		a.setTab(tabOverview)
 	case c.Shortcut(0, ui.KeyL):
 		a.setTab(tabLogs)
 	case c.Shortcut(0, ui.KeyB):

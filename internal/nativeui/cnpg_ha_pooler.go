@@ -86,7 +86,7 @@ func pgHAObservedPause(ov *cnpgOverviewState) (f fact, ok bool) {
 	if paused == 0 {
 		return fact{Text: fmt.Sprintf("Observed: Serving (not paused) on %d of %d PgBouncers%s", read, len(pods), tail), Tone: ToneHealthy, Unknown: len(unread) > 0, Source: pgHAPauseSource}, true
 	}
-	return fact{Text: fmt.Sprintf("Observed: Paused on %d of %d PgBouncers%s", paused, len(pods), tail), Tone: ToneDegraded, Source: pgHAPauseSource}, true
+	return fact{Text: fmt.Sprintf("Observed: Paused on %d of %d PgBouncers%s", paused, len(pods), tail), Tone: cond(paused == read, ToneDegraded, ToneAlert), Source: pgHAPauseSource}, true
 }
 
 // The values PgBouncer uses for what the Pooler leaves unset, as PgBouncer

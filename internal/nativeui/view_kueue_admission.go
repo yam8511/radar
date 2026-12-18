@@ -94,7 +94,7 @@ func (a *App) kueueWorkload(c *ui.Context, p *palette, d *detailState, v *kueueV
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 				a.contextLink(c, p, w.Name, w.Ref, 13)
 				if w.Deleting {
-					webBadge(c, "Deleting", ToneDegraded)
+					webBadge(c, "Deleting", ToneAlert)
 				}
 			})
 			if w.Projection == "forbidden" {
@@ -168,7 +168,7 @@ func (a *App) kueueObservation(c *ui.Context, p *palette, d *detailState, w *ser
 				webBadge(c, "Workload inactive", ToneNeutral)
 			}
 			if w.Deleting {
-				webBadge(c, "Deleting", ToneDegraded)
+				webBadge(c, "Deleting", ToneAlert)
 			}
 			if t.outcome != "" {
 				small(c, "Outcome: "+t.outcome, p.Text)

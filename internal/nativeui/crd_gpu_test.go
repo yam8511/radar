@@ -5,7 +5,7 @@ import "testing"
 func TestGPUOperators(t *testing.T) {
 	const amd = "amd.com/deviceconfigs"
 	runInfraCases(t, []infraCase{
-		{name: "policy", kind: "nvidia.com/clusterpolicies", status: "Not Ready", tone: ToneDegraded, alerts: "GPU Operator not ready",
+		{name: "policy", kind: "nvidia.com/clusterpolicies", status: "Not Ready", tone: ToneAlert, alerts: "GPU Operator not ready",
 			obj:   `{"kind":"ClusterPolicy","spec":{"driver":{"enabled":true},"gds":{"enabled":false}},"status":{"state":"notReady"}}`,
 			cells: map[string]string{"components": "Driver", "mig": "-"}, shows: []string{"GPUDirect Storage (off)"}},
 		{name: "autoscaled service", kind: "apps.nvidia.com/nimservices", status: "Ready", tone: ToneHealthy,

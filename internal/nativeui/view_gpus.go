@@ -1512,6 +1512,8 @@ func gpuToneColor(p *palette, t Tone) ui.Color {
 		return p.Success
 	case ToneDegraded:
 		return p.Warning
+	case ToneAlert:
+		return p.Alert
 	case ToneUnhealthy:
 		return p.Error
 	}

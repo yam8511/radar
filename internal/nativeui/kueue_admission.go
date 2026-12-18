@@ -238,7 +238,7 @@ func admissionOf(o *resourcecontext.SchedulingObservation, now time.Time) admiss
 			if other != "" {
 				out.reason = "Kueue: " + other
 			}
-			out.reasonTone = cond(!st.Stale && string(st.Attention) == "action_needed", ToneDegraded, ToneNeutral)
+			out.reasonTone = cond(!st.Stale && string(st.Attention) == "action_needed", ToneAlert, ToneNeutral)
 		}
 		if st.Inactive != nil && k.Phase == resourcecontext.KueuePhasePending {
 			out.phase = ""

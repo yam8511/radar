@@ -196,6 +196,7 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 					view.live = nil
 				}
 			}
+			ownDrawn := map[string]bool{}
 			shown := 0
 			for i, s := range sections {
 				if s.Alert == nil {
@@ -210,9 +211,11 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 						a.vulnDetailSection(c, d)
 					}
 				}
+				a.overviewOwn(c, d, s.Title, ownDrawn)
 				a.overviewSection(c.Key(i), d, s)
 			}
 			live()
+			a.overviewOwn(c, d, "", ownDrawn)
 			a.objectFactsEnd(c, d)
 		})
 	})

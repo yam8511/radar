@@ -29,6 +29,7 @@ func coreConfigMapSections(obj map[string]any, now time.Time) []Section {
 	for _, k := range sortedStrings(data) {
 		v := data[k]
 		if !strings.Contains(v, "\n") && len([]rune(v)) <= 120 {
+			copyCell(s.Grid, len(s.Grid.Rows), 1)
 			s.Grid.Rows = append(s.Grid.Rows, []string{k, v})
 			continue
 		}

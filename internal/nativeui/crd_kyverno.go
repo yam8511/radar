@@ -264,7 +264,7 @@ func kyvernoExceptionView(modern bool) kindView {
 	status := func(obj map[string]any) (string, Tone) {
 		n := len(kyvernoExceptedPolicies(obj, modern))
 		if n == 0 {
-			return "All policies", ToneDegraded
+			return "All policies", ToneAlert
 		}
 		return plural(n, "policy", "policies"), ToneNeutral
 	}
@@ -373,7 +373,7 @@ var kyvernoCleanupView = kindView{
 		if str(obj, "spec", "schedule") == "" {
 			return "No schedule", ToneNeutral
 		}
-		return "Scheduled", ToneDegraded
+		return "Scheduled", ToneAlert
 	},
 	cells: func(obj map[string]any, r *Row, now time.Time) {
 		r.cells["schedule"] = kyvernoScheduleCell(obj)

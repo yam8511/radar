@@ -206,6 +206,20 @@ func (a *App) runLogsTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 		ui.Column(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
 		return
 	}
+	if v.members() {
+		a.jobSetScopeBar(c, p, d, v)
+	}
+	if v.aggregate() {
+		// The chosen Job's stream gives way to the snapshot, as the web UI
+		// unmounts it.
+		if v.logs != nil {
+			v.logs.close()
+			v.logs, v.logsFor = nil, ""
+		}
+		a.logsTab(c, tk, a.jobSetLogs(d, v))
+		return
+	}
+	v.dropAggregate()
 	runs := v.runs.data.Runs
 	lv := a.runLogs(d)
 	if len(runs) == 0 && lv == nil {

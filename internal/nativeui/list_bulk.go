@@ -49,6 +49,7 @@ func bulkOffers(item KindItem, v bulkVerb) bool {
 
 type bulkTarget struct {
 	namespace, name, uid string
+	crossplane           *crossDeleteFact
 
 	preview *ra.PreviewResponse
 	err     error
@@ -171,7 +172,7 @@ func (a *App) startBulk(v bulkVerb) {
 		} else if b.current != r.replicas {
 			b.current = -1
 		}
-		b.targets = append(b.targets, &bulkTarget{namespace: r.Namespace, name: r.Name, uid: r.UID})
+		b.targets = append(b.targets, &bulkTarget{namespace: r.Namespace, name: r.Name, uid: r.UID, crossplane: r.crossplane})
 	}
 	if len(b.targets) == 0 {
 		return

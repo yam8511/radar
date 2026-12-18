@@ -22,15 +22,19 @@ func (a *App) filesView(c *ui.Context) {
 		a.filesPath(c, p, f)
 		if f.open != nil {
 			a.filePreviewView(c, p, f)
-			return
+		} else {
+			a.filesNotices(c, p, f)
+			a.filesList(c, p, f)
 		}
-		a.filesNotices(c, p, f)
-		a.filesList(c, p, f)
-		if f.root != nil && !f.loading {
-			dialogFoot(c, p, func() {
+		dialogFoot(c, p, func() {
+			if f.root != nil && !f.loading && f.open == nil {
 				small(c, plural(len(f.root.Children), "item", "items")+" · Container: "+f.container, p.Text3)
-			})
-		}
+			}
+			ui.Box(c).Grow(1)
+			if inlineLink(c.Key("image-files"), p, "Browse static image from registry →") {
+				a.filesToImage(f)
+			}
+		})
 	})
 	if !open && a.files == f {
 		f.seq++

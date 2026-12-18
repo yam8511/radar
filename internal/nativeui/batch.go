@@ -31,8 +31,14 @@ type batchView struct {
 	template loaded[map[string]any] // what a CronWorkflow references
 	tplFor   string
 
-	logs     *logView
-	logsFor  string
+	logs    *logView
+	logsFor string
+	// logScope is a JobSet's log scope: "" for the chosen Job, "role" or
+	// "all" for a snapshot across its members, read into agg.
+	logScope string
+	logRole  string
+	agg      *logView
+	aggFor   string
 	waiting  bool
 	stale    bool
 	searches int

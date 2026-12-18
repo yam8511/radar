@@ -40,15 +40,19 @@ func (a *App) shortcutGroups() []shortcutGroup {
 	if a.page == "" {
 		out = append(out, shortcutGroup{"Resource list", []shortcutEntry{
 			{"Search", []string{"/"}},
-			{"Next / previous row", []string{"j", "k"}},
+			{"Next / previous row", []string{"j", "k", "↓", "↑"}},
 			{"First row", []string{"g g"}},
 			{"Last row", []string{"Shift+G"}},
 			{"YAML of the open resource", []string{"y"}},
+			{"Detail of the open resource", []string{"e"}},
 			{"Logs of the open resource", []string{"l"}},
 			{"Sort by name, age or status", []string{"Shift+N", "Shift+A", "Shift+S"}},
 			{"Selection checkboxes", []string{"b"}},
 			{"Previous / next kind", []string{"[", "]"}},
 		}})
+	}
+	if a.page == pageHelm && a.helm != nil && a.helm.open == nil && !a.helm.charts {
+		out = append(out, shortcutGroup{"Helm", []shortcutEntry{{"Search releases", []string{"/"}}}})
 	}
 	if a.page == pageTopology {
 		out = append(out, shortcutGroup{"Topology", []shortcutEntry{

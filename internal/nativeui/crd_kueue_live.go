@@ -812,7 +812,7 @@ func kqRow(row server.KueueQueueWorkload, local bool, queue string, now time.Tim
 	card := Card{Title: row.Name, Sub: cond(local, "", row.Namespace), Ref: &Ref{Kind: "Workload", Group: kqGroup, Namespace: row.Namespace, Name: row.Name}}
 	if x := row.Admission; x != nil && x.State != "" {
 		card.Badge = firstNonEmpty(kueueStates[string(x.State)], string(x.State))
-		card.Tone = cond(!x.Stale && x.Attention == "action_needed", ToneDegraded, ToneNeutral)
+		card.Tone = cond(!x.Stale && x.Attention == "action_needed", ToneAlert, ToneNeutral)
 		for _, f := range []string{kqFact(x.Blocker), kqFact(x.Inactive), kqFact(x.Disruption)} {
 			if f != "" {
 				card.Lines = append(card.Lines, f)

@@ -183,7 +183,7 @@ func TestVeleroSmallReadings(t *testing.T) {
 	}
 	s := vel.ScheduleReading{State: vel.StateOnSchedule, Zone: vel.Zone{Source: "serverDefault"},
 		Runs: vel.ScheduleRuns{Newest: &vel.ScheduleRun{Name: "n-1", Phase: "PartiallyFailed"}}}
-	if label, tone, _ := scheduleBadge(s); label != "Last run failed" || tone != ToneDegraded {
+	if label, tone, _ := scheduleBadge(s); label != "Last run failed" || tone != ToneAlert {
 		t.Errorf("badge %q %v", label, tone)
 	}
 	s.Runs.Newest.Phase, s.Zone.Source = "Completed", "inferred"

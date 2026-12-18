@@ -14,7 +14,7 @@ func TestInferenceKinds(t *testing.T) {
 		{name: "accepted", key: pool, obj: status(parent("gw", yes)), status: "Accepted", tone: ToneHealthy},
 		{name: "by some", key: pool, obj: status(parent("gw", yes) + "," + parent("gw2", no)), status: "Partially accepted", tone: ToneDegraded},
 		{name: "refused", key: pool, obj: status(parent("gw", no)), status: "NotSupportedByParent", tone: ToneUnhealthy},
-		{name: "a missing reference comes first", key: pool, obj: status(parent("gw", yes+`,{"type":"ResolvedRefs","status":"False"}`)), status: "RefsNotResolved", tone: ToneDegraded},
+		{name: "a missing reference comes first", key: pool, obj: status(parent("gw", yes+`,{"type":"ResolvedRefs","status":"False"}`)), status: "RefsNotResolved", tone: ToneAlert},
 		{name: "columns", key: pool, obj: `{"spec":{"selector":{"matchLabels":{"a":"1","b":"2","c":"3"}},"targetPorts":[{"number":8000},{"number":8001}],"endpointPickerRef":{"name":"epp"}}}`,
 			cells: map[string]string{"selector": "a=1, b=2 +1", "targetPorts": "8000, 8001", "extensionRef": "epp"}},
 		{name: "an alpha pool", key: "inference.networking.x-k8s.io/inferencepools", obj: `{"spec":{"selector":{"a":"1"},"targetPortNumber":8000,"extensionRef":{"name":"epp"}}}`,

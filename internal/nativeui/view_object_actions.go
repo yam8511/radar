@@ -213,6 +213,9 @@ func (a *App) deleteBody(c *ui.Context, p *palette, dl *actionDialog) {
 		say("If it changed since you opened it, it is not deleted.", p.Text3)
 	}
 	a.cascadeView(c, p, dl)
+	if dl.crossplane != nil {
+		crossDeleteView(c, p, []*crossDeleteFact{dl.crossplane}, 1, dl.force)
+	}
 	if dl.velero == nil {
 		choice.Checkbox(c.Key("force-delete"), &dl.force, "Force delete (strips finalizers and bypasses grace period)", choice.CheckboxProps{})
 	}

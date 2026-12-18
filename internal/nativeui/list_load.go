@@ -25,7 +25,7 @@ func (c *Client) ListRows(ctx context.Context, item KindItem, namespaces []strin
 	switch key := listKey(item); {
 	case key == "/pods" || key == "apps/replicasets":
 		q.Set("include", "summary")
-	case curatedColumns[key] == nil:
+	case curatedColumns[key] == nil && !crossLikelyMRGroup(item.Kind, item.Group):
 		q.Set("table", "1")
 	}
 	if g := item.groupParam(); g != "" {

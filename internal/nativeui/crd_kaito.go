@@ -27,7 +27,7 @@ func kaitoStatus(obj map[string]any) (string, Tone) {
 	case bkTrue(obj, "WorkspaceSucceeded"):
 		return "Succeeded", ToneNeutral
 	case condition(obj, "ResourceReady") == "False":
-		return firstNonEmpty(str(conditionOf(obj, "ResourceReady"), "reason"), "ResourcesNotReady"), ToneDegraded
+		return firstNonEmpty(str(conditionOf(obj, "ResourceReady"), "reason"), "ResourcesNotReady"), ToneAlert
 	case condition(obj, "InferenceReady") == "False":
 		return firstNonEmpty(str(conditionOf(obj, "InferenceReady"), "reason"), "InferenceNotReady"), ToneDegraded
 	case condition(obj, "WorkspaceSucceeded") == "False":
@@ -59,7 +59,7 @@ func kaitoRAGStatus(obj map[string]any) (string, Tone) {
 	nodes, service := conditionOf(obj, "ResourceReady"), conditionOf(obj, "ServiceReady")
 	switch {
 	case str(nodes, "status") == "False":
-		return firstNonEmpty(str(nodes, "reason"), "ResourcesNotReady"), ToneDegraded
+		return firstNonEmpty(str(nodes, "reason"), "ResourcesNotReady"), ToneAlert
 	case str(service, "status") == "False":
 		return firstNonEmpty(str(service, "reason"), "ServiceNotReady"), ToneDegraded
 	case str(nodes, "status") == "True" && str(service, "status") == "True":

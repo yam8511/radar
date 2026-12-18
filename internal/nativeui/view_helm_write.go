@@ -132,6 +132,7 @@ func (a *App) helmValuesTab(c *ui.Context, tk *theme.Tokens, r *helmRelease, can
 		if r.values.Buffer.Len() == 0 && r.valDone && r.valErr == nil {
 			ui.Text(c, "No values were supplied: the release uses the chart's defaults.").TextColor(tk.TextSecondary)
 		}
+		copyHeader(c, r.values.Buffer.String(), "Copy values")
 		editor.View(c.Key("helm-values"), r.values).Grow(1).Basis(0).MinHeight(0).FillWidth()
 	}
 }

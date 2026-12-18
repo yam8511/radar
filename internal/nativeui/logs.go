@@ -63,6 +63,10 @@ type logView struct {
 	closed bool
 	// gone says why the stream can not be opened again.
 	gone string
+	// refresh reads a snapshot in place of a stream; snapshot says when it
+	// was taken.
+	refresh  func()
+	snapshot string
 
 	inboxMu sync.Mutex
 	inbox   []logEntry
@@ -122,6 +126,10 @@ func logContainers(pod map[string]any) []string {
 // Lines already shown are dropped: the new stream sends its own tail.
 func (a *App) startLogs(lv *logView) {
 	if lv.closed || lv.gone != "" {
+		return
+	}
+	if lv.refresh != nil {
+		lv.refresh()
 		return
 	}
 	lv.stop()

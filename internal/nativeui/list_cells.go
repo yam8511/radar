@@ -30,6 +30,7 @@ const (
 	inkWarn
 	inkBad
 	inkViolet
+	inkAlert
 )
 
 // listCell is what one cell of the Resources list shows, sorts by and is
@@ -158,6 +159,8 @@ func levelTone(l health.Level) Tone {
 		return ToneHealthy
 	case health.LevelDegraded:
 		return ToneDegraded
+	case "alert":
+		return ToneAlert
 	case health.LevelUnhealthy:
 		return ToneUnhealthy
 	}
@@ -244,6 +247,8 @@ func healthWord(text string, tone Tone) string {
 		return "Healthy"
 	case tone == ToneDegraded:
 		return "Degraded"
+	case tone == ToneAlert:
+		return "Alert"
 	case tone == ToneUnhealthy:
 		return "Unhealthy"
 	}

@@ -58,6 +58,8 @@ type APIError struct {
 	Context string
 	// Applied are the documents written before the one that failed.
 	Applied []ApplyResult
+	// Body is the answer as sent, for the fields a route adds to its errors.
+	Body []byte
 }
 
 func (e *APIError) Error() string {
@@ -157,7 +159,7 @@ func (c *Client) sendTimeout(ctx context.Context, timeout time.Duration, method,
 				log.Printf("[nativeui] Failed to read what was applied: %v", err)
 			}
 		}
-		return &APIError{Applied: applied, Completed: payload.Completed, Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
+		return &APIError{Body: respBody, Applied: applied, Completed: payload.Completed, Status: res.StatusCode, Message: msg, Code: firstNonEmpty(payload.ErrorCode, payload.HelmCode, payload.Code), ErrorType: payload.ErrorType, Limit: payload.Limit, Context: payload.Context}
 	}
 	if raw, ok := out.(*rawOut); ok {
 		raw.data = respBody
@@ -523,6 +525,10 @@ type Capabilities struct {
 	MCPReadOnly    bool                         `json:"mcpReadOnly"`
 	Karpenter      k8s.IntegrationCapability    `json:"karpenter"`
 	WorkloadWrites k8s.WorkloadWritePermissions `json:"workloadWrites"`
+	// GPUAdvisory is whether the operator turned on the GPU efficiency
+	// advisory; GPUAdvisoryValidation also asks to say why GPUs did not fire.
+	GPUAdvisory           bool `json:"gpuAdvisory"`
+	GPUAdvisoryValidation bool `json:"gpuAdvisoryValidation"`
 }
 
 // Capabilities reads what Radar's settings and the cluster's RBAC allow in

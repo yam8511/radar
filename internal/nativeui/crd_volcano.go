@@ -33,7 +33,7 @@ func volcanoQueueStatus(obj map[string]any) (string, Tone) {
 func volcanoPodGroupStatus(obj map[string]any) (string, Tone) {
 	phase := str(obj, "status", "phase")
 	if phase != "Running" && bkTrue(obj, "Unschedulable") {
-		return "Unschedulable", ToneDegraded
+		return "Unschedulable", ToneAlert
 	}
 	return volcanoPhase(phase, map[string]Tone{"Running": ToneHealthy})
 }

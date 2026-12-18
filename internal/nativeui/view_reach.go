@@ -195,7 +195,7 @@ func (a *App) reachVerdict(c *ui.Context, p *palette, v *reachView, t *trace.Tra
 			switch tone {
 			case ToneHealthy:
 				icon = lucide.CircleCheck()
-			case ToneDegraded:
+			case ToneDegraded, ToneAlert:
 				icon = lucide.TriangleAlert()
 			case ToneUnhealthy:
 				icon = lucide.CircleX()

@@ -117,8 +117,9 @@ type actionDialog struct {
 	cascadeLoading bool
 	cascadeOpen    map[string]bool
 
-	reviewed *reviewedDialog
-	velero   *vlOpObjectDelete
+	reviewed   *reviewedDialog
+	velero     *vlOpObjectDelete
+	crossplane *crossDeleteFact
 
 	drainOpts   DrainOptions
 	plan        *DrainPlan
@@ -175,6 +176,7 @@ func (a *App) chooseAction(verb string) {
 		dl.replicas = float64(n)
 		dl.replicasText = strconv.FormatInt(n, 10)
 	case actDelete:
+		dl.crossplane = crossDeleteFactOf(d.read.Resource)
 		a.loadCascade(dl)
 	case actRollback:
 		a.loadRevisions(dl)

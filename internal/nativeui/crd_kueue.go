@@ -38,7 +38,7 @@ func kqActive(obj map[string]any) (string, Tone) {
 	case "True":
 		return "Active", ToneHealthy
 	case "False":
-		return firstNonEmpty(str(active, "reason"), "Inactive"), ToneDegraded
+		return firstNonEmpty(str(active, "reason"), "Inactive"), ToneAlert
 	}
 	return "Unknown", ToneNeutral
 }

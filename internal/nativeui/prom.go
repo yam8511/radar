@@ -169,7 +169,8 @@ func (d *detailState) promReads() (charts []string, workload, gpu bool) {
 	}
 	gpu = usesDcgmGPU(d.read.Resource, d.item.Kind)
 	if d.item.Kind == "Node" {
-		return []string{"cpu", "memory", "filesystem"}, false, gpu
+		// A node's GPU activity is on its Overview (nodeGPUSection), as in the web UI.
+		return []string{"cpu", "memory", "filesystem"}, false, false
 	}
 	for _, k := range chartCategories {
 		charts = append(charts, k.key)

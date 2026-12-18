@@ -111,6 +111,9 @@ func (d *detailState) release() {
 	if d.batch != nil && d.batch.logs != nil {
 		d.batch.logs.close()
 	}
+	if d.batch != nil && d.batch.agg != nil {
+		d.batch.agg.close()
+	}
 }
 
 // portsView is the Ports tab: the ports the object declares.

@@ -528,8 +528,10 @@ func kagentTone(t kagent.Tone) Tone {
 	switch t {
 	case kagent.ToneHealthy:
 		return ToneHealthy
-	case kagent.ToneDegraded, kagent.ToneAlert:
+	case kagent.ToneDegraded:
 		return ToneDegraded
+	case kagent.ToneAlert:
+		return ToneAlert
 	case kagent.ToneUnhealthy:
 		return ToneUnhealthy
 	}

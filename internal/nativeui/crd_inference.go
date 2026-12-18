@@ -38,7 +38,7 @@ func inferencePoolStatus(obj map[string]any) (string, Tone) {
 		switch str(c, "type") {
 		case "ResolvedRefs":
 			if status == "False" {
-				return firstNonEmpty(str(c, "reason"), "RefsNotResolved"), ToneDegraded
+				return firstNonEmpty(str(c, "reason"), "RefsNotResolved"), ToneAlert
 			}
 		case "Accepted":
 			accepted++

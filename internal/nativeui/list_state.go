@@ -147,6 +147,7 @@ func buildListRows(item KindItem, list ResourceList, now time.Time) []Row {
 			owners:      list2refs(it),
 			cells:       map[string]listCell{},
 			replicas:    replicasOf(it),
+			crossplane:  crossDeleteFactOf(it),
 		}
 		fillCells(item, it, &r, now)
 		if !curated {

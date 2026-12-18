@@ -86,7 +86,7 @@ func trivyCells(obj map[string]any, r *Row, _ time.Time) {
 		col string
 		n   int
 		ink cellInk
-	}{{"critical", n.Critical, inkBad}, {"high", n.High, inkWarn}, {"medium", n.Medium, inkWarn}, {"low", n.Low, inkPlain}} {
+	}{{"critical", n.Critical, inkBad}, {"high", n.High, inkAlert}, {"medium", n.Medium, inkWarn}, {"low", n.Low, inkPlain}} {
 		cell := numCell(int64(x.n)).strong()
 		cell.ink = cond(x.n > 0, x.ink, inkDim)
 		r.cells[x.col] = cell

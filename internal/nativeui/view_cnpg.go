@@ -81,6 +81,8 @@ func toneText(tk *theme.Tokens, tone Tone) ui.Color {
 		return tk.Success
 	case ToneDegraded:
 		return tk.Warning
+	case ToneAlert:
+		return paletteFor(tk.Dark).Alert
 	case ToneUnhealthy:
 		return tk.Error
 	}

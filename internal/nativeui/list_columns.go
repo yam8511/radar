@@ -240,6 +240,9 @@ func listColumns(item KindItem, printer []PrinterColumn) []listColumn {
 		out = append(out, nsCol)
 	}
 	curated, ok := curatedColumns[listKey(item)]
+	if crossLikelyMRGroup(item.Kind, item.Group) {
+		curated, ok = crossMRColumns, true
+	}
 	if !ok && kindViews[listKey(item)].cells != nil {
 		curated, ok = crdColumns[listKey(item)]
 	}

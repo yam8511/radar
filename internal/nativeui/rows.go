@@ -20,6 +20,7 @@ type Row struct {
 	labels      map[string]string
 	annotations map[string]string
 	owners      []Ref
+	crossplane  *crossDeleteFact // what deleting it says while its reconciliation is paused
 
 	cells    map[string]listCell
 	squares  []podSquare
@@ -42,6 +43,8 @@ const (
 	ToneNeutral Tone = iota
 	ToneHealthy
 	ToneDegraded
+	// ToneAlert is the web UI's orange tier, between degraded and unhealthy.
+	ToneAlert
 	ToneUnhealthy
 )
 

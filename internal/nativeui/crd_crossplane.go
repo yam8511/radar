@@ -33,7 +33,7 @@ func init() { shapeViews = append(shapeViews, crossplaneShape) }
 func crossplaneShape(obj map[string]any) (kindView, bool) {
 	switch {
 	case crossIsManaged(obj):
-		return kindView{status: crossStatus, cells: crossStatusCells, sections: crossManagedSections, ownConditions: true}, true
+		return kindView{status: crossStatus, cells: crossMRCells, sections: crossManagedSections, ownConditions: true}, true
 	case crossIsComposite(obj):
 		return kindView{status: crossStatus, cells: crossStatusCells, sections: crossCompositeSections, ownConditions: true, live: crossComposedLive}, true
 	case str(obj, "kind") == "ProviderConfig" || str(obj, "kind") == "ClusterProviderConfig" && dig(obj, "spec", "credentials") != nil:
@@ -172,7 +172,7 @@ func crossStatus(obj map[string]any) (string, Tone) {
 	case ready == nil && synced == nil:
 		return "Pending", ToneNeutral
 	case crossUnsynced(obj):
-		return cond(str(synced, "reason") == "ReconcilePaused", "ReconcilePaused", "Out of sync"), ToneDegraded
+		return cond(str(synced, "reason") == "ReconcilePaused", "ReconcilePaused", "Out of sync"), ToneAlert
 	case str(ready, "status") == "False":
 		return firstNonEmpty(str(ready, "reason"), "Not ready"), ToneUnhealthy
 	case crossPause(obj) == crossPaused:
@@ -511,7 +511,7 @@ func crossPackageStatus(obj map[string]any) (string, Tone) {
 	case str(installed, "status") == "False":
 		return firstNonEmpty(str(installed, "reason"), "Install failed"), ToneUnhealthy
 	case str(healthy, "status") == "False":
-		return firstNonEmpty(str(healthy, "reason"), "Unhealthy"), ToneDegraded
+		return firstNonEmpty(str(healthy, "reason"), "Unhealthy"), ToneAlert
 	case str(installed, "status") == "True" && str(healthy, "status") == "True":
 		return "Healthy", ToneHealthy
 	case str(installed, "status") == "True":
@@ -612,7 +612,7 @@ func xrdSections(obj map[string]any, _ time.Time) []Section {
 			}
 		}
 		if dig(v, "deprecated") == true {
-			card.Badge, card.Tone = "deprecated", ToneDegraded
+			card.Badge, card.Tone = "deprecated", ToneAlert
 			card.Tags = card.Tags[:len(card.Tags)-1]
 		}
 		if w := str(v, "deprecationWarning"); w != "" {

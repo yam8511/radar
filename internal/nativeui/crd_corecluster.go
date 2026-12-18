@@ -27,7 +27,7 @@ func coreNamespaceSections(obj map[string]any, now time.Time) []Section {
 		going, finalizers = Age(at, now), strings.Join(texts(obj, "spec", "finalizers"), ", ")
 	}
 	return []Section{factSection("Status",
-		inkFact("Phase", phase, map[string]Tone{"Active": ToneHealthy, "Terminating": ToneDegraded}[phase]),
+		inkFact("Phase", phase, map[string]Tone{"Active": ToneHealthy, "Terminating": ToneAlert}[phase]),
 		kv("Terminating for", going), kv("Namespace finalizers", finalizers), kv("Istio injection", labels["istio-injection"]),
 		kv("Linkerd injection", strMap(obj, "metadata", "annotations")["linkerd.io/inject"]), kv("Managed by", labels["app.kubernetes.io/managed-by"]))}
 }

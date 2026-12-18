@@ -95,8 +95,10 @@ func argoAnalysisTone(phase string) Tone {
 	switch phase {
 	case "Successful":
 		return ToneHealthy
-	case "Running", "Pending", "Progressing", "Inconclusive":
+	case "Running", "Pending", "Progressing":
 		return ToneDegraded
+	case "Inconclusive":
+		return ToneAlert
 	case "Failed", "Error":
 		return ToneUnhealthy
 	}
@@ -357,7 +359,7 @@ func argoStepTone(state, analysis string) Tone {
 	case state == argoStepDone:
 		return ToneHealthy
 	case state == argoStepCurrent && analysis == "Inconclusive":
-		return ToneDegraded
+		return ToneAlert
 	case state == argoStepCurrent && argoAnalysisTone(analysis) == ToneUnhealthy:
 		return ToneUnhealthy
 	}

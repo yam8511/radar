@@ -60,7 +60,7 @@ func pgHAShadeOf(f fact) pgHAShade {
 		return shadeFaint
 	case f.Tone == ToneHealthy:
 		return shadeGood
-	case f.Tone == ToneDegraded:
+	case f.Tone == ToneDegraded, f.Tone == ToneAlert:
 		return shadeWarn
 	case f.Tone == ToneUnhealthy:
 		return shadeBad

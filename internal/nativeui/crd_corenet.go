@@ -176,10 +176,10 @@ func coreSliceSections(obj map[string]any, _ time.Time) []Section {
 		up := dig(e, "conditions", "ready") != false
 		x := Card{Title: firstNonEmpty(strings.Join(texts(e, "addresses"), ", "), "-"), Badge: cond(up, "Ready", "Not Ready"), Tone: cond(up, ToneHealthy, ToneUnhealthy)}
 		if dig(e, "conditions", "serving") == false {
-			x.Tags = append(x.Tags, "Not Serving")
+			x.Marks = append(x.Marks, Mark{Text: "Not Serving", Tone: ToneDegraded})
 		}
 		if dig(e, "conditions", "terminating") == true {
-			x.Tags = append(x.Tags, "Terminating")
+			x.Marks = append(x.Marks, Mark{Text: "Terminating", Tone: ToneAlert})
 		}
 		target := coreNamed("Target", str(e, "targetRef", "kind"), coreGroup(str(e, "targetRef", "apiVersion")),
 			firstNonEmpty(str(e, "targetRef", "namespace"), ns), str(e, "targetRef", "name"))

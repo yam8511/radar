@@ -152,7 +152,10 @@ func policyReportTone(result string) Tone {
 // policyReportCard is one result of a policy report.
 func policyReportCard(r map[string]any) Card {
 	result := str(r, "result")
-	card := Card{Title: firstNonEmpty(str(r, "policy"), "-"), Badge: firstNonEmpty(result, "-"), Tone: policyReportTone(result), Sub: str(r, "severity")}
+	card := Card{Title: firstNonEmpty(str(r, "policy"), "-"), Badge: firstNonEmpty(result, "-"), Tone: policyReportTone(result)}
+	if sev := str(r, "severity"); sev != "" {
+		card.Marks = []Mark{policySeverityMark(sev)}
+	}
 	if rule := str(r, "rule"); rule != "" {
 		card.Title += " / " + rule
 	}
@@ -200,4 +203,21 @@ func (a *App) policyFoldLink(c *ui.Context, p *palette, d *detailState, key, mor
 			d.open[key] = !d.open[key]
 		}
 	})
+}
+
+// policySeverityMark is a result severity on the web UI's gradient: critical,
+// high and medium are its three tiers; low and info sit below it.
+func policySeverityMark(sev string) Mark {
+	m := Mark{Text: sev}
+	switch strings.ToLower(sev) {
+	case "critical":
+		m.Tone = ToneUnhealthy
+	case "high":
+		m.Tone = ToneAlert
+	case "medium":
+		m.Tone = ToneDegraded
+	case "low":
+		m.Hue = "blue"
+	}
+	return m
 }

@@ -701,7 +701,7 @@ func raySubmitter(root map[string]any, l *loaded[ResourceRead], now time.Time) S
 	state := toned("Status", r.cells[colStatus].text, r.cells[colStatus].tone)
 	deleting := str(job, "metadata", "deletionTimestamp") != ""
 	if deleting {
-		state = toned("Status", "Deleting", ToneDegraded)
+		state = toned("Status", "Deleting", ToneAlert)
 	}
 	s.Fields = nonEmpty(refFact("Job", "Job", "batch", str(job, "metadata", "namespace"), str(job, "metadata", "name")), state, kv("Created", bkWhen(str(job, "metadata", "creationTimestamp"), "", now)))
 	s.Lines = []string{"Open this Job for submitter Pods and logs. Ownership identifies the RayJob, not a particular attempt."}

@@ -8,7 +8,7 @@ import (
 func TestVelero(t *testing.T) {
 	const backups, schedules = "velero.io/backups", "velero.io/schedules"
 	runInfraCases(t, []infraCase{
-		{name: "partly failed keeps the exact phase", kind: backups, status: "Partially failed", tone: ToneDegraded, alerts: "Backup Partially Failed",
+		{name: "partly failed keeps the exact phase", kind: backups, status: "Partially failed", tone: ToneAlert, alerts: "Backup Partially Failed",
 			obj: `{"kind":"Backup","spec":{"includedNamespaces":["a","b"]},"status":{"phase":"FinalizingPartiallyFailed","errors":2,"warnings":1,"startTimestamp":"2026-11-30T23:58:00Z","expiration":"2026-12-06T00:00:00Z",
 				"progress":{"itemsBackedUp":1,"totalItems":4}}}`,
 			cells: map[string]string{"errors": "2E / 1W", "namespaces": "2", "duration": "2m 0s", "expiry": "5d remaining", "storageLocation": "Not assigned"},

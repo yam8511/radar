@@ -482,11 +482,13 @@ func scheduleTone(s vel.ScheduleReading) Tone {
 	switch s.State {
 	case vel.StateRejected, vel.StateCannotRun, vel.StateAlwaysDue, vel.StateLate:
 		return ToneUnhealthy
-	case vel.StateNotValidated, vel.StateProbablyLate, vel.StateLateOrHeld, vel.StatePossiblyLate:
+	case vel.StateNotValidated, vel.StatePossiblyLate:
 		return ToneDegraded
+	case vel.StateProbablyLate, vel.StateLateOrHeld:
+		return ToneAlert
 	case vel.StateHeld:
 		if s.Attention {
-			return ToneDegraded
+			return ToneAlert
 		}
 	case vel.StateOnSchedule:
 		return ToneHealthy
@@ -516,7 +518,7 @@ func scheduleBadge(s vel.ScheduleReading) (string, Tone, string) {
 		case "Failed":
 			what = "failed"
 		}
-		return "Last run failed", ToneDegraded, fmt.Sprintf("Its newest run, %s, %s.", n.Name, what)
+		return "Last run failed", ToneAlert, fmt.Sprintf("Its newest run, %s, %s.", n.Name, what)
 	}
 	if !zoneConfirmed(s.Zone) || s.DayMatch == "unknown" {
 		return "On schedule", ToneNeutral, ""
@@ -966,7 +968,9 @@ func runPhaseTone(phase string) Tone {
 		return ToneHealthy
 	case "Failed", "FailedValidation":
 		return ToneUnhealthy
-	case "PartiallyFailed", "FinalizingPartiallyFailed", "WaitingForPluginOperationsPartiallyFailed", "Deleting":
+	case "PartiallyFailed", "FinalizingPartiallyFailed", "WaitingForPluginOperationsPartiallyFailed":
+		return ToneAlert
+	case "Deleting":
 		return ToneDegraded
 	}
 	return ToneNeutral

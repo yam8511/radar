@@ -46,10 +46,10 @@ func TestKyvernoPosture(t *testing.T) {
 		{"denies by default", kyvernoValidating, nil, "Deny", ToneUnhealthy},
 		{"warns", kyvernoImages, map[string]any{"validationActions": []any{"Warn", "Audit"}}, "Warn + Audit", ToneDegraded},
 		{"audits", kyvernoValidating, map[string]any{"validationActions": []any{"Audit"}}, "Audit", ToneNeutral},
-		{"Deny without admission", kyvernoValidating, map[string]any{"evaluation": map[string]any{"admission": off}}, "Background only", ToneDegraded},
+		{"Deny without admission", kyvernoValidating, map[string]any{"evaluation": map[string]any{"admission": off}}, "Background only", ToneAlert},
 		{"mutates what exists", kyvernoMutating, map[string]any{"evaluation": map[string]any{"admission": off, "mutateExisting": on}}, "Mutates existing", ToneDegraded},
-		{"mutates nothing", kyvernoMutating, map[string]any{"evaluation": map[string]any{"admission": off}}, "Inactive", ToneDegraded},
-		{"deletes", kyvernoDeleting, map[string]any{"schedule": "0 1 * * *"}, "Deletes on schedule (0 1 * * *)", ToneDegraded},
+		{"mutates nothing", kyvernoMutating, map[string]any{"evaluation": map[string]any{"admission": off}}, "Inactive", ToneAlert},
+		{"deletes", kyvernoDeleting, map[string]any{"schedule": "0 1 * * *"}, "Deletes on schedule (0 1 * * *)", ToneAlert},
 		{"generates", kyvernoGenerating, nil, "Generates resources", ToneNeutral},
 	} {
 		if p := kyvernoPostureOf(map[string]any{"spec": x.spec}, x.family); p.label != x.want || p.tone != x.tone {

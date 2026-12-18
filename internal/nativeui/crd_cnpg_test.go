@@ -14,7 +14,7 @@ func TestCNPGObjects(t *testing.T) {
 			obj:   `{"kind":"Cluster","metadata":{"name":"pg","namespace":"n"},"spec":{"instances":3,"imageName":"ghcr.io:5000/pg:17.2@sha256:ab"},"status":{"currentPrimary":"pg-1","phase":"Cluster in healthy state"}}`,
 			cells: map[string]string{"instances": "0/3", "primary": "pg-1", "image": "17.2"}},
 		{name: "new cluster is unknown, not zero", kind: clusters, status: "Unknown", obj: `{"kind":"Cluster","spec":{"instances":3}}`, cells: map[string]string{"instances": "-/3"}},
-		{name: "silent archiving failure", kind: clusters, status: "WAL Archiving Failing", tone: ToneUnhealthy, alerts: "WAL archiving is failing | Certificate Expiring Soon",
+		{name: "silent archiving failure", kind: clusters, status: "WAL Archiving Failing", tone: ToneAlert, alerts: "WAL archiving is failing | Certificate Expiring Soon",
 			shows: []string{"otherwise serving normally", "pg-ca expires in 3 days"},
 			obj: `{"kind":"Cluster","spec":{"instances":1},"status":{"readyInstances":1,"phase":"Cluster in healthy state","certificates":{"expirations":{"pg-ca":"2026-12-04 12:00:00 +0000 UTC"}},
 				"conditions":[{"type":"ContinuousArchiving","status":"False","message":"denied"}]}}`},

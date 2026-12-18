@@ -54,7 +54,7 @@ func kaiPodGroupStatus(obj map[string]any) (string, Tone) {
 	case phase == "Running":
 		return phase, ToneHealthy
 	case blocked:
-		return "Unschedulable", ToneDegraded
+		return "Unschedulable", ToneAlert
 	case phase == "Failed":
 		return phase, ToneUnhealthy
 	case phase == "" && n64(obj, "status", "running") > 0:

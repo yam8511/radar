@@ -316,12 +316,17 @@ func capBadge(c *ui.Context, label, sev string) ui.Element {
 		colors = severityBadges["info"][cond(dark, 1, 0)]
 	case "structural":
 		colors = badgeColors{p.Elevated, p.Text2, p.Border}
+	case "note":
+		colors = noteBadge[cond(dark, 1, 0)]
 	}
 	return ui.Text(c, label).FontSize(11).FontWeight(500).LineHeight(18.0/11).Padding(0, 6).Radius(6).
 		Background(colors.bg).TextColor(colors.fg).Border(0.5, colors.border).SingleLine().Shrink(0)
 }
 
 var capAlertBadge = tailwindBadge(0xffedd5, 0x9a3412, 0xfdba74, 0x431407, 0xfb923c, 0xc2410c)
+
+// noteBadge is the web UI's tone="note": noteworthy, not a status.
+var noteBadge = tailwindBadge(0xede9fe, 0x6d28d9, 0xc4b5fd, 0x2e1065, 0xa78bfa, 0x6d28d9)
 
 // capDot is the web UI's StatusDot in a health tone: healthy, degraded,
 // alert, unhealthy, unknown or neutral.

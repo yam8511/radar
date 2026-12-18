@@ -104,6 +104,11 @@ func (a *App) bulkDialog(c *ui.Context) {
 					feedback.Alert(c.Key("zero"), "Scaling to 0 stops every Pod", feedback.AlertProps{Type: feedback.Warning})
 				}
 				if b.verb == bulkDelete {
+					var facts []*crossDeleteFact
+					for _, t := range b.targets {
+						facts = append(facts, t.crossplane)
+					}
+					crossDeleteView(c, p, facts, len(b.targets), b.force)
 					choice.Checkbox(c.Key("force"), &b.force, "Force delete (strips finalizers and bypasses grace period)", choice.CheckboxProps{})
 				}
 				if b.title != "" {

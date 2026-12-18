@@ -48,8 +48,8 @@ func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, lv *logView) {
 				lv.timestamps = ts
 				a.rerenderLogs(lv)
 			}
-			follow := lv.follow
-			if choice.Checkbox(c.Key("log-follow"), &follow, "Follow", choice.CheckboxProps{}).Changed() {
+			// A snapshot has nothing arriving to follow; the web offers no Follow there.
+			if follow := lv.follow; lv.refresh == nil && choice.Checkbox(c.Key("log-follow"), &follow, "Follow", choice.CheckboxProps{}).Changed() {
 				lv.follow = follow
 				if follow {
 					lv.code.ScrollTo(lv.code.Buffer.LineCount() - 1)
@@ -68,7 +68,11 @@ func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, lv *logView) {
 				n, cur := lv.code.FindMatches()
 				ui.Text(c, fmt.Sprintf("%d/%d", cur, n)).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
 			}
-			if lv.streaming {
+			if lv.refresh != nil {
+				if action.ActionIcon(c, lucide.RefreshCw(), action.ActionIconProps{Title: "Refresh"}).Clicked() && !lv.streaming {
+					a.startLogs(lv)
+				}
+			} else if lv.streaming {
 				if action.ActionIcon(c, lucide.Pause(), action.ActionIconProps{Title: "Stop streaming"}).Clicked() {
 					lv.stop()
 				}
@@ -110,6 +114,8 @@ func (a *App) logsTab(c *ui.Context, tk *theme.Tokens, lv *logView) {
 			}
 			ui.Box(c).Grow(1)
 			switch {
+			case lv.snapshot != "":
+				ui.Text(c, lv.snapshot)
 			case lv.streaming:
 				ui.Text(c, "Streaming")
 			case lv.ended != "":

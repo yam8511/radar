@@ -17,7 +17,7 @@ func TestKueueKinds(t *testing.T) {
 	bkRun(t, []bkCase{
 		{name: "stopped on purpose", key: cluster, obj: `{` + v2 + `,"spec":{"stopPolicy":"Hold"},"status":{` + active("False", "Stopped", "Can't admit new workloads: is stopped.") + `}}`,
 			status: "Stopped", shows: []string{"reservations are cancelled for Workloads not yet admitted", "| Active | False | Stopped | Can't admit new workloads: is stopped. | 0"}},
-		{name: "stopped and broken", key: cluster, obj: `{` + v2 + `,"status":{` + active("False", "Stopped", "Can't admit new workloads: is stopped, references missing ResourceFlavor(s): x.") + `}}`, status: "Stopped", tone: ToneDegraded},
+		{name: "stopped and broken", key: cluster, obj: `{` + v2 + `,"status":{` + active("False", "Stopped", "Can't admit new workloads: is stopped, references missing ResourceFlavor(s): x.") + `}}`, status: "Stopped", tone: ToneAlert},
 		{name: "stale", key: kqGroup + "/localqueues", obj: `{"metadata":{"generation":3},"status":{` + active("True", "Ready", "") + `}}`, status: "Active (stale)", shows: []string{"generation 2; queue: generation 3"}},
 		{name: "quota", key: cluster, obj: `{` + v2 + `,"spec":{"cohortName":"pool","namespaceSelector":{},"resourceGroups":[{"flavors":[{"name":"a100","resources":[{"name":"gpu","nominalQuota":8,"borrowingLimit":4}]}]}]},"status":{"pendingWorkloads":0,"flavorsReservation":[{"name":"a100","resources":[{"name":"gpu","total":"10","borrowed":"2"}]},{"name":"old","resources":[{"name":"cpu","total":"1"}]}]}}`,
 			status: "Unknown", cells: map[string]string{"cohort": "pool", "pendingWorkloads": "0", "admittedWorkloads": "-", "flavors": "a100"},

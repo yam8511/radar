@@ -76,7 +76,7 @@ func kyvernoPostureOf(obj map[string]any, f kyvernoFamily) kyvernoPosture {
 	admission, background := kyvernoAdmits(obj), kyvernoScans(obj)
 	actions := kyvernoActions(obj)
 	denies := f.validates() && slices.Contains(actions, "Deny")
-	alert := func(p kyvernoPosture) kyvernoPosture { p.tone, p.gap = ToneDegraded, true; return p }
+	alert := func(p kyvernoPosture) kyvernoPosture { p.tone, p.gap = ToneAlert, true; return p }
 
 	if f == kyvernoDeleting {
 		schedule := str(obj, "spec", "schedule")
@@ -147,8 +147,8 @@ func kyvernoCELStatus(obj map[string]any, f kyvernoFamily) (text string, gap boo
 }
 
 func kyvernoCELCells(obj map[string]any, f kyvernoFamily, r *Row, now time.Time) {
-	text, gap, tone := kyvernoCELStatus(obj, f)
-	r.cells[colStatus] = cond(gap, hueBadge(text, "orange"), badgeCell(text, tone))
+	text, _, tone := kyvernoCELStatus(obj, f)
+	r.cells[colStatus] = badgeCell(text, tone)
 
 	var resources []string
 	for _, rule := range list(obj, "spec", "matchConstraints", "resourceRules") {

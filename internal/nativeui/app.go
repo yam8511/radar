@@ -104,6 +104,7 @@ type App struct {
 	stopping    *workflowStop
 	submitting  *templateSubmit
 	files       *filesDialog
+	imageFS     *imageFSDialog
 	debug       *debugDialog
 	forwardMenu bool
 	actionsOpen bool
@@ -233,6 +234,9 @@ type detailState struct {
 	// open are the nested values unfolded, and live what a kind loads itself.
 	open map[string]bool
 	live any
+	// own is what an overview section that reads its own data keeps, by
+	// section, beside the kind's live view.
+	own map[string]any
 	// batch is what the object ran, and kueue what admits it.
 	batch   *batchView
 	kueue   *kueueView

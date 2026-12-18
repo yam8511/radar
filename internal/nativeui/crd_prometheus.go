@@ -9,7 +9,7 @@ import (
 var prometheusKinds = map[string]kindView{
 	"monitoring.coreos.com/servicemonitors": {status: promOpStatus, cells: promOpMonitorCells, sections: promOpMonitorSections},
 	"monitoring.coreos.com/podmonitors":     {status: promOpStatus, cells: promOpMonitorCells, sections: promOpMonitorSections},
-	"monitoring.coreos.com/prometheusrules": {status: promOpStatus, cells: promOpRuleCells, sections: promOpRuleSections},
+	"monitoring.coreos.com/prometheusrules": {status: promOpStatus, cells: promOpRuleCells, sections: promOpRuleSections, live: promRuleLive},
 }
 
 // promOpStatus is whether the Prometheus objects that select this one accepted
@@ -101,44 +101,16 @@ func promOpRuleCells(obj map[string]any, r *Row, _ time.Time) {
 	r.cells["rules"] = numCell(int64(rules))
 }
 
+// promOpRuleSections are the totals; the groups are promRuleLive, which
+// folds and filters them.
 func promOpRuleSections(obj map[string]any, _ time.Time) []Section {
-	groups := list(obj, "spec", "groups")
+	groups := promRuleGroups(obj)
 	total, alerts, records := 0, 0, 0
-	var ruleGroups []Section
 	for _, g := range groups {
-		rules := list(g, "rules")
-		total += len(rules)
-		interval := str(g, "interval")
-		s := Section{Title: "Rule Group " + str(g, "name") + " · " + cond(interval != "", interval+" · ", "") + plural(len(rules), "rule", "rules")}
-		for _, r := range rules {
-			card := Card{Title: str(r, "record"), Badge: "recording", Code: str(r, "expr")}
-			if str(r, "record") != "" {
-				records++
-			}
-			if alert := str(r, "alert"); alert != "" {
-				alerts++
-				card.Title, card.Badge = alert, str(r, "labels", "severity")
-				switch card.Badge {
-				case "critical":
-					card.Tone = ToneUnhealthy
-				case "warning":
-					card.Tone = ToneDegraded
-				}
-				if wait := val(r, "for"); wait != "" {
-					card.Tags = []string{"for: " + wait}
-				}
-				about := []rune(firstNonEmpty(str(r, "annotations", "summary"), str(r, "annotations", "description")))
-				if len(about) > 100 {
-					about = append(about[:100], []rune("...")...)
-				}
-				if len(about) > 0 {
-					card.Lines = []string{string(about)}
-				}
-			}
-			s.Cards = append(s.Cards, card)
-		}
-		ruleGroups = append(ruleGroups, s)
+		total += len(g.rules)
+		alerts += g.alerts
+		records += g.records
 	}
-	return append([]Section{factSection("PrometheusRule", kv("Groups", fmt.Sprint(len(groups))), kv("Total Rules", fmt.Sprint(total)),
-		kv("Alert Rules", fmt.Sprint(alerts)), kv("Recording Rules", fmt.Sprint(records)))}, ruleGroups...)
+	return []Section{factSection("PrometheusRule", kv("Groups", fmt.Sprint(len(groups))), kv("Total Rules", fmt.Sprint(total)),
+		kv("Alert Rules", fmt.Sprint(alerts)), kv("Recording Rules", fmt.Sprint(records)))}
 }

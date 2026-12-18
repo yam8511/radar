@@ -236,6 +236,7 @@ type coreSchemaState struct {
 	open                     map[string]bool
 	shown                    map[string]int
 	hits                     []coreField
+	raw                      coreSchemaRaw
 }
 
 func coreSchemaLive(a *App, c *ui.Context, p *palette, d *detailState) {
@@ -264,8 +265,9 @@ func coreSchemaLive(a *App, c *ui.Context, p *palette, d *detailState) {
 			return
 		}
 		schema := coreVersionSchema(versions[at])
+		raw := schema != nil && v.raw.mode == 1
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			if schema != nil {
+			if schema != nil && !raw {
 				ui.Box(c).Grow(1).MinWidth(0).Children(func() {
 					field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Find a field or paste an error path"})
 				})
@@ -278,9 +280,16 @@ func coreSchemaLive(a *App, c *ui.Context, p *palette, d *detailState) {
 				}
 				field.Select(c.Key("version"), &v.version, field.SelectProps{Options: opts, Size: theme.Small}).Label("Schema version")
 			}
+			if schema != nil {
+				a.coreSchemaModes(c, &v.raw)
+			}
 		})
 		if schema == nil {
 			setHint(c, p, "Radar didn't receive a schema for this version. The YAML tab shows the object as returned.")
+			return
+		}
+		if raw {
+			a.coreSchemaRawView(c, p, &v.raw, v.version, schema)
 			return
 		}
 		if strings.TrimSpace(v.query) != "" {

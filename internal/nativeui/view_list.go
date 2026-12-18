@@ -260,7 +260,7 @@ var emptyKindNote = map[string]string{
 
 func (a *App) rowsEmpty(c *ui.Context, p *palette, item KindItem) {
 	kind := strings.ToLower(item.Plural())
-	icon, title, detail := lucide.Box(), emptyListText(kind, a.list.Coverage, len(a.lst.all) > 0), ""
+	icon, title, detail, copyErr := lucide.Box(), emptyListText(kind, a.list.Coverage, len(a.lst.all) > 0), "", ""
 	switch {
 	case errorCode(a.listErr) == "list_too_large":
 		icon, title = lucide.Layers(), "Too many "+kind+" to show"
@@ -270,6 +270,7 @@ func (a *App) rowsEmpty(c *ui.Context, p *palette, item KindItem) {
 		detail = "A cluster admin turned off Radar's access to Secrets (rbac.secretAccess: none)."
 	case a.listErr != nil:
 		icon, title, detail = lucide.TriangleAlert(), "Could not list "+kind, a.listErr.Error()
+		copyErr = detail
 	case len(a.lst.all) == 0:
 		detail = firstNonEmpty(emptyKindNote[item.Kind], a.emptyHere(item))
 	case listKey(item) == "apps/replicasets" && !a.lst.filter(item).inactive:
@@ -279,6 +280,9 @@ func (a *App) rowsEmpty(c *ui.Context, p *palette, item KindItem) {
 		display.Empty(c, display.EmptyProps{Icon: icon, Title: title})
 		if detail != "" {
 			ui.Text(c, detail).FontSize(13).TextColor(p.Text3).Wrap().MaxWidth(520).TextAlign(ui.Center).Selectable()
+		}
+		if copyErr != "" {
+			setCopy(c.Key("copy-error"), copyErr, "Copy error")
 		}
 	})
 }
@@ -578,6 +582,8 @@ func (p *palette) ink(k cellInk) ui.Color {
 		return p.Warning
 	case inkBad:
 		return p.Error
+	case inkAlert:
+		return p.Alert
 	case inkViolet:
 		return hueBadges["violet"][0].fg
 	}

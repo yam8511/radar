@@ -46,7 +46,7 @@ const (
 // combined reading never looks calmer than a part that could not be read.
 func (f fact) rank() int {
 	switch {
-	case f.Tone == ToneUnhealthy:
+	case f.Tone == ToneUnhealthy, f.Tone == ToneAlert:
 		return 4
 	case f.Tone == ToneDegraded:
 		return 3

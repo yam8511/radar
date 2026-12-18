@@ -90,6 +90,8 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 		a.overviewTab(c, tk, d)
 	case tabPoolWorkers:
 		a.subPoolWorkersTab(c, p, d)
+	case tabCRDSchema:
+		a.crdSchemaTab(c, p, d)
 	case tabKagentSessions:
 		a.kaObjSessionsTab(c, p, d)
 	case tabKagentRevisions:
@@ -211,6 +213,8 @@ func (a *App) objectTabLabel(d *detailState, id string) string {
 		return "Timeline"
 	case tabPoolWorkers:
 		return "Workers"
+	case tabCRDSchema:
+		return "Schema"
 	case tabKagentSessions:
 		return "Sessions"
 	case tabKagentRevisions:
@@ -394,6 +398,7 @@ func (a *App) configTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 					for i, s := range containerSections(ct) {
 						a.overviewSection(c.Key(i), d, s)
 					}
+					a.imageFSLink(c, p, obj, ct)
 				})
 			}
 		}
@@ -443,6 +448,9 @@ func containerSections(ct map[string]any) []Section {
 	out = append(out, Section{Title: "Ports", Grid: ports})
 	env := &Grid{Columns: []string{"Variable", "Value"}}
 	for _, x := range list(ct, "env") {
+		if x["valueFrom"] == nil && str(x, "value") != "" {
+			copyCell(env, len(env.Rows), 1)
+		}
 		env.Rows = append(env.Rows, []string{str(x, "name"), configEnvValue(x)})
 	}
 	for _, x := range list(ct, "envFrom") {

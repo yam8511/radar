@@ -38,7 +38,10 @@ func (a *App) helmPage(c *ui.Context, tk *theme.Tokens) {
 		}
 		ui.Row(c).Shrink(0).Padding(10, 16).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Background(p.Well).Children(func() {
 			ui.Box(c.Key("helm-search")).Width(450).Children(func() {
-				field.SearchBar(c, &h.query, field.SearchBarProps{Placeholder: "Search releases..."})
+				in := field.SearchBar(c, &h.query, field.SearchBarProps{Placeholder: "Search releases..."})
+				if !c.FocusTakesText() && !a.helpOpen && c.Shortcut(0, ui.KeySlash) {
+					in.Focus()
+				}
 			})
 		})
 		ui.Column(c).Grow(1).Basis(0).MinHeight(0).Padding(12, 16).Gap(12).Children(func() {
@@ -216,7 +219,10 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 				a.helm.open = nil
 			}
 			ui.Column(c).Gap(2).MinWidth(0).Children(func() {
-				ui.Text(c, row.Name).FontSize(20).Bold().SingleLine()
+				ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					ui.Text(c, row.Name).FontSize(20).Bold().SingleLine()
+					setCopy(c.Key("copy-name"), row.Name, "Copy name")
+				})
 				ui.Text(c, strings.TrimSuffix(row.Namespace+" · "+row.Chart+" "+row.ChartVersion, " ")).
 					FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary).SingleLine()
 			})
@@ -276,6 +282,7 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 					helmFacts(c, tk, row, r.data)
 					if strings.TrimSpace(r.data.Notes) != "" {
 						card(c, tk, "Notes", func() {
+							copyHeader(c, strings.TrimSpace(r.data.Notes), "Copy notes")
 							ui.Text(c, strings.TrimSpace(r.data.Notes)).Font("monospace").FontSize(tk.FontSizeSM).Selectable()
 						})
 					}
@@ -300,6 +307,7 @@ func (a *App) helmReleasePage(c *ui.Context, tk *theme.Tokens, r *helmRelease) {
 				feedback.Alert(c, "Could not read the manifest", feedback.AlertProps{Type: feedback.Error, Description: r.manErr.Error()})
 			}
 			if r.man != nil {
+				copyHeader(c, r.man.Buffer.String(), "Copy manifest")
 				editor.View(c.Key("helm-manifest"), r.man).Grow(1).Basis(0).MinHeight(0).FillWidth()
 			}
 		}

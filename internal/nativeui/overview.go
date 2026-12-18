@@ -29,6 +29,8 @@ type Grid struct {
 	// tone, both by row and column.
 	Links  map[[2]int]Ref
 	Badges map[[2]int]Tone
+	// Copy marks the cells that get a Copy value button.
+	Copy map[[2]int]bool
 }
 
 // Card is one entry of a list whose entries have facts of their own.
@@ -42,6 +44,15 @@ type Card struct {
 	Tags   []string
 	Lines  []string
 	Code   string
+	// Marks are more badges after Badge, each with its own color.
+	Marks []Mark
+}
+
+// Mark is a badge in a status tone, or in a hue when Hue is set.
+type Mark struct {
+	Text string
+	Tone Tone
+	Hue  string
 }
 
 // Nested is a value the generic overview unfolds.
