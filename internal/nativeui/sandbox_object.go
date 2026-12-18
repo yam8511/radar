@@ -592,6 +592,9 @@ func (a *App) statusBadge(c *ui.Context, d *detailState) {
 		r.draw(c.Key("status"))
 		return
 	}
+	if a.kaObjBadge(c, d) {
+		return
+	}
 	status, tone, tip := a.headerStatus(d)
 	ui.Row(c.Key("status")).Shrink(0).Tooltip(tip).Children(func() { statusTag(c, status, tone) })
 }

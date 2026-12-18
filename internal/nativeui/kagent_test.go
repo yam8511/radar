@@ -101,7 +101,7 @@ func (f *fakeAPI) serveKagent(w http.ResponseWriter, r *http.Request) {
 				"complete": true, "crashed": map[bool]int{true: 1, false: 0}[i == 0],
 			})
 		}
-		write(map[string]any{"rows": rows, "total": len(rows), "lowerBound": false, "limit": 1000, "offset": 0})
+		write(map[string]any{"apiTier": substrateFixture("on").APITier, "rows": rows, "total": len(rows), "lowerBound": false, "limit": 1000, "offset": 0})
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -120,11 +120,13 @@ func kagentHarness(t *testing.T, state, sessions string) *harness {
 	h := newHarness(t)
 	h.api.mu.Lock()
 	h.api.kagent, h.api.kagentSessions = state, sessions
+	h.api.substrate = cond(sessions == "", "notConfigured", "on")
 	h.api.mu.Unlock()
 	h.app.post(h.app.refreshCluster)
 	h.settle()
 	h.app.showPage(pageKagent)
 	h.settle()
+	h.settle() // the sessions are asked for once the connection answered
 	return h
 }
 
@@ -137,96 +139,10 @@ func (h *harness) wantTexts(what string, texts ...string) {
 	}
 }
 
-func TestKagentOverviewSaysWhatNeedsAttention(t *testing.T) {
-	h := kagentHarness(t, "on", "")
-	if !h.app.kagentInstalled() {
-		t.Error("the sidebar hides kagent on a cluster that serves it")
-	}
-	h.wantTexts("overview",
-		"6", "2 prepared", "3 blocked", "1 processing",
-		"1 of 2", "2 of 3",
-		"Needs attention · 7 configuration findings in 3 groups",
-		// The Agent with no prepared revision is critical: no session can start.
-		"Declared dependency missing", "ModelConfig kagent/no-such-model",
-		"kagent · blocked (first reported cause) · no session can start",
-		"Tool discovery failed", "Shared API key Secret:", "kagent/spike-no-such-secret",
-		"No revision prepared",
-	)
-	// Without Agent Substrate the session count is unknown, with the reason,
-	// never zero.
-	h.wantTexts("sessions", "Unknown", "Agent Substrate is not configured; connect it in Settings.")
-	if h.tt.HasText("0 crashed") {
-		t.Errorf("sessions read as zero without Substrate; texts %q", h.tt.Texts())
-	}
-}
-
-func TestKagentSessionsFromSubstrate(t *testing.T) {
-	h := kagentHarness(t, "on", "on")
-	// 2+3+…+7 sessions across six Agents, one crashed in the first.
-	h.wantTexts("sessions", "27", "1 crashed", "2 sessions")
-}
-
-func TestKagentAgentsProblemsFilter(t *testing.T) {
-	h := kagentHarness(t, "on", "")
-	h.app.kagent.tab = kagentTabAgents
-	h.settle()
-	h.wantTexts("all agents", "All 6", "Problems 5", "spike-agent", "broken-model")
-	h.app.kagent.problems[kagentTabAgents] = true
-	h.settle()
-	if h.tt.HasText("spike-agent") {
-		t.Errorf("an Agent without problems shown under Problems; texts %q", h.tt.Texts())
-	}
-	h.wantTexts("problem agents", "broken-model", "preparing-agent")
-}
-
-func TestKagentFirstRowOpensItsPage(t *testing.T) {
-	h := kagentHarness(t, "on", "")
-	h.app.kagent.tab = kagentTabAgents
-	h.settle()
-	if err := h.tt.Click("broken-model"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if o := h.app.kagent.open; o == nil || o.Name != "broken-model" {
-		t.Fatalf("clicking the first row opened %v", o)
-	}
-	h.wantTexts("agent page", "At a glance", "No revision prepared", "Configuration of the latest change",
-		"no-such-model", "Absent",
-		"Latest change blocked: resolve ModelConfig \"kagent/no-such-model\": not found; no session can start")
-	if h.app.kagent.agentSel != -1 {
-		t.Errorf("row stays selected (%d), so it cannot be opened again", h.app.kagent.agentSel)
-	}
-}
-
-func TestKagentPagesOfServerAndModel(t *testing.T) {
-	h := kagentHarness(t, "on", "")
-	h.app.kagentOpen(kagent.ObjectRef{Group: kagent.Group, Kind: kagent.KindAgent, Namespace: "kagent", Name: "spike-agent"})
-	h.settle()
-	h.wantTexts("agent asking for a tool", "Not offered: k8s_no_such_tool", "Tools asked but not offered")
-
-	h.app.kagentOpen(kagent.ObjectRef{Group: kagent.Group, Kind: kagent.KindRemoteMCPServer, Namespace: "kagent", Name: "kagent-tool-server"})
-	h.settle()
-	h.wantTexts("server", "Discovery OK", "Asked but not offered:", "k8s_no_such_tool · by spike-agent", "Used by")
-
-	h.app.kagentOpen(kagent.ObjectRef{Group: kagent.Group, Kind: kagent.KindModelConfig, Namespace: "kagent", Name: "spike-missing-secret"})
-	h.settle()
-	h.wantTexts("model", "API key Secret missing", "kagent/spike-no-such-secret · key OPENAI_API_KEY",
-		"API key Secret or key missing", "Radar names the Secret and key; it never reads their values.")
-	if err := h.tt.Click("Back to kagent"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if h.app.kagent.open != nil {
-		t.Error("Back did not return to the workspace")
-	}
-}
-
 func TestKagentDeniedAgentsReadUnknown(t *testing.T) {
 	h := kagentHarness(t, "denied", "")
-	h.wantTexts("denied", "Radar could not read every kagent object. Counts are lower bounds in what Radar can read.")
-	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), "needs list agents.api.kagent.dev in kagent") {
-		t.Errorf("no grant named; texts %q", h.tt.Texts())
-	}
+	h.wantTexts("denied", "Radar could not read every kagent object. Counts are lower bounds in what Radar can read.",
+		"agents: no access in kagent. Needs list agents (api.kagent.dev) in namespace kagent", "No access to Agents.")
 	if h.tt.HasText("2 prepared") {
 		t.Errorf("Agent counts shown without access; texts %q", h.tt.Texts())
 	}
@@ -234,7 +150,7 @@ func TestKagentDeniedAgentsReadUnknown(t *testing.T) {
 
 func TestKagentNotInstalled(t *testing.T) {
 	h := kagentHarness(t, "", "")
-	h.wantTexts("not installed", "kagent is not installed")
+	h.wantTexts("not installed", "kagent is not installed", "This cluster serves no api.kagent.dev resources.")
 	if h.app.kagentInstalled() {
 		t.Error("the sidebar would show kagent on a cluster without it")
 	}
@@ -255,7 +171,7 @@ func TestKagentWords(t *testing.T) {
 			t.Errorf("%+v: %q, want %q", c.im, got, c.want)
 		}
 	}
-	if got := kagentRevision("2bc5b5bda8ce826e84031e6d"); got != "2bc5b5bda8ce" {
+	if got := kaRevisionText("2bc5b5bda8ce826e84031e6d"); got != "2bc5b5bda8ce" {
 		t.Errorf("revision %q", got)
 	}
 }

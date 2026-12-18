@@ -38,6 +38,7 @@ func (a *App) subActorPage(c *ui.Context, _ *theme.Tokens, ref substrate.Ref) {
 				}
 				ui.Text(c.Key(key+"/"), "/").FontSize(14).TextColor(p.Text3)
 			}
+			a.kaObjReturnLink(c, p)
 			ui.Icon(c, lucide.Bot()).FontSize(14).TextColor(p.Text3).Shrink(0)
 			link("home", "Agent Substrate", func() { a.subGo(subOverview, nil) })
 			link("list", "Actors", func() { a.subShowActors(nil) })

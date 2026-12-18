@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -203,9 +202,7 @@ func kagentRefOf(ref map[string]any, kind, namespace string) *Ref {
 
 type kagentLive struct {
 	bkReads
-	sessions   loaded[kagentAgentSessions]
-	sessionsAt time.Time
-	uid        string
+	uid string
 }
 
 type kagentAgentSessions struct {
@@ -278,13 +275,9 @@ func (t *kagentTable) ref(a *App, st *kagentLive, label, kind, plural string, r 
 
 const kagentListed = 8
 
-func kagentAgentLive(a *App, c *ui.Context, _ *palette, d *detailState) {
-	st, ok := d.live.(*kagentLive)
-	if uid := str(d.read.Resource, "metadata", "uid"); !ok || st.uid != uid {
-		st = &kagentLive{uid: uid}
-		d.live = st
-	}
-	st.version = bkVersion(d)
+func kagentAgentLive(a *App, c *ui.Context, p *palette, d *detailState) {
+	o := a.kaObj(d)
+	st := o.own
 	agent := kagentShown(kagent.KindAgent, d.read.Resource)
 	ns := d.namespace
 
@@ -361,7 +354,10 @@ func kagentAgentLive(a *App, c *ui.Context, _ *palette, d *detailState) {
 	a.overviewSection(c.Key("dependencies"), d, Section{Title: "Dependencies", Grid: &dep.Grid,
 		Note: "Declared by the current spec. A dependency kagent can’t resolve is named in the status above; these rows don’t check that each object exists."})
 	a.overviewSection(c.Key("tools"), d, tools)
-	kagentAgentSessionsLive(a, c.Key("sessions"), d, st)
+	ui.Column(c.Key("sessions")).Gap(8).MinWidth(0).Children(func() {
+		ui.Text(c.Key("title"), "Sessions").Bold().TextColor(p.Text2).FontSize(13)
+		a.kaObjSessions(c, p, d, o)
+	})
 }
 
 type kagentFailedServer struct{ name, since string }
@@ -472,114 +468,4 @@ func kagentDiscovery(failed []kagentFailedServer, ready bool, now time.Time) Sec
 	}
 	return alertSection(ToneDegraded, title, since+"The agent's runtime discovers tools again on each invocation and omits a server's tools when that fails, so while discovery fails it may run without them"+
 		cond(ready, ", even though the agent reads Ready", "")+"."+names)
-}
-
-// --- Sessions ---
-
-func kagentAgentSessionsLive(a *App, c *ui.Context, d *detailState, st *kagentLive) {
-	if !st.sessions.loading && time.Since(st.sessionsAt) > bkReadEvery {
-		st.sessionsAt = time.Now()
-		path := "/substrate" + objectPath("/kagent/agents", d.namespace, d.name) + "/sessions"
-		load(a, &st.sessions, func(ctx context.Context) (out kagentAgentSessions, err error) {
-			err = a.client.do(ctx, http.MethodGet, path, nil, &out)
-			return out, err
-		})
-	}
-	l := &st.sessions
-	switch {
-	case l.err != nil && (!l.ok || statusCode(l.err) == http.StatusForbidden):
-		a.overviewSection(c, d, Section{Title: "Sessions", Note: kagentSessionsFailure(l.err, d.namespace, d.name)})
-	case !l.ok:
-		a.overviewSection(c, d, Section{Title: "Sessions", Note: "Reading this Agent’s sessions from Substrate…"})
-	default:
-		s := kagentSessionsSection(l.data, d.namespace, d.name, time.Now())
-		if l.err != nil {
-			s.Lines = append(s.Lines, "Could not refresh: "+sentence(l.err.Error()))
-		}
-		a.overviewSection(c, d, s)
-	}
-}
-
-func kagentSessionsFailure(err error, ns, name string) string {
-	code := ""
-	if ae, ok := err.(*APIError); ok {
-		code = ae.Code
-	}
-	switch code {
-	case "sharedRadar", "apiDisabled", "mintDenied", "userTokenRequired", "notConfigured", "targetChanged", "notInstalled", "unreachable", "unauthenticated":
-		return "Radar doesn’t read Substrate’s API here, so it can’t count this Agent’s sessions. " + kagentSessionsUnavailable(err)
-	case "outside_namespace_pin":
-		return kagentSessionsUnavailable(err)
-	case "incomplete":
-		return "Radar hasn’t read kagent’s Agents in namespace " + ns + " yet. Try again shortly."
-	case "notFound":
-		return "Radar doesn’t find Agent " + ns + "/" + name + " among kagent’s Agents."
-	}
-	if statusCode(err) == http.StatusForbidden {
-		return "You can’t list kagent Agents in namespace " + ns + ", so Radar can’t say which actors are this Agent’s sessions."
-	}
-	return "Radar couldn’t read this Agent’s sessions: " + kagentSessionsUnavailable(err)
-}
-
-func kagentSessionsSection(x kagentAgentSessions, ns, name string, now time.Time) Section {
-	lower := !x.Complete
-	count := func(n int) string { return cond(lower, "at least ", "") + groupedInt(n) }
-	total, current, ambiguous := x.Sessions.Total, 0, false
-	for _, r := range x.Revisions {
-		current += cond(r.NewSessions, r.Sessions, 0)
-		ambiguous = ambiguous || r.Ambiguous
-	}
-	head := count(total) + cond(total == 1 && !lower, " session", " sessions")
-	if total > 0 {
-		head += fmt.Sprintf(" · %s on the new-sessions revision, %s on other revisions", count(current), count(total-current))
-	}
-	if n := x.NeedAttention; n > 0 {
-		head += " · " + count(n) + cond(n == 1, " needs attention", " need attention")
-	}
-	s := Section{Title: "Sessions", Lines: []string{head}}
-	if lower {
-		note := "Lower bounds apply."
-		actors := x.Coverage.Actors
-		if actors.State != "full" && !slices.Contains(actors.ReadAtespaces, ns) || actors.Code == "capExceeded" {
-			note += " Radar did not read every actor in atespace " + ns + cond(actors.Code == "capExceeded", ", which holds more than its read limit", "") + "."
-		}
-		if x.HintedEarlierRevisions > 0 && x.Coverage.Templates.State != "full" {
-			note += " Some templates were unread, so more sessions may belong to this Agent."
-		}
-		s.Lines = append(s.Lines, note)
-	}
-	if by := substrateStateCounts(&x.Sessions); by != "" {
-		s.Fields = []Field{kv("By state", by)}
-	}
-	if len(x.Attention) > 0 {
-		g := &Grid{Columns: []string{"Session", "State", "Reading", "Changed"}, ToneCol: 1}
-		for _, row := range x.Attention {
-			id := row.Name
-			if row.Kagent != nil {
-				id = row.Kagent.SessionID
-				if hex := strings.ReplaceAll(id, "-", ""); len(hex) > 8 {
-					id = "…" + hex[len(hex)-8:]
-				}
-			}
-			changed := ""
-			if !row.UpdateTime.IsZero() {
-				changed = agoText(row.UpdateTime.Format(time.RFC3339), now)
-			}
-			reading := row.Reason
-			if row.State == substrate.StateCrashed && row.Cause == substrate.CauseMemoryLimit {
-				reading = "Memory-limit kill"
-			}
-			g.Rows = append(g.Rows, []string{id, row.State, reading, changed})
-			g.Tones = append(g.Tones, substrateStateTone(row.State))
-		}
-		s.Grid = g
-	}
-	if ambiguous {
-		s.Lines = append(s.Lines, "Another Agent’s revision makes a template with the same name, so Radar counts the sessions on it for neither Agent.")
-	}
-	if n := x.HintedEarlierRevisions; n > 0 {
-		s.Lines = append(s.Lines, fmt.Sprintf("%s more %s on templates named for %s/%s that Radar can’t prove are its: a deleted Agent with the same name leaves the same names%s. Radar doesn’t count %s.",
-			count(n), cond(n == 1, "session runs", "sessions run"), ns, name, cond(x.HintShared, ", and another Agent’s name fits some of them too", ""), cond(n == 1, "it", "them")))
-	}
-	return s
 }

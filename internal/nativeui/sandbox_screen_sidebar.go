@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,7 +79,9 @@ func (a *App) sbScreenAgentsInstalled() bool {
 // sbScreenListed says the open screen is the kind's list.
 func (a *App) sbScreenListed(it KindItem) bool {
 	tab, ok := sbScreenTabOf(it)
+	screen, main := kaTabOf(it)
 	return ok && a.page == pageSandbox && a.sandbox.tab == tab ||
+		main && a.page == pageKagent && a.kagent.tab == screen ||
 		subPoolKind(it) && a.page == pageSubstrate && a.substrate.route.screen == subPools
 }
 
@@ -91,11 +92,6 @@ func (a *App) sbScreenSidebarRead(c *ui.Context) {
 	}
 	s := &a.sandbox.side
 	if scope := a.homeScope(); s.scope != scope {
-		if s.scope != "" && a.page != pageKagent {
-			gen := a.kagent.ws.gen + 1
-			a.kagent.ws = loaded[kagentWorkspace]{}
-			a.kagent.ws.gen = gen
-		}
 		s.scope, s.due = scope, map[string]time.Time{}
 	}
 	c.After(homeStep)
@@ -103,8 +99,7 @@ func (a *App) sbScreenSidebarRead(c *ui.Context) {
 		pollRead(a, s.due, "substrate", &a.substrate.ws, substrateSidebarInterval, a.client.SubstrateWorkspace, a.substrate.stamp)
 	}
 	if a.kagentInstalled() {
-		ns := a.selectedNamespaces()
-		pollRead(a, s.due, "kagent", &a.kagent.ws, sandboxInterval, func(ctx context.Context) (kagentWorkspace, error) { return a.client.KagentWorkspace(ctx, ns) }, nil)
+		a.kaPollWorkspace()
 	}
 }
 
@@ -137,20 +132,6 @@ func (a *App) sbScreenRuntimes() []sbScreenRuntime {
 		}
 	}
 	return out
-}
-
-// sbScreenPick goes to a tab of a workspace that keeps it by label.
-func (a *App) sbScreenPick(page, label string, nav workspaceNav) func() {
-	return func() {
-		if i := slices.Index(nav.items, label); i >= 0 {
-			nav.pick(i)
-		}
-		if a.page == page {
-			a.closeDetail()
-			return
-		}
-		a.showPage(page)
-	}
 }
 
 func (a *App) sbScreenSubstrate() sbScreenRuntime {
@@ -215,7 +196,7 @@ func (a *App) sbScreenKagent() sbScreenRuntime {
 	}
 	r := sbScreenRuntime{tool: "kagent", count: count}
 	for _, tab := range kagentTabs {
-		d := sbScreenDest{section: "kagent", label: tab, active: a.page == pageKagent && v.tab == tab, open: a.sbScreenPick(pageKagent, tab, a.kagentNav())}
+		d := sbScreenDest{section: "kagent", label: tab, active: a.page == pageKagent && v.tab == tab, open: func() { a.kaShow(tab, false) }}
 		switch tab {
 		case kagentTabAgents:
 			d.kind = a.sbScreenKindItem(kagent.KindAgent, kagent.Group)
@@ -233,7 +214,7 @@ func (a *App) sbScreenKagent() sbScreenRuntime {
 // workspace reads nothing there, so its kinds' own lists stand in.
 func (a *App) sbScreenLegacyKagent() sbScreenRuntime {
 	r := sbScreenRuntime{tool: "kagent", dests: []sbScreenDest{{section: "kagent", label: kagentTabOverview,
-		active: a.page == pageKagent, open: a.sbScreenPick(pageKagent, kagentTabOverview, a.kagentNav())}}}
+		active: a.page == pageKagent, open: func() { a.kaShow(kagentTabOverview, false) }}}}
 	for _, k := range [][2]string{{kagent.KindAgent, kagentTabAgents}, {kagent.KindRemoteMCPServer, kagentTabServers}, {kagent.KindModelConfig, kagentTabModels}} {
 		if it := a.sbScreenKindItem(k[0], kagentLegacyGroup); it != nil {
 			r.dests = append(r.dests, sbScreenDest{section: "kagent", label: k[1], kind: it, open: func() { a.setKind(it.ID()) }})

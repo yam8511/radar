@@ -2,10 +2,7 @@ package nativeui
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -174,6 +171,8 @@ type substrateView struct {
 	route subRoute
 	// back are the places an actor's or a template's page was opened from.
 	back []subRoute
+	// agent is the kagent Agent's page the open actor's was opened from.
+	agent *subAgentReturn
 	// drawer is the actor shown beside the screen. Substrate's actors are not
 	// Kubernetes objects, so they have a drawer of their own.
 	drawer *substrate.Ref
@@ -227,7 +226,7 @@ func (a *App) loadSubstrate() {
 func (a *App) subGo(screen string, filter map[string]string) {
 	v := a.substrate
 	v.route = subRoute{screen: screen, filter: filter, seq: v.route.seq + 1}
-	v.back, v.drawer = nil, nil
+	v.back, v.drawer, v.agent = nil, nil, nil
 	if a.page == pageSubstrate {
 		a.closeDetail()
 		return
@@ -360,44 +359,4 @@ func pluralWordN(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-func substrateStateTone(state string) Tone {
-	switch state {
-	case substrate.StateRunning:
-		return ToneHealthy
-	case substrate.StateCrashed:
-		return ToneUnhealthy
-	case substrate.StateResuming, substrate.StateSuspending, substrate.StateReverting, substrate.StateDeleting:
-		return ToneDegraded
-	}
-	return ToneNeutral
-}
-
-// substrateStateCounts is a phase distribution, busiest first.
-func substrateStateCounts(c *substrate.StateCounts) string {
-	if c == nil || c.Total == 0 {
-		return ""
-	}
-	type kv struct {
-		k string
-		v int
-	}
-	var list []kv
-	for k, v := range c.ByState {
-		if v > 0 {
-			list = append(list, kv{k, v})
-		}
-	}
-	sort.Slice(list, func(i, j int) bool {
-		if list[i].v != list[j].v {
-			return list[i].v > list[j].v
-		}
-		return list[i].k < list[j].k
-	})
-	parts := make([]string, len(list))
-	for i, e := range list {
-		parts[i] = fmt.Sprintf("%d %s", e.v, e.k)
-	}
-	return strings.Join(parts, " · ")
 }

@@ -2,15 +2,12 @@ package nativeui
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/skyhook-io/radar/internal/integration"
 	"github.com/skyhook-io/radar/pkg/kagent"
 )
@@ -58,83 +55,44 @@ func (w kagentWorkspace) unread(key string) bool {
 	return false
 }
 
-// kagentSessions is the part of GET /api/substrate/kagent/summary the window
-// shows: sessions per Agent, read from Agent Substrate's snapshot.
-type kagentSessions struct {
-	Rows       []kagentSessionRow `json:"rows"`
-	Total      int                `json:"total"`
-	LowerBound bool               `json:"lowerBound"`
-	Offset     int                `json:"offset"`
-}
-
-type kagentSessionRow struct {
-	Agent struct {
-		Namespace string `json:"namespace"`
-		Name      string `json:"name"`
-	} `json:"agent"`
-	Sessions struct {
-		Total int `json:"total"`
-	} `json:"sessions"`
-	Complete bool `json:"complete"`
-	Crashed  int  `json:"crashed"`
-}
-
-// partial: the page read is not every Agent, or the server said its counts
-// are lower bounds.
-func (s kagentSessions) partial() bool {
-	if s.LowerBound || s.Offset+len(s.Rows) < s.Total {
-		return true
-	}
-	for _, r := range s.Rows {
-		if !r.Complete {
-			return true
-		}
-	}
-	return false
-}
-
-func (s kagentSessions) row(ref kagent.ObjectRef) (kagentSessionRow, bool) {
-	for _, r := range s.Rows {
-		if r.Agent.Namespace == ref.Namespace && r.Agent.Name == ref.Name {
-			return r, true
-		}
-	}
-	return kagentSessionRow{}, false
-}
-
 func (c *Client) KagentWorkspace(ctx context.Context, namespaces []string) (kagentWorkspace, error) {
 	var out kagentWorkspace
 	err := c.do(ctx, http.MethodGet, "/kagent/workspace", nsQuery(namespaces), &out)
 	return out, err
 }
 
-func (c *Client) KagentSessions(ctx context.Context, namespaces []string) (kagentSessions, error) {
-	q := url.Values{"namespaces": {strings.Join(namespaces, ",")}, "limit": {"1000"}}
-	var out kagentSessions
-	err := c.do(ctx, http.MethodGet, "/substrate/kagent/summary", q, &out)
-	return out, err
-}
-
 type kagentView struct {
 	tab      string
-	ws       loaded[kagentWorkspace]
-	sessions loaded[kagentSessions]
-
-	// open is the object whose page shows, over the tabs.
-	open *kagent.ObjectRef
-
-	problems map[string]bool
+	problems bool
 	query    string
-	unused   bool
 
-	agentSel, serverSel, modelSel, providerSel     int
-	agentTable, serverTable, modelTable, provTable ui.ListState
+	scope string
+	due   map[string]time.Time
+	ws    loaded[kagentWorkspace]
+	wsAt  time.Time // ws's last good answer
+	// all is the workspace over every namespace, for the object pages while a
+	// filter narrows ws.
+	all                  loaded[kagentWorkspace]
+	runtime, pageRuntime kaRuntime
 
-	scroll, objectScroll ui.ScrollState
+	folds        map[string]bool
+	width        float32
+	settingsOpen bool
 }
 
 func newKagentView() *kagentView {
-	return &kagentView{tab: kagentTabOverview, problems: map[string]bool{}, agentSel: -1, serverSel: -1, modelSel: -1, providerSel: -1}
+	return &kagentView{tab: kagentTabOverview, folds: map[string]bool{}}
+}
+
+// kaShow shows one of the workspace's screens, all of it or its problems.
+func (a *App) kaShow(tab string, problems bool) {
+	v := a.kagent
+	v.tab, v.problems, v.query = tab, problems, ""
+	if a.page == pageKagent {
+		a.closeDetail()
+		return
+	}
+	a.showPage(pageKagent)
 }
 
 func (a *App) kagentInstalled() bool {
@@ -142,11 +100,18 @@ func (a *App) kagentInstalled() bool {
 	return ok
 }
 
+// kaLegacyOnly says the cluster serves only the kagent from before its API
+// group moved, which the workspace does not read.
+func (a *App) kaLegacyOnly() bool {
+	_, legacy := a.catalog.ForRef(kagent.KindAgent, kagentLegacyGroup)
+	return legacy && !a.kagentInstalled()
+}
+
+// loadKagent reads everything again as the next frame polls it.
 func (a *App) loadKagent() {
-	v := a.kagent
-	ns := a.selectedNamespaces()
-	load(a, &v.ws, func(ctx context.Context) (kagentWorkspace, error) { return a.client.KagentWorkspace(ctx, ns) })
-	load(a, &v.sessions, func(ctx context.Context) (kagentSessions, error) { return a.client.KagentSessions(ctx, ns) })
+	clear(a.kagent.due)
+	clear(a.kagent.runtime.due)
+	clear(a.kagent.pageRuntime.due)
 }
 
 // pluralWord is the word for a count without the number; "≥1" reads as
@@ -158,38 +123,13 @@ func pluralWord(c kagent.Count, one, many string) string {
 	return many
 }
 
-// kagentCount reads a count with its certainty: ≥ when Radar could not read
-// everything it would count.
-func kagentCount(c kagent.Count) string {
-	if c.LowerBound {
-		return fmt.Sprintf("≥%d", c.N)
-	}
-	return fmt.Sprint(c.N)
-}
-
-func kagentTone(t kagent.Tone) Tone {
-	switch t {
-	case kagent.ToneHealthy:
-		return ToneHealthy
-	case kagent.ToneDegraded, kagent.ToneAlert:
-		return ToneDegraded
-	case kagent.ToneUnhealthy:
-		return ToneUnhealthy
-	}
-	return ToneNeutral
-}
-
 var kagentChangeLabels = map[string]string{
 	"prepared": "Prepared", "preparing": "Processing", "blocked": "Blocked", "failed": "Failed",
 	"notProcessed": "Not yet processed", "notReported": "Not reported", "notReady": "Not ready", "deleting": "Deleting",
 }
 
-func kagentChangeText(state string) string {
-	if s, ok := kagentChangeLabels[state]; ok {
-		return s
-	}
-	return "Unknown"
-}
+// kaChangeText is the latest change's state in a word.
+func kaChangeText(state string) string { return orDefault(kagentChangeLabels[state], "Unknown") }
 
 var kagentRoleLabels = map[string]string{
 	"model": "Agent model", "subagentModel": "Subagent model", "summarizer": "Summarizer", "embedding": "Embedding",
@@ -222,14 +162,10 @@ func kagentConsumers(i kagent.Impact) string {
 	case "none":
 		return "No Agent uses it — may be staged"
 	}
-	if i.LowerBound {
-		return fmt.Sprintf("≥%d Agents", i.Count)
-	}
-	return plural(i.Count, "Agent", "Agents")
+	n := kagent.Count{N: i.Count, LowerBound: i.LowerBound}
+	return kaCount(n) + " " + pluralWord(n, "Agent", "Agents")
 }
 
-// kagentMCPStatus is what controller discovery says of a server; it is not
-// what a running session can reach.
 func kagentMCPStatus(r kagent.ReadingView, failing bool) string {
 	switch {
 	case r.State == kagent.StateStale && failing:
@@ -250,7 +186,7 @@ func kagentMCPStatus(r kagent.ReadingView, failing bool) string {
 	return r.Text
 }
 
-func kagentModelStatus(r kagent.ReadingView) string {
+func kaModelStatus(r kagent.ReadingView) string {
 	switch {
 	case r.State == kagent.StateStale:
 		return "Latest change not processed"
@@ -289,24 +225,6 @@ func kagentCredential(cr kagent.Credential) string {
 	return cr.Mode
 }
 
-var kagentFindingTitles = map[string]string{
-	kagent.ReasonNoPreparedRevision:     "No session can start",
-	kagent.ReasonChangeBlocked:          "Latest change blocked",
-	kagent.ReasonChangeFailed:           "Latest change failed",
-	kagent.ReasonPreparationRetrying:    "Golden build failing, kagent retrying",
-	kagent.ReasonPreparationFailed:      "Sandbox preparation failed",
-	kagent.ReasonWorkerPoolMissing:      "WorkerPool not found",
-	kagent.ReasonNotReady:               "kagent reports it not ready",
-	kagent.ReasonNotReported:            "kagent has not reported on it",
-	kagent.ReasonEgressNotApplied:       "Egress grants not applied",
-	kagent.ReasonModelConfigRejected:    "ModelConfig not accepted",
-	kagent.ReasonAPIKeySecretMissing:    "API key Secret or key missing",
-	kagent.ReasonModelConfigRefsMissing: "ModelConfig reference missing",
-	kagent.ReasonToolDiscoveryFailed:    "Tool discovery failed",
-	kagent.ReasonDependencyMissing:      "Declared dependency missing",
-	kagent.ReasonDependencyNotPermitted: "Reference not permitted",
-}
-
 var kagentFindingReadings = map[string]string{
 	kagent.ReasonToolDiscoveryFailed:    "kagent's controller can't discover this server's tools; sessions may run without them.",
 	kagent.ReasonAPIKeySecretMissing:    "kagent cannot resolve the API key Secret or key this model names.",
@@ -319,7 +237,13 @@ var kagentFindingReadings = map[string]string{
 }
 
 func kagentFindingTitle(f kagent.ObjectFinding) string {
-	if t, ok := kagentFindingTitles[f.Reason]; ok {
+	switch f.Reason {
+	case kagent.ReasonDependencyMissing:
+		return "Declared dependency missing"
+	case kagent.ReasonDependencyNotPermitted:
+		return "Reference not permitted"
+	}
+	if t, ok := issueReasonTitles[f.Reason]; ok {
 		return t
 	}
 	return f.Subject.Kind + " needs attention"
@@ -534,7 +458,7 @@ func problemsFirst[T any](rows []T, problem func(T) bool) []T {
 	return out
 }
 
-func (v *kagentView) shownAgents(w kagentWorkspace, overview bool) (rows []kagent.AgentView, total, problems int) {
+func (v *kagentView) shownAgents(w *kagentWorkspace, overview bool) (rows []kagent.AgentView, total, problems int) {
 	bad := w.problemAgents()
 	isProblem := func(x kagent.AgentView) bool { return bad[x.Ref.Key()] }
 	for _, x := range w.Agents {
@@ -549,7 +473,7 @@ func (v *kagentView) shownAgents(w kagentWorkspace, overview bool) (rows []kagen
 		if isProblem(x) {
 			problems++
 		}
-		if overview || !v.problems[kagentTabAgents] || isProblem(x) {
+		if overview || !v.problems || isProblem(x) {
 			rows = append(rows, x)
 		}
 	}
@@ -558,7 +482,7 @@ func (v *kagentView) shownAgents(w kagentWorkspace, overview bool) (rows []kagen
 
 func kagentServerProblem(s kagent.MCPServerView) bool { return s.Failing || len(s.AskedNotOffered) > 0 }
 
-func (v *kagentView) shownServers(w kagentWorkspace) (rows []kagent.MCPServerView, total, problems int) {
+func (v *kagentView) shownServers(w *kagentWorkspace) (rows []kagent.MCPServerView, total, problems int) {
 	for _, s := range w.MCPServers {
 		fields := append([]string{s.Ref.Name, s.Ref.Namespace}, s.ToolsOffered...)
 		for _, t := range s.AskedNotOffered {
@@ -571,14 +495,14 @@ func (v *kagentView) shownServers(w kagentWorkspace) (rows []kagent.MCPServerVie
 		if kagentServerProblem(s) {
 			problems++
 		}
-		if !v.problems[kagentTabServers] || kagentServerProblem(s) {
+		if !v.problems || kagentServerProblem(s) {
 			rows = append(rows, s)
 		}
 	}
 	return problemsFirst(rows, kagentServerProblem), total, problems
 }
 
-func (v *kagentView) shownModels(w kagentWorkspace) (rows []kagent.ModelView, total, problems int) {
+func (v *kagentView) shownModels(w *kagentWorkspace) (rows []kagent.ModelView, total, problems int) {
 	bad := w.findingSubjects()
 	isProblem := func(m kagent.ModelView) bool { return bad[m.Ref.Key()] }
 	for _, m := range w.Models {
@@ -593,58 +517,21 @@ func (v *kagentView) shownModels(w kagentWorkspace) (rows []kagent.ModelView, to
 		if isProblem(m) {
 			problems++
 		}
-		if !v.problems[kagentTabModels] || isProblem(m) {
+		if !v.problems || isProblem(m) {
 			rows = append(rows, m)
 		}
 	}
 	return problemsFirst(rows, isProblem), total, problems
 }
 
-// kagentCoverageGaps names each kind Radar could not read completely.
-func kagentCoverageGaps(w kagentWorkspace) []string {
-	resources := []struct{ key, resource string }{
-		{"agents", "agents"}, {"agentTemplates", "agenttemplates"}, {"harnesses", "harnesses"}, {"models", "modelconfigs"},
-		{"mcpServers", "remotemcpservers"}, {"egressPolicies", "egresspolicies"}, {"modelProviders", "modelproviderconfigs"}, {"sandboxTemplates", "sandboxtemplates"},
+func kagentTone(t kagent.Tone) Tone {
+	switch t {
+	case kagent.ToneHealthy:
+		return ToneHealthy
+	case kagent.ToneDegraded, kagent.ToneAlert:
+		return ToneDegraded
+	case kagent.ToneUnhealthy:
+		return ToneUnhealthy
 	}
-	var out []string
-	for _, r := range resources {
-		cov, ok := w.Coverage[r.key]
-		if !ok {
-			continue
-		}
-		switch cov.State {
-		case integration.KindCoverageFull, integration.KindCoverageNotInstalled:
-			continue
-		}
-		gap := coverageGap(cov, r.resource, "")
-		if cov.State == integration.KindCoverageDenied {
-			grant := "list " + r.resource + "." + kagent.Group
-			if len(cov.DeniedNamespaces) == 1 {
-				grant += " in " + cov.DeniedNamespaces[0]
-			}
-			gap += " · needs " + grant
-		}
-		out = append(out, gap)
-	}
-	return out
-}
-
-// kagentSessionsUnavailable says why the sessions could not be read, in the
-// server's own sentence (Agent Substrate not connected, no access, …).
-func kagentSessionsUnavailable(err error) string {
-	var ae *APIError
-	if errors.As(err, &ae) && ae.Message != "" {
-		return sentence(ae.Message)
-	}
-	return sentence(err.Error())
-}
-
-func kagentRevision(rev string) string {
-	if rev == "" {
-		return "No revision prepared"
-	}
-	if len(rev) > 12 {
-		return rev[:12]
-	}
-	return rev
+	return ToneNeutral
 }

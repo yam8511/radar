@@ -460,6 +460,10 @@ func (a *App) setKind(id string) {
 		a.sandboxTab(sandboxTabOverview)
 		return
 	}
+	if id == pageKagent {
+		a.kaShow(kagentTabOverview, false)
+		return
+	}
 	if isPage(id) {
 		a.showPage(id)
 		return
@@ -478,6 +482,10 @@ func (a *App) setKind(id string) {
 	}
 	if tab, ok := sbScreenTabOf(item); ok {
 		a.sandboxTab(tab)
+		return
+	}
+	if tab, ok := kaTabOf(item); ok {
+		a.kaShow(tab, false)
 		return
 	}
 	if subPoolKind(item) {
@@ -501,6 +509,10 @@ func (a *App) openKind(item KindItem) {
 	}
 	if tab, ok := sbScreenTabOf(item); ok {
 		a.sandboxTab(tab)
+		return
+	}
+	if tab, ok := kaTabOf(item); ok {
+		a.kaShow(tab, false)
 		return
 	}
 	if subPoolKind(item) {
@@ -548,6 +560,8 @@ func (a *App) followRef(r Ref) {
 		a.veleroTab(tab)
 	} else if tab, ok := sbScreenTabOf(item); ok && a.page == "" && (a.detail == nil || !a.detail.full) {
 		a.sandboxTab(tab)
+	} else if tab, ok := kaTabOf(item); ok && a.page == "" && (a.detail == nil || !a.detail.full) {
+		a.kaShow(tab, false)
 	} else if subPoolKind(item) && a.page == "" && (a.detail == nil || !a.detail.full) {
 		a.subGo(subPools, nil)
 	} else if _, listed := a.catalog.ByID(item.ID()); listed && item.ID() != a.item.ID() {

@@ -168,7 +168,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if f.kagent != "" {
 			for _, k := range [][2]string{{"Agent", "agents"}, {"ModelConfig", "modelconfigs"}, {"RemoteMCPServer", "remotemcpservers"}, {"ModelProviderConfig", "modelproviderconfigs"}} {
-				res = append(res, map[string]any{"group": "api.kagent.dev", "version": "v1alpha3", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
+				res = append(res, map[string]any{"group": cond(f.kagent == "legacy", "kagent.dev", "api.kagent.dev"), "version": "v1alpha3", "kind": k[0], "name": k[1], "namespaced": true, "isCrd": true, "verbs": []string{"get", "list", "watch"}})
 			}
 		}
 		if f.substrate != "" {

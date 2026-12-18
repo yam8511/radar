@@ -310,7 +310,10 @@ func subTplFact(c *ui.Context, p *palette, f subPoolFact, link string, open func
 				if f.level == health.LevelNeutral || f.level == health.LevelHealthy {
 					ink = p.Text
 				}
-				ui.Text(c, f.text).FontSize(13).LineHeight(1.45).TextColor(ink).Wrap().MinWidth(0).Selectable()
+				text := ui.Text(c, f.text).FontSize(13).LineHeight(1.45).TextColor(ink).Wrap().MinWidth(0).Selectable()
+				if f.mono {
+					text.Font(fontMono).FontSize(12)
+				}
 				if link != "" && pgHALink(c.Key("link"), p, link+" →") {
 					open()
 				}

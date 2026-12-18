@@ -1,30 +1,10 @@
 package nativeui
 
 import (
-	"slices"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
-
-// workspaceNav is a workspace's own screens, which the web UI lists under
-// the workspace in the Resources sidebar rather than as tabs on the page.
-type workspaceNav struct {
-	items   []string
-	current int
-	pick    func(int)
-}
-
-func (a *App) kagentNav() workspaceNav {
-	v := a.kagent
-	return workspaceNav{kagentTabs, max(slices.Index(kagentTabs, v.tab), 0), func(i int) {
-		v.open = nil
-		if kagentTabs[i] != v.tab {
-			v.tab, v.query = kagentTabs[i], ""
-		}
-	}}
-}
 
 // workspaceHeader is the web UI's WorkspaceHeader: the workspace's icon and
 // name as a breadcrumb before the screen's title, and under it what the

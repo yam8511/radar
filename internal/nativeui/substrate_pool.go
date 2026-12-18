@@ -156,6 +156,7 @@ func subPoolUnread(o *subPoolObj, namespace string) string {
 type subPoolFact struct {
 	text, source string
 	level        health.Level
+	mono         bool
 }
 
 func subPoolProvisioning(obj map[string]any, data *subPoolDetail, loading bool, unread, namespace string) subPoolFact {

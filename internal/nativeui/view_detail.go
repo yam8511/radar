@@ -19,6 +19,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		a.pollVeleroObject(c, d)
 		a.pollSandboxObject(c, d)
 		a.pollSubstrateObject(c, d)
+		a.pollKagentObject(c, d)
 		a.detailHeader(c, tk, d)
 		if a.detail != d || d.full {
 			return // closed from the header
@@ -29,6 +30,7 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 		a.veleroActionStrip(c, a.pal(), d)
 		a.sandboxActionStrip(c, d)
 		a.subPoolActionStrip(c, d)
+		a.kaObjBadgeStrip(c, d)
 		tabs := tabsFor(d.item)
 		items := make([]nav.TabItem, len(tabs))
 		sel := 0
@@ -72,6 +74,9 @@ func (a *App) detailPane(c *ui.Context, tk *theme.Tokens) {
 			return
 		case d.tab == tabOverview && isSubPool(d.item):
 			a.subPoolOverview(c, tk, a.pal(), d)
+			return
+		case d.tab == tabOverview && isKagentObject(d.item):
+			a.kaObjOverview(c, tk, a.pal(), d)
 			return
 		case d.tab == tabSpec:
 			a.specTab(c, tk, d)
