@@ -87,7 +87,8 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) main(c *ui.Context, tk *theme.Tokens) {
-	if a.detail != nil && a.detail.full {
+	embedded := a.appEmbedsDetail()
+	if a.detail != nil && a.detail.full && !embedded {
 		a.objectPage(c, tk)
 		return
 	}
@@ -100,7 +101,7 @@ func (a *App) main(c *ui.Context, tk *theme.Tokens) {
 	if a.page != "" {
 		first = func() { a.pagePane(c, tk) }
 	}
-	if a.detail == nil {
+	if a.detail == nil || embedded {
 		first()
 		return
 	}

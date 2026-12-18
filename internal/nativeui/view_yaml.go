@@ -278,9 +278,5 @@ func (a *App) shareLink(c *ui.Context, d *detailState) {
 	if !a.webServed {
 		return
 	}
-	p := a.pal()
-	if a.iconButton(c.Key("share"), lucide.Link(), "Copy link: opens this in a browser on this computer, while Radar runs", p.Text2) {
-		c.WriteClipboard(a.objectLink(d))
-		a.notice = "Link copied. It works on this computer only, while Radar runs."
-	}
+	a.shareLinkButton(c.Key("share"), a.objectLink(d), "Link copied. It works on this computer only, while Radar runs.")
 }

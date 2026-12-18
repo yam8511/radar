@@ -12,6 +12,7 @@ type menuActions struct {
 	showPage func(id string)
 	open     func(url string)
 	about    func()
+	settings func()
 	// updates is the updater's "Check for Updates…" item, nil where the
 	// updater is not used.
 	updates *mygo.MenuItem
@@ -30,9 +31,19 @@ func refreshAccelerator(goos string) string {
 // menuTemplate builds the menu bar. macOS keeps About and Quit in the
 // application menu (RoleAppMenu, left out elsewhere), so File carries Quit
 // and Help carries About only off macOS.
+// settingsAccelerator is the web desktop's Settings shortcut, CmdOrCtrl+,.
+func settingsAccelerator(goos string) string {
+	if goos == "darwin" {
+		return "Cmd+,"
+	}
+	return "Ctrl+,"
+}
+
 func menuTemplate(goos string, act menuActions) []*mygo.MenuItem {
 	mac := goos == "darwin"
 	file := []*mygo.MenuItem{
+		{Label: "Settings...", Accelerator: settingsAccelerator(goos), Click: func(*mygo.MenuItem, *mygo.Window) { act.settings() }},
+		mygo.Separator(),
 		{Label: "Refresh", Accelerator: refreshAccelerator(goos), Click: func(*mygo.MenuItem, *mygo.Window) { act.refresh() }},
 		mygo.Separator(),
 		{Role: mygo.RoleClose},

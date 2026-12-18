@@ -95,6 +95,28 @@ func (a *App) kaShow(tab string, problems bool) {
 	a.showPage(pageKagent)
 }
 
+const (
+	kaChecking    = "checking"
+	kaSupported   = "supported"
+	kaUnsupported = "unsupported"
+	kaUnknown     = "unknown" // the capabilities could not be read
+)
+
+// kaWorkspaceSupport is useRadarFeature('kagentWorkspace') with the
+// capabilities' pending state: the workspace routes come with that flag.
+func (a *App) kaWorkspaceSupport() string {
+	caps := a.capsFor("")
+	switch {
+	case caps != nil && caps.Features.KagentWorkspace:
+		return kaSupported
+	case caps != nil:
+		return kaUnsupported
+	case a.caps[""] != nil && a.caps[""].failed, a.conn.State != "connected":
+		return kaUnknown
+	}
+	return kaChecking
+}
+
 func (a *App) kagentInstalled() bool {
 	_, ok := a.catalog.ForRef(kagent.KindAgent, kagent.Group)
 	return ok

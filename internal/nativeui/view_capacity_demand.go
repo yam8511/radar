@@ -627,12 +627,10 @@ func capDemandEvidenceTable(c *ui.Context, p *palette, e capacityapi.PoolEvaluat
 		}})
 	}
 	for _, pred := range e.UnknownPredicates {
-		// The web spans "? unknown" across four columns; it sits in the first
-		// of them here, the rest left empty.
 		rows = append(rows, pgScreenRow{key: "unknown-" + pred, cells: []func(){
 			func() { text(pred, true, p.Text) },
 			func() { text("? unknown — not evaluated", true, p.Text3) },
-			func() {}, func() {}, func() {},
+			nil, nil, nil,
 			func() { text("—", false, p.Text3) },
 		}})
 	}

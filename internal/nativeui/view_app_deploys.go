@@ -277,7 +277,14 @@ func (a *App) appTopologyView(c *ui.Context, p *palette, r *appRow) {
 			a.centeredNote(c, p, lucide.Waypoints(), "No topology available", "Radar could not build an application topology for this app.")
 			return
 		}
+		// Focus drawn this frame is what the legend and the cards reported in
+		// the last one.
+		v.hintWas, v.hoverWas, v.hint, v.hover = v.hint, v.hover, "", ""
 		a.topoCanvas(c, tv, p)
+		a.appTopoLegend(c, p, appSortedWorkloads(r))
+		if v.hint != v.hintWas || v.hover != v.hoverWas {
+			c.Invalidate()
+		}
 		if len(tv.data.Warnings) > 0 {
 			ui.Column(c.Key("banners")).Absolute().Left(0).Right(0).Top(12).AlignItems(ui.Center).Children(func() {
 				a.topoWarnings(c, tv, p, tv.data.Warnings)

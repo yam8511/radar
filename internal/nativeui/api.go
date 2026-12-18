@@ -513,6 +513,8 @@ type Capabilities struct {
 	LocalTerminal bool   `json:"localTerminal"`
 	// LocalShell is the shell commands run in here: "powershell" or "posix".
 	LocalShell string `json:"localShell"`
+	// Resources is which typed kinds Radar can list, by the server's key.
+	Resources map[string]bool `json:"resources"`
 	// ConfigManagement is who owns Radar's settings: "local" or "operator".
 	ConfigManagement string `json:"configManagement"`
 	// SecretCollection is "disabled-by-policy" where Radar keeps no Secrets
@@ -529,6 +531,11 @@ type Capabilities struct {
 	// advisory; GPUAdvisoryValidation also asks to say why GPUs did not fire.
 	GPUAdvisory           bool `json:"gpuAdvisory"`
 	GPUAdvisoryValidation bool `json:"gpuAdvisoryValidation"`
+	// Features are the versioned server features; a flag an older Radar
+	// predates is absent, which reads as unsupported.
+	Features struct {
+		KagentWorkspace bool `json:"kagentWorkspace"`
+	} `json:"features"`
 }
 
 // Capabilities reads what Radar's settings and the cluster's RBAC allow in

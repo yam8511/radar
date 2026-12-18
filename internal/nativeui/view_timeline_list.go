@@ -33,6 +33,8 @@ type timelineListState struct {
 	routine     int
 	truncated   bool
 	onlyRoutine bool
+	shown       int // the events listed, before folding
+	selected    string
 }
 
 // listItem is one row: a group's caption, or one or several events.
@@ -156,7 +158,7 @@ func (tv *timelineView) deriveList(now time.Time) {
 	tv.derive()
 	s := &tv.listView
 	sel := tv.selection()
-	key := fmt.Sprint(tv.model.eventsKey, sel, tv.routine, now.Unix()/60)
+	key := fmt.Sprint(tv.model.eventsKey, sel, tv.routine, now.Unix()/60, tv.selected)
 	if key == s.key {
 		return
 	}
@@ -169,6 +171,9 @@ func (tv *timelineView) deriveList(now time.Time) {
 			owners = append(owners, e)
 		case e.problem():
 			problems = append(problems, e)
+		case e.ID == tv.selected && !tv.routine:
+			// The chosen event stays listed when the routine ones are hidden.
+			owners = append(owners, e)
 		default:
 			routine = append(routine, e)
 		}
@@ -184,6 +189,7 @@ func (tv *timelineView) deriveList(now time.Time) {
 		events = append(events, head(routine)...)
 	}
 	slices.SortStableFunc(events, newestFirst)
+	s.shown = len(events)
 
 	s.items = s.items[:0:0]
 	for len(events) > 0 {
@@ -237,6 +243,8 @@ func (a *App) timelineList(c *ui.Context, tv *timelineView, p *palette) {
 				text = groupedInt(s.routine) + cond(tv.routine, " shown", " hidden")
 			}
 			ui.Text(c, "· "+text).FontSize(12).TextColor(p.Text3)
+			ui.Box(c).Grow(1)
+			ui.Text(c, "Showing "+plural(s.shown, "event", "events")).FontSize(12).TextColor(p.Text3).SingleLine()
 		})
 		if len(rows) == 0 {
 			a.listEmpty(c.Key("empty"), tv, p)
@@ -269,6 +277,7 @@ func (a *App) timelineList(c *ui.Context, tv *timelineView, p *palette) {
 			}
 		}).Grow(1).Basis(0).MinHeight(0).Label("Activity")
 		tv.followList(rows)
+		tv.scrollToSelected(rows)
 		if s.truncated {
 			ui.Text(c, "Some older activity in this range is not listed. Narrow the time range to see it.").
 				FontSize(12).TextColor(p.Text3).TextAlign(ui.Center).Padding(8, 16).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
@@ -359,10 +368,22 @@ func (a *App) listCard(c *ui.Context, tv *timelineView, p *palette, it listItem)
 	warn := warningMark(dark)
 	repeated := it.count > 1
 	hasMore := repeated || (e.change() && e.Diff != nil && len(e.Diff.Fields) > 0)
+	code := timelineCodeChanges(e)
 	open := s.open[it.key]
-	card := ui.Column(c.Key("card")).Radius(8).Padding(12).Gap(10).Border(1, p.Border).Background(p.Surface)
-	if e.EventType == "Warning" {
-		card.Border(1, warn.Alpha(0.3)).Background(warn.Alpha(0.06))
+	selected := tv.selected == e.ID
+	card := ui.ButtonBase(c.Key("card")).Label(e.Kind+" "+e.Name).Column().AlignItems(ui.Stretch).Justify(ui.Start).Radius(8).Padding(12).Gap(10).Border(1, p.Border).
+		Background(p.Surface).Cursor(ui.CursorPointer).AccessSelected(selected)
+	switch {
+	case e.EventType == "Warning":
+		card.Border(1, cond(card.Hovered(), warn.Alpha(0.5), warn.Alpha(0.3))).Background(warn.Alpha(0.06))
+	case card.Hovered():
+		card.Border(1, p.BorderLight)
+	}
+	if selected {
+		card.Border(1, p.Accent.Alpha(0.6)).Shadow(0, 0, 0, 2, p.Accent.Alpha(0.6))
+	}
+	if card.Clicked() {
+		tv.selectListed(e)
 	}
 	card.Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Start).Children(func() {
@@ -383,16 +404,19 @@ func (a *App) listCard(c *ui.Context, tv *timelineView, p *palette, it listItem)
 						}
 						text(e.Message, p.Text2, 400)
 					default:
-						text(cond((e.historical() || repeated) && e.Reason != "", e.Reason, e.EventType), p.Text, 500)
-						if repeated {
+						text(cond((e.historical() || repeated) && e.Reason != "" && len(code) == 0, e.Reason, e.EventType), p.Text, 500)
+						switch {
+						case repeated:
 							listBadge(c, p, fmt.Sprintf("x%d", it.count))
-						} else if e.Diff != nil && e.Diff.Summary != "" {
+						case len(code) > 0:
+							runningCodeChips(c, p, code)
+						case e.Diff != nil && e.Diff.Summary != "":
 							listBadge(c, p, e.Diff.Summary)
 						}
 						if e.HealthState != "" && e.HealthState != "unknown" {
 							healthBadge(c, dark, e.HealthState)
 						}
-						if e.historical() && e.Message != "" {
+						if e.historical() && e.Message != "" && len(code) == 0 {
 							text(e.Message, p.Text2, 400)
 						}
 					}
@@ -400,6 +424,9 @@ func (a *App) listCard(c *ui.Context, tv *timelineView, p *palette, it listItem)
 			})
 			ui.Column(c).Shrink(0).AlignItems(ui.End).Gap(4).Children(func() {
 				when := ago(e.Timestamp)
+				if slices.ContainsFunc(code, func(ch timelineCodeChange) bool { return ch.approximate }) {
+					when = "after " + when
+				}
 				if repeated {
 					when = ago(it.first.Timestamp) + " → " + when
 				}
@@ -409,7 +436,7 @@ func (a *App) listCard(c *ui.Context, tv *timelineView, p *palette, it listItem)
 				}
 			})
 			if hasMore {
-				b := ui.ButtonBase(c.Key("more")).Label(cond(open, "Collapse details", "Expand details")).Size(20, 20).Radius(4).Center().Shrink(0).Cursor(ui.CursorPointer)
+				b := ui.ButtonBase(c.Key("more")).Label(cond(open, cond(repeated, "Collapse details", "Collapse changes"), cond(repeated, "Expand details", "Expand changes"))).Size(20, 20).Radius(4).Center().Shrink(0).Cursor(ui.CursorPointer)
 				if b.Hovered() {
 					b.Background(p.Hover)
 				}
@@ -490,23 +517,55 @@ func (a *App) listEmpty(c *ui.Context, tv *timelineView, p *palette) {
 	title, sub := "No activity found", "Activity will appear here when cluster changes occur"
 	switch {
 	case s.onlyRoutine:
-		title, sub = "All matching activity is routine", plural(s.routine, "routine event is hidden", "routine events are hidden")
+		title = "All matching activity is routine"
+		sub = fmt.Sprintf("%s %s. Warnings and failures would show here.", plural(s.routine, "routine event", "routine events"), cond(s.routine == 1, "matches", "match"))
 	case filtered:
-		sub = tv.filter.describe(tv.query)
+		sub = firstNonEmpty(tv.filter.describe(tv.query), sub)
 	}
 	ui.Column(c).Grow(1).Center().Gap(6).Padding(24).Children(func() {
 		ui.Icon(c, lucide.Clock()).FontSize(36).TextColor(p.Text3)
 		ui.Text(c, title).FontSize(16).FontWeight(500).TextColor(p.Text)
-		ui.Text(c, sub).FontSize(13).TextColor(p.Text2).Wrap().TextAlign(ui.Center)
-		if nss := a.timelineNamespaces(); len(nss) > 0 {
-			ui.Text(c, "Searching in: "+strings.Join(nss, ", ")).FontSize(12).TextColor(p.Text3)
-		}
-		if s.onlyRoutine {
-			if a.settingsButton(c.Key("routine"), "Show routine activity", setSecondary, false) {
+		ui.Text(c, sub).FontSize(13).TextColor(p.Text2).Wrap().TextAlign(ui.Center).MaxWidth(448)
+		ui.Row(c).Gap(8).AlignItems(ui.Center).MarginTop(8).Children(func() {
+			if s.onlyRoutine && a.settingsButton(c.Key("routine"), "Show routine activity", setBrand, false) {
 				tv.routine = true
 			}
-		} else if filtered && a.settingsButton(c.Key("clear"), "Clear filters", setSecondary, false) {
-			tv.clearFilters()
+			if filtered && a.settingsButton(c.Key("clear"), "Clear filters", setSecondary, false) {
+				tv.clearFilters()
+			}
+		})
+		if a.limitedAccess() && !filtered {
+			rbacNote(c, p)
+		}
+		if nss := a.timelineNamespaces(); len(nss) > 0 {
+			namespaceNote(c, p, "Filtering by namespace: ", nss)
 		}
 	})
+}
+
+// selectListed chooses an event from the list, or lets go of the chosen one,
+// as the lanes do; the lanes open it when shown.
+func (tv *timelineView) selectListed(e *TimelineEvent) {
+	if tv.selected == e.ID {
+		tv.closeEvent()
+		return
+	}
+	tv.members, tv.selected = []*TimelineEvent{e}, e.ID
+	tv.listed = tv.detailEvents()
+	tv.listView.selected = e.ID
+}
+
+// scrollToSelected brings the chosen event into the list once, when the list
+// opens on it.
+func (tv *timelineView) scrollToSelected(rows []listItem) {
+	s := &tv.listView
+	if tv.selected == "" || s.selected == tv.selected {
+		return
+	}
+	i := slices.IndexFunc(rows, func(r listItem) bool { return r.event != nil && r.event.ID == tv.selected })
+	if i < 0 {
+		return
+	}
+	s.selected = tv.selected
+	s.rows.ScrollTo(i, ui.Center)
 }

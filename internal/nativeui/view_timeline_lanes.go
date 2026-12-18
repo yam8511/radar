@@ -583,17 +583,22 @@ func (a *App) lanesEmpty(c *ui.Context, tv *timelineView, p *palette) {
 	case tv.filtering() || tv.filter.hideDeleted:
 		title, sub, clear = "No matching events", firstNonEmpty(tv.filter.describe(tv.query), "Try adjusting your filters"), true
 		if len(nss) > 0 {
-			extra = "Searching in: " + strings.Join(nss, ", ")
+			extra = "Searching in: " + namespacesText(nss)
 		}
-	case len(nss) > 0:
-		extra = "Filtering by namespace: " + strings.Join(nss, ", ")
 	}
+	quiet := elsewhere == 0 && !clear
 	ui.Column(c).Padding(64, 24).Gap(6).AlignItems(ui.Center).Children(func() {
 		ui.Icon(c, lucide.ChartGantt()).FontSize(36).TextColor(p.Text3)
 		ui.Text(c, title).FontSize(16).FontWeight(500).TextColor(p.Text)
 		ui.Text(c, sub).FontSize(13).TextColor(p.Text2)
 		if extra != "" {
 			ui.Text(c, extra).FontSize(12).TextColor(p.Text3).Wrap().TextAlign(ui.Center)
+		}
+		if nss := a.timelineNamespaces(); quiet && len(nss) > 0 {
+			namespaceNote(c, p, "Filtering by namespace: ", nss)
+		}
+		if quiet && a.limitedAccess() {
+			rbacNote(c, p)
 		}
 		if clear && a.settingsButton(c.Key("clear"), "Clear filters", setSecondary, false) {
 			tv.clearFilters()

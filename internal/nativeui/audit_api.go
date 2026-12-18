@@ -146,11 +146,25 @@ func (a *App) saveAuditSettings(s chkSettings, done func()) {
 			v.settings.loading = false
 			a.loadAuditSettings()
 			a.loadAudit()
+			a.staleHomeDashboard()
 			if done != nil {
 				done()
 			}
 		})
 	}()
+}
+
+// staleHomeDashboard makes the Home page read its summary again, as the web
+// invalidates ["dashboard"]: its Best practices card counts what the scan
+// finds, and an answer already on its way was counted before the save.
+func (a *App) staleHomeDashboard() {
+	h := a.home
+	if h == nil {
+		return
+	}
+	h.dash.gen++
+	h.dash.loading = false
+	delete(h.due, "dashboard")
 }
 
 // hideCheck and hideCategory are the queue's row menu: they add to the

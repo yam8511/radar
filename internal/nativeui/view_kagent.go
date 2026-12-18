@@ -23,7 +23,8 @@ func (a *App) kagentPage(c *ui.Context, tk *theme.Tokens) {
 	}
 	v.settingsOpen = open
 	c.After(homeStep)
-	if !a.switching() && a.kagentInstalled() {
+	support := a.kaWorkspaceSupport()
+	if !a.switching() && a.kagentInstalled() && support == kaSupported {
 		a.kaPollWorkspace()
 		if v.showsSessions() {
 			a.kaPollRuntime(&v.runtime, a.selectedNamespaces())
@@ -46,6 +47,21 @@ func (a *App) kagentPage(c *ui.Context, tk *theme.Tokens) {
 					if a.settingsButton(c, "Open Agents", setSecondary, false) {
 						if it, ok := a.catalog.ForRef(kagent.KindAgent, kagentLegacyGroup); ok {
 							a.openKind(it)
+						}
+					}
+				})
+		case support == kaChecking:
+			pgScreenLoading(c, p, "Reading kagent configuration…")
+		case support != kaSupported:
+			subEmpty(c, p, cond(support == kaUnknown, "Could not check kagent workspace support", "kagent workspace needs a newer Radar"),
+				"This Radar keeps the existing Agents list and drawer.",
+				func() {
+					if a.settingsButton(c, "Open Agents", setSecondary, false) {
+						// The generic list: openKind would route back to this workspace.
+						if it, ok := a.catalog.ForRef(kagent.KindAgent, kagent.Group); ok {
+							a.page = ""
+							a.showKind(it)
+							a.closeDetail()
 						}
 					}
 				})

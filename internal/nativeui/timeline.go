@@ -106,6 +106,7 @@ type timelineView struct {
 
 	viewOpen, kindsOpen, legendOpen bool
 	kindQuery                       string
+	nsQuery                         string // the large-cluster namespace search
 
 	routine  bool
 	listView timelineListState
@@ -641,7 +642,9 @@ func (tv *timelineView) showList(on bool) {
 		}
 	}
 	tv.list = on
-	tv.closeEvent()
+	// The chosen event carries over, as the web UI keeps it in the URL: the
+	// list scrolls to it, the lanes open it.
+	tv.listView.selected = ""
 }
 
 func (tv *timelineView) expanded(l *timelineLane) bool {

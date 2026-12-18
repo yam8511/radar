@@ -7,7 +7,8 @@ import (
 
 // capsEntry is one namespace's answer from /api/capabilities.
 type capsEntry struct {
-	caps *Capabilities
+	caps   *Capabilities
+	failed bool // the read failed; the answer stays unknown
 }
 
 // capsFor is what Radar allows in namespace, read once per namespace and
@@ -34,6 +35,7 @@ func (a *App) capsFor(namespace string) *Capabilities {
 			// Left unknown until the next connection or context change; asking
 			// on every frame would hammer a failing server.
 			log.Printf("[nativeui] Failed to read capabilities for %q: %v", namespace, err)
+			a.post(func() { e.failed = true })
 			return
 		}
 		a.post(func() { e.caps = &c })

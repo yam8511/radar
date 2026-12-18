@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/skyhook-io/radar/internal/helm"
 	"sigs.k8s.io/yaml"
@@ -205,6 +206,11 @@ type helmReview struct {
 	upgrade    bool
 	from       *helm.SourceUpgradeSelection
 	note       string
+	// steps is what Helm reported while the upgrade ran; finished holds the
+	// dialog open on them for a moment once it succeeded.
+	steps      []helmStep
+	stepScroll ui.ScrollState
+	finished   bool
 }
 
 // helmUpgrade is the upgrade dialog: pick a version, optionally edit the
@@ -455,14 +461,22 @@ func (a *App) applyReview(r *helmRelease, rv *helmReview) {
 	if rv == nil || rv.busy {
 		return
 	}
-	rv.busy, rv.err = true, nil
+	rv.busy, rv.err, rv.steps, rv.finished = true, nil, nil, false
+	u := r.upgrade
+	step := func(s helmStep) {
+		a.post(func() {
+			rv.steps = append(rv.steps, s)
+			rv.stepScroll.Y = 1e9
+		})
+	}
 	go func() {
+		// Not the dialog's: closing it must not cancel an upgrade Helm has begun.
 		ctx := context.Background()
 		var err error
 		if rv.from != nil {
-			err = a.client.HelmSourceUpgrade(ctx, r.row.Storage, r.row.Name, rv.values, rv.version, *rv.from)
+			err = a.client.HelmSourceUpgradeStream(ctx, r.row.Storage, r.row.Name, rv.values, rv.version, *rv.from, step)
 		} else if rv.upgrade {
-			err = a.client.HelmUpgrade(ctx, r.row.Storage, r.row.Name, rv.version, rv.repository, rv.values)
+			err = a.client.HelmUpgradeStream(ctx, r.row.Storage, r.row.Name, rv.version, rv.repository, rv.values, step)
 		} else {
 			err = a.client.HelmApplyValues(ctx, r.row.Storage, r.row.Name, rv.values)
 		}
@@ -474,6 +488,13 @@ func (a *App) applyReview(r *helmRelease, rv *helmReview) {
 			}
 			if err != nil {
 				rv.err = err
+				if rv.upgrade {
+					rv.steps = append(rv.steps, helmStep{"error", err.Error()})
+					rv.stepScroll.Y = 1e9
+					if u != nil && !u.open {
+						a.toast = fmt.Sprintf("Upgrading %s failed: %v", r.row.Name, err)
+					}
+				}
 				if IsContextChanged(err) {
 					a.refreshCluster()
 				}
@@ -481,8 +502,17 @@ func (a *App) applyReview(r *helmRelease, rv *helmReview) {
 			}
 			a.helm.checkedAt = time.Time{}
 			if rv.upgrade {
+				rv.finished = true
+				rv.steps = append(rv.steps, helmStep{"complete", "Successfully upgraded to " + rv.version})
+				rv.stepScroll.Y = 1e9
 				a.notice = fmt.Sprintf("Upgraded %s to %s", r.row.Name, rv.version)
-				r.upgrade = nil
+				time.AfterFunc(installShownFor, func() {
+					a.post(func() {
+						if r.upgrade == u {
+							r.upgrade = nil
+						}
+					})
+				})
 			} else {
 				a.notice = "Applied the new values to " + r.row.Name
 				r.edit = nil

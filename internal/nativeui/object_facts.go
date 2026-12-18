@@ -51,6 +51,7 @@ type podInfo struct {
 	RestartCount          int      `json:"restartCount"`
 	LastTerminationReason string   `json:"lastTerminationReason"`
 	CreatedAt             string   `json:"createdAt"`
+	NodeName              string   `json:"nodeName"`
 }
 
 type policyResult struct {

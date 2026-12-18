@@ -152,7 +152,7 @@ func (a *App) settingsSection(c *ui.Context, d *settingsDialog) {
 		head(perCluster, true)
 		forCluster(a.settingsSubstrateView)
 	case settingsAI:
-		head("Applies to investigations you start after saving.", true)
+		head(cond(a.settingsOperatorManaged(), "AI investigations are available in local Radar and Radar Cloud.", "Applies to investigations you start after saving."), true)
 		a.settingsAIView(c, d)
 	case settingsPrivacy:
 		head("Applies immediately.", true)

@@ -27,7 +27,7 @@ func (f *fakeAPI) serveAI(w http.ResponseWriter, r *http.Request, p string) {
 		fmt.Fprint(w, "event: message\ndata: "+`{"jsonrpc":"2.0","id":1,"result":{"tools":[`+
 			`{"name":"restart_workload","description":"Restart a workload.\nMore.","annotations":{"destructiveHint":true}},`+
 			`{"name":"diagnose","description":"Diagnose one resource.","annotations":{"readOnlyHint":true}}]}}`+"\n\n")
-	case p == "/api/agents":
+	case p == "/api/agents" && f.routes[p] == nil:
 		write(map[string]any{
 			"agents": []map[string]any{
 				{"name": "claude", "label": "Claude Code", "version": "2.1.0", "present": true, "supported": true, "questions": true,

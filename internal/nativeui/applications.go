@@ -258,6 +258,16 @@ type appsView struct {
 
 	deployOpen map[string]bool
 	width      float32 // the detail's last drawn width
+
+	code  *appCodeView // every workload's source read, for the code panel
+	scope string       // the workload shown inside the application, by appScopeKey; empty for app scope
+
+	// The application graph's owner colours, and what its legend (hint) and
+	// its cards (hover) focus: this frame's, and the last frame's that is drawn.
+	owners          map[string]appOwnerStamp
+	colors          map[string]int
+	hint, hintWas   string
+	hover, hoverWas string
 }
 
 func newAppsView() *appsView {
@@ -303,14 +313,7 @@ func (a *App) openApplication(key string) {
 		clear(v.deployOpen)
 	}
 	v.open, v.tab, v.detail, v.histCat = key, "overview", ui.ScrollState{}, "all"
-	v.scopeOpen, v.envOpen, v.scopeQuery = false, false, ""
-	if r := v.openRow(); r != nil && len(r.Workloads) == 1 {
-		// A single-workload app has no application scope: it is the workload.
-		w := r.Workloads[0]
-		v.open = ""
-		a.openAppWorkload(w)
-		return
-	}
+	v.scopeOpen, v.envOpen, v.scopeQuery, v.scope = false, false, "", ""
 	a.refreshOpenApplication()
 }
 

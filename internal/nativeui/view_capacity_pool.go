@@ -314,8 +314,22 @@ func capPoolTable(c *ui.Context, p *palette, minWidth float32, cols []pgScreenCo
 					e.Background(p.Hover.Alpha(0.5))
 				}
 				e.Children(func() {
-					for j, k := range cols {
-						k.size(ui.Column(c.Key(j))).Padding(10, 12).Gap(2).AlignItems(ui.Start).MinWidth(0).Children(r.cells[j])
+					for j := 0; j < len(cols); j++ {
+						// A nil cell after a cell is covered by it, as a colSpan:
+						// the cell takes the columns' basis and shares together.
+						k, end := cols[j], j+1
+						for end < len(cols) && end < len(r.cells) && r.cells[end] == nil {
+							k.width, k.share = k.width+cols[end].width, k.share+cols[end].share
+							end++
+						}
+						cell := ui.Column(c.Key(j))
+						if end-j > 1 {
+							cell.Grow(k.share).Basis(k.width).MinWidth(0)
+						} else {
+							k.size(cell)
+						}
+						cell.Padding(10, 12).Gap(2).AlignItems(ui.Start).MinWidth(0).Children(r.cells[j])
+						j = end - 1
 					}
 				})
 			}

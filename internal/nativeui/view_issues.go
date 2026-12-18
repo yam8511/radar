@@ -23,6 +23,7 @@ func (a *App) issuesPage(c *ui.Context, tk *theme.Tokens) {
 			pageHeader(c, tk, "Issues", "Live cluster problems, with critical issues first.", false, func() {
 				a.issuesHeaderRight(c, v)
 			})
+			a.sharedInstallAILine(c, p)
 			if !v.loaded {
 				if v.err != nil {
 					ui.Box(c).Height(200).Center().Children(func() {

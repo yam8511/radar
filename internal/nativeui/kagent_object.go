@@ -42,8 +42,10 @@ func isKagentAgent(item KindItem) bool {
 	return item.Group == kagent.Group && item.Kind == kagent.KindAgent
 }
 
-func kaObjExtraTabs(item KindItem) []string {
-	if isKagentAgent(item) {
+// kaObjExtraTabs are an Agent's Sessions and Revisions, which a Radar
+// without the kagent workspace does not serve.
+func (a *App) kaObjExtraTabs(item KindItem) []string {
+	if isKagentAgent(item) && a.kaWorkspaceSupport() == kaSupported {
 		return []string{tabKagentSessions, tabKagentRevisions}
 	}
 	return nil

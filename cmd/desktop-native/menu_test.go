@@ -29,8 +29,9 @@ func TestMenuPerPlatform(t *testing.T) {
 		var refreshed int
 		var opened []string
 		var page string
-		var about int
+		var about, settings int
 		items := menuTemplate(goos, menuActions{
+			settings: func() { settings++ },
 			refresh:  func() { refreshed++ },
 			showPage: func(id string) { page = id },
 			open:     func(url string) { opened = append(opened, url) },
@@ -61,6 +62,17 @@ func TestMenuPerPlatform(t *testing.T) {
 		refresh.Click(refresh, nil)
 		if refreshed != 1 {
 			t.Errorf("%s: Refresh did not refresh", goos)
+		}
+		set := findItem(items, byLabel("Settings..."))
+		if set == nil {
+			t.Fatalf("%s: no Settings...", goos)
+		}
+		if want := map[bool]string{true: "Cmd+,", false: "Ctrl+,"}[mac]; set.Accelerator != want {
+			t.Errorf("%s: Settings... takes %q, want %q", goos, set.Accelerator, want)
+		}
+		set.Click(set, nil)
+		if settings != 1 {
+			t.Errorf("%s: Settings... did not open the settings", goos)
 		}
 		topo := findItem(items, byLabel("Topology"))
 		topo.Click(topo, nil)

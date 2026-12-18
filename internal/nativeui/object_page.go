@@ -89,7 +89,7 @@ func (a *App) objectTabs(d *detailState) []string {
 		order = []string{tabOverview, tabLogs, tabMetrics, tabHistory, tabConfig, tabTopology, tabReach, tabCost, tabPorts, tabAccess, tabYAML}
 	}
 	order = slices.DeleteFunc(order, func(t string) bool { return !has[t] })
-	order = slices.Insert(order, 1, slices.Concat(veleroExtraTabs(d.item), subPoolExtraTabs(d.item), kaObjExtraTabs(d.item), crdSchemaExtraTabs(d.item))...)
+	order = slices.Insert(order, 1, slices.Concat(veleroExtraTabs(d.item), subPoolExtraTabs(d.item), a.kaObjExtraTabs(d.item), crdSchemaExtraTabs(d.item))...)
 	if isKagentObject(d.item) {
 		order = kaObjSortTabs(order)
 	}
@@ -133,6 +133,9 @@ func (a *App) openFull(tab string) {
 
 // objectBack returns to the object the page showed before, or to the drawer.
 func (a *App) objectBack() {
+	if a.appObjectBack() {
+		return
+	}
 	if len(a.trail) == 0 {
 		a.setFull(false)
 		return

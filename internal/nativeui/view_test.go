@@ -111,6 +111,14 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if answer, ok := f.answers[r.Method+" "+p]; ok {
 		status, v := answer(f.writes[len(f.writes)-1].body)
+		if evs, ok := v.(sseEvents); ok {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(status)
+			for _, ev := range evs {
+				fmt.Fprintf(w, "data: %s\n\n", ev)
+			}
+			return
+		}
 		w.WriteHeader(status)
 		write(v)
 		return
@@ -140,7 +148,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/capabilities":
 		ns := r.URL.Query().Get("namespace")
 		f.capsAsked = append(f.capsAsked, ns)
-		write(map[string]any{"exec": !f.denied["exec/"+ns], "helmWrite": !f.denied["helmWrite/"+ns], "localTerminal": f.localShell})
+		write(map[string]any{"exec": !f.denied["exec/"+ns], "helmWrite": !f.denied["helmWrite/"+ns], "localTerminal": f.localShell, "features": map[string]any{"kagentWorkspace": true}})
 	case p == "/api/contexts":
 		write([]map[string]any{{"name": "kind-demo", "isCurrent": true}, {"name": "prod"}})
 	case strings.HasPrefix(p, "/api/contexts/") && r.Method == http.MethodPost:
@@ -365,6 +373,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/api/helm/charts/charts/web/1.3.0":
 		write(map[string]any{"name": "web", "version": "1.3.0", "description": "A web server", "home": "https://web.example.com", "repository": "charts",
 			"maintainers": []any{map[string]any{"name": "Sam"}}, "readme": "# Web\n\nServes pages.", "values": map[string]any{"replicaCount": 1, "image": map[string]any{"tag": "2.1"}}})
+	case strings.HasSuffix(p, "/upgrade-stream"), strings.HasSuffix(p, "/rollback-stream"):
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"type\":\"progress\",\"phase\":\"upgrading\",\"message\":\"Applying the chart\"}\n\n")
+		fmt.Fprint(w, "data: {\"type\":\"complete\"}\n\n")
 	case p == "/api/helm/releases/install-stream":
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, ev := range f.installEvents {

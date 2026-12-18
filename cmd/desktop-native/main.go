@@ -222,8 +222,9 @@ func main() {
 				log.Printf("Failed to open %s: %v", url, err)
 			}
 		},
-		about:   func() { post(state.OpenAbout) },
-		updates: updater.MenuItem(),
+		about:    func() { post(state.OpenAbout) },
+		settings: func() { post(state.OpenSettings) },
+		updates:  updater.MenuItem(),
 	})))
 	mygo.App.OnSecondInstance(func([]string, string) {
 		if w := win.Load(); w != nil {

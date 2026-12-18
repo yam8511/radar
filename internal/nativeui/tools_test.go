@@ -43,10 +43,11 @@ func TestHelmPageListsReleasesAndRollsOneBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
-	w, ok := h.api.lastWrite("/api/helm/releases/default/web/rollback")
+	w, ok := h.api.lastWrite("/api/helm/releases/default/web/rollback-stream")
 	if !ok || w.query.Get("revision") != "2" {
 		t.Fatalf("rollback sent %+v", w)
 	}
+	h.until("the rollback closing", func() bool { return h.app.helm.open.rollback == nil })
 	if h.app.helm.open.rollback != nil || h.api.hits("/api/helm/releases/default/web") < 2 {
 		t.Error("the release was not reread after the rollback")
 	}

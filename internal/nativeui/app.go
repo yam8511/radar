@@ -707,3 +707,6 @@ const (
 
 // ShowPage opens one of the overview pages.
 func (a *App) ShowPage(id string) { a.showPage(id) }
+
+// OpenSettings opens the Settings dialog, as the menu's Settings... does.
+func (a *App) OpenSettings() { a.openSettings(settingsOverview) }

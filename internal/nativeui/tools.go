@@ -305,10 +305,13 @@ func valuesYAML(vals map[string]any) (string, error) {
 
 // helmRollback is the review of rolling a release back to one revision.
 type helmRollback struct {
-	revision int
-	open     bool
-	busy     bool
-	err      error
+	revision   int
+	open       bool
+	busy       bool
+	err        error
+	steps      []helmStep
+	stepScroll ui.ScrollState
+	finished   bool
 }
 
 func (a *App) runHelmRollback(r *helmRelease) {
@@ -316,22 +319,43 @@ func (a *App) runHelmRollback(r *helmRelease) {
 	if rb == nil || rb.busy {
 		return
 	}
-	rb.busy, rb.err = true, nil
+	rb.busy, rb.err, rb.steps, rb.finished = true, nil, nil, false
+	step := func(s helmStep) {
+		a.post(func() {
+			rb.steps = append(rb.steps, s)
+			rb.stepScroll.Y = 1e9
+		})
+	}
 	go func() {
-		err := a.client.HelmRollback(context.Background(), r.row.Storage, r.row.Name, rb.revision)
+		// Not the dialog's: closing it must not cancel a rollback Helm has begun.
+		err := a.client.HelmRollbackStream(context.Background(), r.row.Storage, r.row.Name, rb.revision, step)
 		a.post(func() {
 			rb.busy = false
 			if err != nil {
 				rb.err = err
+				rb.steps = append(rb.steps, helmStep{"error", err.Error()})
+				rb.stepScroll.Y = 1e9
+				if !rb.open {
+					a.toast = fmt.Sprintf("Rolling %s back failed: %v", r.row.Name, err)
+				}
 				if IsContextChanged(err) {
 					a.refreshCluster()
 				}
 				return
 			}
-			r.rollback = nil
+			rb.finished = true
+			rb.steps = append(rb.steps, helmStep{"complete", fmt.Sprintf("Successfully rolled back to revision %d", rb.revision)})
+			rb.stepScroll.Y = 1e9
 			a.notice = fmt.Sprintf("Rolled %s back to revision %d", r.row.Name, rb.revision)
 			a.loadHelmRelease(r)
 			a.loadHelm()
+			time.AfterFunc(installShownFor, func() {
+				a.post(func() {
+					if r.rollback == rb {
+						r.rollback = nil
+					}
+				})
+			})
 		})
 	}()
 }

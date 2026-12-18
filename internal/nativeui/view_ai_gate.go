@@ -159,6 +159,7 @@ func (a *App) aiSetup(c *ui.Context, p *palette) {
 							commandBox(c, p, ag.install)
 						})
 					}
+					a.agentSetupCloudRow(c, p)
 				}
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 					if a.settingsButton(c.Key("check"), cond(v.agentsLoading, "Checking…", "Check again"), setBrand, v.agentsLoading) {

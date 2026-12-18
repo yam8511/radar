@@ -114,7 +114,7 @@ func TestHelmUpgradePreviewsTheChosenVersionAndAppliesWhatWasPreviewed(t *testin
 		t.Fatal(err)
 	}
 	h.until("the upgrade", func() bool { return r.upgrade == nil })
-	w, ok := h.api.lastWrite("/api/helm/releases/default/web/upgrade")
+	w, ok := h.api.lastWrite("/api/helm/releases/default/web/upgrade-stream")
 	if !ok || w.query.Get("version") != "1.3.0" || w.query.Get("repository") != "charts" {
 		t.Fatalf("upgrade sent %+v", w)
 	}

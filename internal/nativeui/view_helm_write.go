@@ -62,18 +62,20 @@ func (a *App) helmReviewBody(c *ui.Context, tk *theme.Tokens, r *helmRelease, rv
 	ui.Column(c).Grow(1).Basis(0).MinHeight(0).Children(func() {
 		diffView(c, tk, "review-diff", rv.diff, "The rendered manifest does not change. Helm still records a new revision.")
 	})
-	if rv.err != nil {
+	if rv.upgrade {
+		a.helmProgressLog(c, rv.steps, &rv.stepScroll, rv.busy)
+	} else if rv.err != nil {
 		feedback.Alert(c, "Nothing was applied", feedback.AlertProps{Type: feedback.Error, Description: rv.err.Error(), Selectable: true})
 	}
 	ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 		if rv.busy {
 			feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
-			ui.Text(c, "Waiting for Helm…").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
+			ui.Text(c, cond(rv.upgrade, "Upgrading… Closing this does not stop it.", "Waiting for Helm…")).FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
 		}
-		if action.Button(c.Key("back"), "Back", action.ButtonProps{}).Disabled(rv.busy).Clicked() {
+		if action.Button(c.Key("back"), "Back", action.ButtonProps{}).Disabled(rv.busy || rv.finished).Clicked() {
 			back()
 		}
-		if action.Button(c.Key("apply"), confirm, action.ButtonProps{Variant: action.Primary}).Disabled(rv.busy).Clicked() {
+		if action.Button(c.Key("apply"), confirm, action.ButtonProps{Variant: action.Primary}).Disabled(rv.busy || rv.finished).Clicked() {
 			a.applyReview(r, rv)
 		}
 	})

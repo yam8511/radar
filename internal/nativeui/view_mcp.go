@@ -92,6 +92,7 @@ func (a *App) mcpDialogBody(c *ui.Context, tk *theme.Tokens, m *mcpDialog) {
 	if m.pinErr != nil {
 		feedback.Alert(c, "The port was not saved", feedback.AlertProps{Type: feedback.Error, Description: m.pinErr.Error(), Selectable: true})
 	}
+	a.mcpCloudLine(c, a.pal(), func() bool { m.open = false; return true })
 
 	ui.Text(c, "Connect your AI tool").Bold()
 	clients := mcpClients(url)

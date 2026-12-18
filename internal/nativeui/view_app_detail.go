@@ -19,6 +19,19 @@ func (a *App) applicationDetail(c *ui.Context, tk *theme.Tokens, r *appRow) {
 	p := a.pal()
 	e := newAppEntry(r, appDiscoveredEnvs(v.data.Applications))
 	ws := appSortedWorkloads(r)
+	envs, notCompared := a.appCodeEnvs(r)
+	viewed := appViewedCode(envs, r.Key)
+	a.apps.code.envs, a.apps.code.notCompared = envs, notCompared
+	scoped := a.appScopeWorkload()
+	if scoped == nil && a.detail == nil {
+		a.apps.scope = ""
+	}
+	if scoped == nil && len(ws) == 1 && a.detail == nil {
+		// A single-workload application has no application scope: it is the
+		// workload, inside the application.
+		a.appSelectWorkload(ws[0])
+		scoped = a.appScopeWorkload()
+	}
 	overall := e.health
 	tone := appHealthColor(p, overall)
 	verdict := appHealthLabels[overall]
@@ -34,6 +47,7 @@ func (a *App) applicationDetail(c *ui.Context, tk *theme.Tokens, r *appRow) {
 				ui.Text(c, "Applications").FontSize(12).TextColor(cond(back.Hovered(), p.Text, p.Text3))
 			})
 			if back.Clicked() {
+				a.appLeaveScope()
 				v.open = ""
 			}
 			ui.Box(c).Size(1, 24).Background(p.Border).Shrink(0)
@@ -42,9 +56,9 @@ func (a *App) applicationDetail(c *ui.Context, tk *theme.Tokens, r *appRow) {
 			})
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(200).Children(func() {
 				ui.Text(c, r.Name).FontSize(22).FontWeight(600).TextColor(p.Text).SingleLine().MinWidth(0).Shrink(1).Tooltip(r.Name)
-				if len(ws) > 0 {
+				if len(ws) > 0 && !(len(ws) == 1 && scoped != nil) {
 					ui.Text(c, "/").FontSize(18).TextColor(p.Text3).Shrink(0)
-					a.appScopeSelector(c, p, ws)
+					a.appScopeSelector(c, p, ws, scoped)
 				}
 			})
 			ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).Justify(ui.End).Children(func() {
@@ -66,7 +80,11 @@ func (a *App) applicationDetail(c *ui.Context, tk *theme.Tokens, r *appRow) {
 				}
 			})
 		})
-		a.appContextStrip(c, p, r, e)
+		a.appContextStrip(c, p, r, e, viewed, cond(len(ws) == 1, scoped, nil))
+		if scoped != nil {
+			a.appEmbeddedPage(c, tk)
+			return
+		}
 		a.appViews(c, tk, p, r, e)
 	})
 }
@@ -99,34 +117,35 @@ func appRestartWarning(ws []appWorkload) (appWorkload, int, bool) {
 	return worst, n, n > 0
 }
 
-// openAppWorkload opens one of the application's workloads on its own page,
-// where the web UI shows it inside the application's frame.
-func (a *App) openAppWorkload(w appWorkload) {
-	a.openRef(w.Kind, w.Group, w.Namespace, w.Name)
-	if d := a.detail; d != nil && d.item.Kind == w.Kind && d.namespace == w.Namespace && d.name == w.Name {
-		a.setFull(true)
-	}
-}
+// openAppWorkload shows one of the application's workloads inside it.
+func (a *App) openAppWorkload(w appWorkload) { a.appSelectWorkload(w) }
 
 // appScopeSelector is ApplicationScopeSelector: the application, or one of
 // its workloads.
-func (a *App) appScopeSelector(c *ui.Context, p *palette, ws []appWorkload) {
+func (a *App) appScopeSelector(c *ui.Context, p *palette, ws []appWorkload, sel *appWorkload) {
 	v := a.apps
+	label, icon := "Application", lucide.Boxes()
+	if sel != nil {
+		label, icon = sel.Name, kindIcon(sel.Kind, sel.Group)
+	}
 	if len(ws) <= 1 {
 		ui.Row(c).Gap(6).Padding(4, 10).Radius(6).AlignItems(ui.Center).Shrink(0).Border(1, p.Border).Children(func() {
-			ui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(p.Text)
-			ui.Text(c, "Application").FontSize(14).FontWeight(500).TextColor(p.Text)
+			ui.Icon(c, icon).FontSize(14).TextColor(p.Text)
+			ui.Text(c, label).FontSize(14).FontWeight(500).TextColor(p.Text)
 		})
 		return
 	}
-	b := ui.ButtonBase(c.Key("app-scope")).Label("Application").Row().Gap(6).Padding(4, 10).Radius(6).AlignItems(ui.Center).Shrink(0).
+	b := ui.ButtonBase(c.Key("app-scope")).Label(label).Row().Gap(6).Padding(4, 10).Radius(6).AlignItems(ui.Center).MinWidth(0).
 		Border(1, p.Border).Cursor(ui.CursorPointer)
 	if b.Hovered() {
 		b.Background(p.Hover)
 	}
 	b.Children(func() {
-		ui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(p.Text)
-		ui.Text(c, "Application").FontSize(14).FontWeight(500).TextColor(p.Text)
+		ui.Icon(c, icon).FontSize(14).TextColor(p.Text)
+		ui.Text(c, label).FontSize(14).FontWeight(500).TextColor(p.Text).SingleLine().MinWidth(0).Shrink(1)
+		if sel != nil {
+			ui.Text(c, sel.Kind).FontSize(10).TextColor(p.Text3).Padding(0, 4).Radius(3).Background(p.Hover).Shrink(0)
+		}
 		ui.Icon(c, cond(v.scopeOpen, lucide.ChevronUp(), lucide.ChevronDown())).FontSize(14).TextColor(p.Text3)
 	})
 	if b.Clicked() {
@@ -138,8 +157,9 @@ func (a *App) appScopeSelector(c *ui.Context, p *palette, ws []appWorkload) {
 	ui.PopoverBase(c.Key("app-scope-menu"), b, &v.scopeOpen, func(panel ui.Element) {
 		popupPanel(panel, p, 448, "Application scope").Children(func() {
 			ui.Column(c).Padding(4).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-				if appScopeOption(c.Key("scope-app"), p, lucide.Boxes(), "Application", "App scope", true) {
+				if appScopeOption(c.Key("scope-app"), p, lucide.Boxes(), "Application", "App scope", sel == nil) {
 					v.scopeOpen = false
+					a.appLeaveScope()
 				}
 			})
 			ui.Row(c).Padding(8, 12, 4, 12).AlignItems(ui.Center).Children(func() {
@@ -166,7 +186,7 @@ func (a *App) appScopeSelector(c *ui.Context, p *palette, ws []appWorkload) {
 					}
 					for _, w := range shown {
 						sub := fmt.Sprintf("%s · %d/%d ready", w.Kind, w.Ready, w.Desired) + cond(w.Reason != "", " · "+w.Reason, "")
-						if appScopeOption(c.Key("scope-"+w.Kind+"/"+w.Namespace+"/"+w.Name), p, kindIcon(w.Kind, w.Group), w.Name, sub, false) {
+						if appScopeOption(c.Key("scope-"+w.Kind+"/"+w.Namespace+"/"+w.Name), p, kindIcon(w.Kind, w.Group), w.Name, sub, sel != nil && appWorkloadScopeKey(*sel) == appWorkloadScopeKey(w)) {
 							v.scopeOpen = false
 							a.openAppWorkload(w)
 						}
@@ -202,7 +222,7 @@ func appContextFact(c *ui.Context, p *palette, label string, body func()) {
 	})
 }
 
-func (a *App) appContextStrip(c *ui.Context, p *palette, r *appRow, e appEntry) {
+func (a *App) appContextStrip(c *ui.Context, p *palette, r *appRow, e appEntry, code *appCodeEnv, single *appWorkload) {
 	v := a.apps
 	ui.Row(c).Shrink(0).Padding(8, 24).GapX(20).GapY(8).AlignItems(ui.Center).Wrap().BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -215,6 +235,11 @@ func (a *App) appContextStrip(c *ui.Context, p *palette, r *appRow, e appEntry) 
 				}
 			}
 		})
+		if single != nil && single.Name != r.Name {
+			appContextFact(c, p, "Workload", func() {
+				ui.Text(c, single.Kind+"/"+single.Name).Font(fontMono).FontSize(12).TextColor(p.Text2).SingleLine()
+			})
+		}
 		if insts := appIdentityInstances(r, v.data.Applications); len(insts) > 1 {
 			appContextFact(c, p, "Environment", func() { a.appEnvSwitcher(c, p, r, insts) })
 		} else if e.env != "" {
@@ -246,8 +271,11 @@ func (a *App) appContextStrip(c *ui.Context, p *palette, r *appRow, e appEntry) 
 				appContextFact(c, p, "Runtime", func() { statusDotLabel(c, p, s.label, s.health).Tooltip(appRolloutTip(s)) })
 			}
 		}
-		if r.AppVersion != "" || len(e.versions) > 0 {
+		if r.AppVersion != "" || appShowTagsAsVersion(e.versions, code) {
 			appContextFact(c, p, "Version", func() { appVersionCell(c, p, r, true) })
+		}
+		if code != nil && code.status != "loading" && len(code.commits) > 0 {
+			appContextFact(c, p, "Code", func() { a.appCodeFact(c, p, code) })
 		}
 	})
 }
@@ -274,6 +302,16 @@ func (a *App) appEnvSwitcher(c *ui.Context, p *palette, r *appRow, insts []appIn
 	}
 	tip := func(in appInstance) string {
 		s := in.name + cond(in.version != "", " · "+in.version, "")
+		if code := appViewedCode(v.code.envs, in.key); code != nil && code.appKey == in.key {
+			if l := appEnvCommitLabel(code); l != "" && l != "—" {
+				s += "\nCode " + l
+				if len(code.commits) == 1 {
+					if repo := appRepoDisplayName(code.commits[0].repository); repo != "" {
+						s += " · " + repo
+					}
+				}
+			}
+		}
 		for _, m := range members {
 			if m.row.Key == in.key && m.row.Identity.Evidence != "" {
 				s += "\n" + m.row.Identity.Evidence
@@ -437,6 +475,17 @@ func appNewerDefined(a, b string) bool {
 func (a *App) switchAppInstance(key string) {
 	v := a.apps
 	tab := v.tab
+	var tokens map[string]bool
+	if r := v.openRow(); r != nil {
+		tokens = appGroupEnvTokens(appIdentityInstances(r, v.data.Applications))
+	}
+	if from := a.appScopeWorkload(); from != nil {
+		w := *from
+		a.appLeaveScope()
+		a.openApplication(key)
+		a.appCarryScope(&w, v.openRow(), tokens)
+		return
+	}
 	a.openApplication(key)
 	if v.open == key && tab != "overview" {
 		if r := v.openRow(); r != nil {

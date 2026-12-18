@@ -172,6 +172,7 @@ type diffRow struct {
 	path     string
 	old, new any
 	keys     map[string][]string
+	running  *timelineCodeChange
 }
 
 var keyListPath = regexp.MustCompile(`^(.+) \((added|removed|modified|reordered) keys\)$`)
@@ -180,6 +181,10 @@ func diffRows(d *eventDiff) []diffRow {
 	var rows []diffRow
 	at := map[string]int{}
 	for _, f := range d.Fields {
+		if ch, ok := parseRunningCodeField(f.Path, f.OldValue, f.NewValue); ok {
+			rows = append(rows, diffRow{path: f.Path, running: &ch})
+			continue
+		}
 		m := keyListPath.FindStringSubmatch(f.Path)
 		gone, ok := stringList(f.OldValue)
 		come, ok2 := stringList(f.NewValue)
@@ -287,6 +292,10 @@ func (a *App) diffView(c *ui.Context, p *palette, d *eventDiff) {
 			ui.Text(c, d.Summary).FontSize(13).TextColor(p.Text2).Wrap()
 		}
 		for i, r := range rows {
+			if r.running != nil {
+				ui.Box(c.Key(i)).Children(func() { runningCodeRow(c, p, *r.running) })
+				continue
+			}
 			ui.Column(c.Key(i)).Padding(6, 12).Gap(3).Radius(4).Border(1, p.Border).Background(p.Surface.Alpha(0.5)).Children(func() {
 				ui.Text(c, r.path).Font(fontMono).FontSize(12).TextColor(p.Text3).Wrap().Selectable()
 				value := func(s string, color ui.Color) ui.Element {
@@ -299,7 +308,12 @@ func (a *App) diffView(c *ui.Context, p *palette, d *eventDiff) {
 					case r.keys != nil:
 						value(r.keyChanges(), p.Text2)
 					case hidden != "":
-						value(hidden+" · value hidden", p.Text2)
+						icon(map[string]*ui.SVG{"Set": lucide.Plus(), "Removed": lucide.Minus(), "Changed": lucide.RefreshCw()}[hidden], p.Text2)
+						value(hidden, p.Text2)
+						ui.Row(c).Gap(4).Padding(1, 8).Radius(999).AlignItems(ui.Center).Background(p.Elevated).Shrink(0).Children(func() {
+							ui.Icon(c, lucide.EyeOff()).FontSize(11).TextColor(p.Text3)
+							ui.Text(c, "value hidden").FontSize(11).TextColor(p.Text3)
+						})
 					case r.old == nil:
 						icon(lucide.Plus(), p.Success)
 						value(diffValue(r.new), p.Success)

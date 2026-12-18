@@ -557,6 +557,10 @@ func aiModelHint(agent, profile string) (placeholder, hint string) {
 func (a *App) settingsAIView(c *ui.Context, d *settingsDialog) {
 	p := a.pal()
 	v := a.ai
+	if a.settingsOperatorManaged() {
+		a.settingsAICloud(c, p, d)
+		return
+	}
 	agents := v.usableAgents()
 	if !v.agents.Enabled || len(agents) == 0 {
 		a.settingsAIUnavailable(c, d)

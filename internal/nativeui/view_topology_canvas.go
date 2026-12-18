@@ -498,6 +498,7 @@ func (a *App) topoCard(c *ui.Context, tv *topoView, p *palette, n TopoNode, r ui
 	if el.Hovered() {
 		el.Background(p.Elevated)
 	}
+	a.appTopoCard(tv, el, n, p, selected)
 	switch {
 	case selected:
 		el.Shadow(0, 0, 16*z, 2*z, brand400.Alpha(0.5))
@@ -569,7 +570,7 @@ func (a *App) topoCard(c *ui.Context, tv *topoView, p *palette, n TopoNode, r ui
 			ui.Text(c, s).FontSize(12 * z).TextColor(p.Text2).SingleLine()
 		}
 	})
-	if live && tv.panBy(el) && !taken {
+	if live && tv.panBy(el) && !taken && !a.appTopoOpen(tv, n) {
 		a.openTopoNode(n)
 	}
 }

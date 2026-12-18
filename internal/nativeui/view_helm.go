@@ -455,26 +455,27 @@ func (a *App) helmRollbackDialog(c *ui.Context, tk *theme.Tokens, r *helmRelease
 	ui.Modal(c.Key("helm-rollback"), &rb.open, func() {
 		ui.Column(c).Width(460).Gap(14).Children(func() {
 			ui.Text(c, fmt.Sprintf("Roll back %s to revision %d?", r.row.Name, rb.revision)).Bold().FontSize(tk.FontSizeLG)
-			ui.Text(c, fmt.Sprintf("Helm re-applies revision %d's manifest as a new revision. Objects the current revision added are removed.", rb.revision)).
-				TextColor(tk.TextSecondary)
-			if rb.err != nil {
-				feedback.Alert(c, "The release was not rolled back", feedback.AlertProps{Type: feedback.Error, Description: rb.err.Error(), Selectable: true})
+			if len(rb.steps) == 0 && !rb.busy {
+				ui.Text(c, fmt.Sprintf("Helm re-applies revision %d's manifest as a new revision. Objects the current revision added are removed.", rb.revision)).
+					TextColor(tk.TextSecondary)
 			}
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			a.helmProgressLog(c, rb.steps, &rb.stepScroll, rb.busy)
+			ui.Row(c).Gap(8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				if rb.busy {
 					feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+					ui.Text(c, "Rolling back… Closing this does not stop it.").FontSize(tk.FontSizeSM).TextColor(tk.TextSecondary)
 				}
-				if action.Button(c.Key("cancel"), "Cancel", action.ButtonProps{}).Clicked() && !rb.busy {
+				if action.Button(c.Key("cancel"), cond(rb.busy || rb.finished, "Close", "Cancel"), action.ButtonProps{}).Clicked() {
 					rb.open = false
 				}
 				if action.Button(c.Key("confirm"), fmt.Sprintf("Roll back to %d", rb.revision), action.ButtonProps{Variant: action.Primary}).
-					Disabled(rb.busy).Clicked() {
+					Disabled(rb.busy || rb.finished).Clicked() {
 					a.runHelmRollback(r)
 				}
 			})
 		})
 	})
-	if !rb.open && !rb.busy && r.rollback == rb {
+	if !rb.open && r.rollback == rb {
 		r.rollback = nil
 	}
 }

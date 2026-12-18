@@ -196,6 +196,7 @@ type cloudDialog struct {
 	starting     bool
 	rollbackOpen bool
 	copiedAt     time.Time
+	share        shareMenu
 }
 
 type cloudPlanForm struct {

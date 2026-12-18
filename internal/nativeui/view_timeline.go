@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
+	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
@@ -124,6 +125,7 @@ func (a *App) timelineLargeCluster(c *ui.Context, p *palette) {
 		ui.Text(c, "Large Cluster Detected").FontSize(16).FontWeight(500).TextColor(p.Text)
 		ui.Text(c, "Swimlane view requires a namespace filter on large clusters. Select a namespace or switch to list view.").
 			FontSize(13).TextColor(p.Text2).Wrap().MaxWidth(440).TextAlign(ui.Center)
+		a.timelineNamespacePicker(c.Key("ns"), p)
 		if a.settingsButton(c.Key("to-list"), "Switch to list view", setSecondary, false) {
 			a.tl.showList(true)
 		}
@@ -218,19 +220,21 @@ func (a *App) timelineToolbar(c *ui.Context, p *palette) {
 		}
 		problems := st.problems(tv.filter.source)
 		if a.pill(c.Key("problems"), toolbarPill{label: "Problems", icon: lucide.TriangleAlert(), count: problems, warn: true,
-			on: tv.filter.problems, empty: problems == 0, tooltip: "Only warnings and changes that left a resource unhealthy"}).Clicked() {
+			on: tv.filter.problems, empty: problems == 0, tooltip: problemsTip(tv.filter.source)}).Clicked() {
 			tv.filter.problems = !tv.filter.problems
 		}
 		a.timelineKinds(c.Key("kinds"), p)
 		ui.Box(c).Size(1, 20).Background(p.Border).Shrink(0)
 		hide := tv.filter.hideDeleted
 		if a.pill(c.Key("deleted"), toolbarPill{label: cond(hide, "Deleted hidden", "Deleted"), icon: lucide.Trash2(), count: -1, on: hide,
-			tooltip: cond(hide, "Show deletions", "Hide deletions")}).Clicked() {
+			tooltip: cond(hide, "Delete events are hidden (resources with only deletions are not listed). Click to show them.",
+				"Delete events are shown. Click to hide them — resources whose only events are deletions will disappear from the list.")}).Clicked() {
 			tv.filter.hideDeleted = !hide
 		}
 		if n := len(tv.pins); n > 0 && !tv.list {
 			if a.pill(c.Key("pinned-only"), toolbarPill{label: fmt.Sprint(n, cond(tv.pinnedOnly, " only", " pinned")), icon: lucide.Pin(), count: -1, on: tv.pinnedOnly,
-				tooltip: cond(tv.pinnedOnly, "Show all rows", "Show only pinned rows")}).Clicked() {
+				tooltip: cond(tv.pinnedOnly, "Showing pinned rows only. Click to show all rows again.",
+					fmt.Sprintf("Show only the %s (resources and apps).", plural(n, "pinned row", "pinned rows")))}).Clicked() {
 				tv.pinnedOnly = !tv.pinnedOnly
 			}
 		}
@@ -300,12 +304,15 @@ func (a *App) timelineKinds(c *ui.Context, p *palette) {
 			})
 			ui.Row(c).Padding(6, 12).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				ui.Icon(c, lucide.Search()).FontSize(13).TextColor(p.Text3)
-				ui.TextInputBase(c, &tv.kindQuery).Label("Search kinds").Placeholder("Search kinds").PlaceholderColor(p.Text3).
+				ui.TextInputBase(c, &tv.kindQuery).Label("Filter kinds").Placeholder("Filter kinds").PlaceholderColor(p.Text3).
 					Grow(1).Basis(0).MinWidth(0).FontSize(13).TextColor(p.Text)
 			})
 			ui.Scroll(c.Key("rows")).MaxHeight(320).Children(func() {
 				ui.Column(c).Padding(4).Children(func() {
 					q := strings.ToLower(strings.TrimSpace(tv.kindQuery))
+					if len(all) == 0 {
+						ui.Text(c, "No kinds available.").FontSize(13).TextColor(p.Text3).Padding(8)
+					}
 					for _, k := range all {
 						if q != "" && !strings.Contains(strings.ToLower(k), q) {
 							continue
@@ -366,20 +373,30 @@ func (a *App) timelineViewMenu(c *ui.Context, p *palette) {
 			ui.Column(c).Padding(4).Children(func() {
 				menuCaption(c, p, "SORT")
 				for _, s := range []struct {
-					by    timelineSort
-					label string
-				}{{sortImportance, "Importance"}, {sortRecent, "Recent activity"}, {sortName, "Name (A→Z)"}} {
-					if menuRow(c.Key("sort:"+s.label), p, s.label, tv.sort == s.by) {
+					by         timelineSort
+					label, tip string
+				}{
+					{sortImportance, "Importance", "Rank lanes by interestingness — health problems, activity, and variety float to the top."},
+					{sortRecent, "Recent activity", "Order lanes by their most recent event in view — what just moved bubbles to the top."},
+					{sortName, "Name (A→Z)", "Alphabetical by lane name (app groups by their title), case-insensitive."},
+				} {
+					if menuRowTip(c.Key("sort:"+s.label), p, s.label, s.tip, tv.sort == s.by) {
 						tv.sort = s.by
+						tv.viewOpen = false
 					}
 				}
 				menuCaption(c, p, "GROUP BY")
 				for _, g := range []struct {
-					by    timelineGrouping
-					label string
-				}{{groupByApp, "Application"}, {groupByOwner, "Workload"}, {groupFlat, "None"}} {
-					if menuRow(c.Key("group:"+g.label), p, g.label, tv.grouping == g.by) {
+					by         timelineGrouping
+					label, tip string
+				}{
+					{groupByApp, "Application", "Group lanes into the applications defined by the server (workload grouping + evidence)."},
+					{groupByOwner, "Workload", "Group by owning workload (Deployment→ReplicaSet→Pod, Service→Deployment)."},
+					{groupFlat, "None", "No grouping — every resource is its own lane (K8s Events still attach to their owner)."},
+				} {
+					if menuRowTip(c.Key("group:"+g.label), p, g.label, g.tip, tv.grouping == g.by) {
 						tv.grouping = g.by
+						tv.viewOpen = false
 					}
 				}
 			})
@@ -440,4 +457,98 @@ func apiGroup(apiVersion string) string {
 		return g
 	}
 	return ""
+}
+
+func problemsTip(src eventSource) string {
+	switch src {
+	case sourceChanges:
+		return "Only changes that left the resource unhealthy or degraded."
+	case sourceEvents:
+		return "Only Warning-type events (e.g. ImagePullBackOff, FailedScheduling)."
+	}
+	return "Only problem activity: Warning events and changes that left a resource unhealthy or degraded. Combines with the source pick."
+}
+
+func menuRowTip(c *ui.Context, p *palette, label, tip string, on bool) bool {
+	clicked := false
+	ui.Box(c).Tooltip(tip).Children(func() { clicked = menuRow(c.Key("row"), p, label, on) })
+	return clicked
+}
+
+// optionalKinds are CRDs Radar watches when installed, so their absence is no
+// restriction (OPTIONAL_RESOURCE_KINDS).
+var optionalKinds = map[string]bool{"gateways": true, "httpRoutes": true, "verticalPodAutoscalers": true}
+
+// limitedAccess is useHasLimitedAccess: some kind Radar cannot list.
+func (a *App) limitedAccess() bool {
+	caps := a.capsFor("")
+	if caps == nil {
+		return false
+	}
+	for kind, ok := range caps.Resources {
+		if !ok && !optionalKinds[kind] {
+			return true
+		}
+	}
+	return false
+}
+
+func rbacNote(c *ui.Context, p *palette) {
+	ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, lucide.Shield()).FontSize(13).TextColor(p.Warning.Alpha(0.8))
+		ui.Text(c, "Some resource types are not monitored due to RBAC restrictions").FontSize(13).TextColor(p.Warning.Alpha(0.8)).Wrap()
+	})
+}
+
+// namespacesText names one namespace, or counts several.
+func namespacesText(nss []string) string {
+	if len(nss) == 1 {
+		return nss[0]
+	}
+	return fmt.Sprintf("%d namespaces", len(nss))
+}
+
+func namespaceNote(c *ui.Context, p *palette, lead string, nss []string) {
+	ui.RichText(c, ui.Span{Text: lead}, ui.Span{Text: namespacesText(nss), Weight: 500, Color: p.Text}).FontSize(13).TextColor(p.Text2).Wrap()
+}
+
+// timelineNamespacePicker is LargeClusterNamespacePicker: the lanes need one
+// namespace on a large cluster.
+func (a *App) timelineNamespacePicker(c *ui.Context, p *palette) {
+	tv := a.tl
+	q := strings.ToLower(strings.TrimSpace(tv.nsQuery))
+	var shown []string
+	for _, n := range a.namespaces {
+		if strings.Contains(strings.ToLower(n), q) {
+			shown = append(shown, n)
+		}
+	}
+	ui.Column(c).Width(400).MaxHeight(360).Gap(8).AlignItems(ui.Stretch).Children(func() {
+		field.SearchBar(c.Key("ns-search"), &tv.nsQuery, field.SearchBarProps{Placeholder: "Search namespaces..."})
+		ui.Scroll(c.Key("ns-list")).Shrink(1).MinHeight(0).Children(func() {
+			ui.Column(c).AlignItems(ui.Stretch).Children(func() {
+				for _, n := range shown {
+					b := ui.ButtonBase(c.Key(n)).Label(n).Row().FillWidth().Justify(ui.Start).Gap(8).Padding(7, 10).Radius(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+					if b.Hovered() {
+						b.Background(p.Hover)
+					}
+					b.Children(func() {
+						ui.Icon(c, lucide.Box()).FontSize(14).TextColor(p.Text3)
+						ui.Text(c, n).FontSize(14).TextColor(p.Text).SingleLine().MinWidth(0)
+					})
+					if b.Clicked() {
+						a.setNamespaces([]string{n})
+					}
+				}
+			})
+		})
+		count := plural(len(a.namespaces), "namespace", "namespaces")
+		switch {
+		case len(shown) == 0 && q != "":
+			count = "No namespaces match “" + strings.TrimSpace(tv.nsQuery) + "”"
+		case q != "":
+			count = fmt.Sprintf("%d of %s", len(shown), count)
+		}
+		ui.Text(c, count).FontSize(12).TextColor(p.Text3).TextAlign(ui.Center)
+	})
 }

@@ -25,6 +25,9 @@ func (a *App) appOverview(c *ui.Context, tk *theme.Tokens, p *palette, r *appRow
 	appIssues := a.appCurrentIssues(r)
 	acts := appBatchActivities(r.Workloads)
 	pureBatch := e.class == "job"
+	envs, notCompared := v.code.envs, v.code.notCompared
+	viewed := appViewedCode(envs, r.Key)
+	insts := appIdentityInstances(r, v.data.Applications)
 	main := func(wide bool) {
 		col := ui.Column(c).Gap(16).MinWidth(0)
 		if wide {
@@ -32,12 +35,15 @@ func (a *App) appOverview(c *ui.Context, tk *theme.Tokens, p *palette, r *appRow
 		}
 		col.Children(func() {
 			a.appOverviewIssues(c.Key("issues"), tk, p, r, appIssues)
+			if len(insts) > 1 && len(envs) > 1 {
+				a.appEnvironmentsPanel(c.Key("envs"), p, envs, r.Key, appGroupEnvTokens(insts), notCompared)
+			}
 			a.appLatestIncident(c.Key("incident"), p, r, len(appIssues) == 0)
-			a.appFacts(c.Key("facts"), p, r, e, ws, acts, pureBatch)
+			a.appFacts(c.Key("facts"), p, r, e, ws, acts, pureBatch, viewed)
 			if hasEntrypoints {
 				a.appEntrypoints(c.Key("entrypoints"), p, rel)
 			}
-			appPanel(c.Key("workloads"), p, "Workloads", func() { a.appWorkloads(c, p, ws) })
+			appPanel(c.Key("workloads"), p, "Workloads", func() { a.appWorkloads(c, p, ws, viewed) })
 			if !pureBatch && len(acts) > 0 {
 				appBatchOverview(c.Key("batch"), p, acts)
 			}
@@ -311,7 +317,7 @@ func appBatchStatsOf(acts []appBatchActivity) appBatchStats {
 	return s
 }
 
-func (a *App) appFacts(c *ui.Context, p *palette, r *appRow, e appEntry, ws []appWorkload, acts []appBatchActivity, pureBatch bool) {
+func (a *App) appFacts(c *ui.Context, p *palette, r *appRow, e appEntry, ws []appWorkload, acts []appBatchActivity, pureBatch bool, code *appCodeEnv) {
 	h := a.appReadableHistory(r)
 	stats := appBatchStatsOf(acts)
 	runtimeHealth := appHealthOf(orDefault(r.RuntimeHealth, func() string {
@@ -362,12 +368,13 @@ func (a *App) appFacts(c *ui.Context, p *palette, r *appRow, e appEntry, ws []ap
 				}
 				appFact(c, p, "Workloads", func() { appFactValue(c, p, fmt.Sprint(len(ws)), false) }, orDefault(strings.Join(parts, " / "), "No workloads"), false)
 			})
-			// Without the code across environments every tag reads as a version.
 			value := r.AppVersion
 			if value == "" {
 				value = cond(len(e.versions) == 0, "Unknown", appVersionList(e.versions))
 			}
-			cell("version", func() { appFact(c, p, "Version", func() { appFactValue(c, p, value, false) }, "", false) })
+			if r.AppVersion != "" || len(e.versions) == 0 || appShowTagsAsVersion(e.versions, code) {
+				cell("version", func() { appFact(c, p, "Version", func() { appFactValue(c, p, value, false) }, "", false) })
+			}
 		}
 		if h != nil && h.Summary != nil && h.Summary.State == "change" {
 			s := h.Summary
@@ -629,14 +636,30 @@ func (a *App) appProvenance(c *ui.Context, p *palette, r *appRow) {
 }
 
 // appWorkloads is WorkloadsMatrix.
-func (a *App) appWorkloads(c *ui.Context, p *palette, ws []appWorkload) {
+func (a *App) appWorkloads(c *ui.Context, p *palette, ws []appWorkload, code *appCodeEnv) {
 	if len(ws) == 0 {
 		ui.Text(c, "No inspectable workloads.").FontSize(14).TextColor(p.Text3).Padding(8, 0)
 		return
 	}
-	weights := []float32{30, 16, 11, 14, 16, 13}
-	head := []string{"Workload", "Kind", "Class", "Status", "Runtime", "Version"}
+	showCode := code != nil && len(code.commits) > 0
+	// When every tag is its workload's commit, Version would repeat Code.
+	showVersion := !showCode || slices.ContainsFunc(ws, func(w appWorkload) bool {
+		tag := orDefault(w.Version, w.AppVersion)
+		var commits []appCommit
+		if cw := appCodeOf(code, w); cw != nil {
+			for _, ct := range cw.containers {
+				commits = append(commits, ct.commits...)
+			}
+		}
+		return tag != "" && !appTagIsCommit(tag, commits)
+	})
+	weights := []float32{30, 13, 11, 13, 14, 12, 17}
+	head := []string{"Workload", "Kind", "Class", "Status", "Runtime", "Version", "Code"}
+	shown := func(i int) bool { return (i != 5 || showVersion) && (i != 6 || showCode) }
 	cell := func(i int, body func()) {
+		if !shown(i) {
+			return
+		}
 		ui.Row(c.Key(fmt.Sprint("c", i))).Padding(0, 8).AlignItems(ui.Center).MinWidth(0).Grow(weights[i]).Basis(0).Children(body)
 	}
 	box := ui.ScrollHorizontal(c.Key("matrix")).MinWidth(0)
@@ -649,7 +672,7 @@ func (a *App) appWorkloads(c *ui.Context, p *palette, ws []appWorkload) {
 		}
 	})
 	box.Children(func() {
-		ui.Column(c).Shrink(0).Width(max(640, last)).Children(func() {
+		ui.Column(c).Shrink(0).Width(max(cond[float32](showCode, 680, 640), last)).Children(func() {
 			ui.Row(c).PaddingY(8).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 				for i, h := range head {
 					cell(i, func() {
@@ -689,6 +712,7 @@ func (a *App) appWorkloads(c *ui.Context, p *palette, ws []appWorkload) {
 						v := orDefault(w.Version, orDefault(w.AppVersion, "-"))
 						ui.Text(c, v).Font(fontMono).FontSize(12).TextColor(p.Text2).SingleLine().Tooltip(v)
 					})
+					cell(6, func() { a.appWorkloadCommits(c, p, appCodeOf(code, w)) })
 				})
 			}
 		})

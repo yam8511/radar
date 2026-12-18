@@ -188,6 +188,7 @@ func (a *App) loadAppTopology(r *appRow) {
 				return
 			}
 			tv.data = appScopedTopology(t, seeds)
+			v.owners, v.colors = appTagOwnership(tv.data, seeds)
 			a.arrangeTopology(tv)
 			if v.tab == "timeline" || v.tab == "deploys" {
 				// The owner tree decides which runtime events are the app's.

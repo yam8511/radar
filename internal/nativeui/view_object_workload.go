@@ -28,6 +28,7 @@ func (a *App) workloadSummary(c *ui.Context, tk *theme.Tokens, p *palette, d *de
 	a.objectScroll(c, func() {
 		a.objectFactsStart(c, tk, d)
 		a.summaryStrip(c.Key("strip"), p, d)
+		a.capWorkloadDemandLink(c.Key("capacity-demand"), d)
 		ui.Row(c.Key("cards")).Gap(16).AlignItems(ui.Start).Children(func() {
 			ui.Column(c.Key("main")).Grow(3).Basis(0).MinWidth(0).Gap(16).Children(func() {
 				a.runtimeCard(c, tk, p, d)

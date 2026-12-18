@@ -39,11 +39,11 @@ func TestSourceUpgradeSendsWhatWasReviewed(t *testing.T) {
 		return http.StatusOK, map[string]any{"manifestDiff": "@@ -1 +1 @@\n-a\n+b\n", "previewDigest": "sha-1", "baselineRevision": 3}
 	})
 	status := http.StatusConflict
-	h.answer("POST "+webSource+"/upgrade", func(string) (int, any) {
+	h.answer("POST "+webSource+"/upgrade-stream", func(string) (int, any) {
 		if status != http.StatusOK {
-			return status, map[string]any{"error": "the release changed", "errorCode": "chart_source_changed"}
+			return http.StatusOK, sseEvents{`{"type":"error","message":"the release changed","errorCode":"chart_source_changed"}`}
 		}
-		return status, map[string]any{"status": "success"}
+		return status, sseEvents{`{"type":"complete"}`}
 	})
 
 	h.click("Choose configured source: https://charts.example.com")
@@ -76,8 +76,8 @@ func TestSourceUpgradeSendsWhatWasReviewed(t *testing.T) {
 	h.app.previewUpgrade(r)
 	h.until("the preview", func() bool { return r.upgrade.review != nil })
 	h.app.applyReview(r, r.upgrade.review)
-	h.until("the upgrade", func() bool { return len(h.postsOf(webSource+"/upgrade")) == 2 })
-	last := h.postsOf(webSource + "/upgrade")[1]
+	h.until("the upgrade", func() bool { return len(h.postsOf(webSource+"/upgrade-stream")) == 2 })
+	last := h.postsOf(webSource + "/upgrade-stream")[1]
 	var body struct {
 		Values        map[string]any              `json:"values"`
 		SourceUpgrade helm.SourceUpgradeSelection `json:"sourceUpgrade"`

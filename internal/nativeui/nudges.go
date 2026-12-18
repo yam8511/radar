@@ -34,8 +34,12 @@ var starCalloutDelay = 3 * time.Second
 // NudgeState is what the web UI keeps in the browser about them.
 type NudgeState struct {
 	// DismissedUpdate is the release whose notice was closed.
-	DismissedUpdate string    `json:"dismissedUpdate,omitempty"`
-	CloudSeen       bool      `json:"cloudSeen,omitempty"`
+	DismissedUpdate string `json:"dismissedUpdate,omitempty"`
+	CloudSeen       bool   `json:"cloudSeen,omitempty"`
+	// CloudHintsHidden are the Radar Cloud hints closed for good, by entry.
+	CloudHintsHidden map[string]bool `json:"cloudHintsHidden,omitempty"`
+	// CloudShareShown is how many copies of a link offered Radar Cloud.
+	CloudShareShown int       `json:"cloudShareShown,omitempty"`
 	Poll            PollState `json:"poll"`
 }
 
