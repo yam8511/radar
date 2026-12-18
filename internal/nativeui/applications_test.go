@@ -3,6 +3,7 @@ package nativeui
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func appsFixture() appsResponse {
@@ -56,14 +57,31 @@ func TestApplicationsList(t *testing.T) {
 
 func TestApplicationDetail(t *testing.T) {
 	h := newHarness(t)
+	h.route("/api/applications/history", map[string]any{
+		"sourceRef": map[string]any{"type": "helm", "kind": "HelmRelease", "namespace": "shop", "name": "shop"},
+		"summary":   map[string]any{"state": "change", "title": "Upgraded to 1.4.2"},
+		"anchors": []any{map[string]any{"type": "helm", "title": "Helm upgrade", "status": "deployed", "revision": "7",
+			"timestamp": time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)}},
+	})
 	h.app.showPage(pageApplications)
 	h.settle()
 	h.app.openApplication("shop/app/shop")
 	h.settle()
 	h.wantTexts("the detail", "Application", "Overview", "Timeline", "Entrypoints", "External entrypoints configured",
-		"Workloads", "shop-web", "CrashLoopBackOff", "shop-cleanup", "Succeeded", "Deployment source", "Helm release", "shop/shop",
-		"Dependencies", "Configuration", "shop-env", "Degraded")
-	h.app.apps.tab = "timeline"
+		"Workloads", "shop-web", "CrashLoopBackOff", "shop-cleanup", "Succeeded", "Deployment source", "View Helm release", "shop/shop",
+		"Dependencies", "Configuration", "shop-env", "Degraded", "LATEST CHANGE", "Upgraded to 1.4.2", "Deploys", "Topology")
+	h.app.selectAppTab(h.app.apps.openRow(), "timeline")
 	h.settle()
-	h.wantTexts("the history", "Upgraded to 1.4.2", "Deliveries", "Helm upgrade")
+	h.wantTexts("the history", "Application timeline", "Deployments, configuration changes, and problems attributed to this application.",
+		"Helm upgrade", "deployed", "Open full Timeline")
+	if err := h.tt.Click("Deploys"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.wantTexts("the deliveries", "Helm release · shop", "shop · Recorded deliveries", "Helm upgrade")
+	if err := h.tt.Click("Helm upgrade"); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+	h.wantTexts("an opened delivery", "Revision 7")
 }

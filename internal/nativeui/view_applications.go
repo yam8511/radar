@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
@@ -35,23 +34,37 @@ func (a *App) applicationsPage(c *ui.Context, tk *theme.Tokens) {
 			})
 			appsDistribution(c, p, all)
 		})
-		ui.Row(c).Grow(1).Basis(0).MinHeight(0).MarginTop(12).AlignItems(ui.Stretch).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-			a.appsFilterRail(c, all, systemCount)
+		// Below 61rem the 13rem rail would leave the table less than its
+		// 48rem, so the web stacks the filters above it, folded.
+		stack := v.bodyW > 0 && v.bodyW < 976
+		body := ui.Row(c)
+		if stack {
+			body = ui.Column(c)
+		}
+		body.Grow(1).Basis(0).MinHeight(0).MarginTop(12).AlignItems(ui.Stretch).BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+		defer func() {
+			if w := body.LayoutBounds().W; w != v.bodyW {
+				v.bodyW = w
+				c.Invalidate()
+			}
+		}()
+		body.Children(func() {
+			a.appsFilterRail(c, all, systemCount, stack)
 			ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() {
 				ui.Row(c).Shrink(0).Padding(10, 16).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-					ui.Box(c.Key("apps-search")).Width(450).Children(func() {
+					ui.Box(c.Key("apps-search")).Grow(1).MaxWidth(448).Children(func() {
 						field.SearchBar(c, &v.query, field.SearchBarProps{Placeholder: "Search..."})
 					})
 				})
 				switch {
 				case v.err != nil && !v.loaded:
 					ui.Box(c).Padding(16).Children(func() {
-						feedback.Alert(c, "Could not read applications", feedback.AlertProps{Type: feedback.Error, Description: v.err.Error(), Selectable: true})
+						feedback.Alert(c, "Failed to load applications", feedback.AlertProps{Type: feedback.Error, Description: v.err.Error(), Selectable: true})
 					})
 				case !v.loaded:
 					ui.Box(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
 				case len(shown) == 0:
-					total := len(v.data.Applications)
+					total := len(all)
 					ui.Box(c).Padding(16).Children(func() {
 						ui.Column(c).Padding(32, 24).Gap(6).AlignItems(ui.Center).Radius(12).Border(1, p.Border).Background(p.Surface).Children(func() {
 							ui.Text(c, cond(total == 0, "No applications detected yet", "No applications match the filters")).FontSize(14).FontWeight(500).TextColor(p.Text)
@@ -64,17 +77,20 @@ func (a *App) applicationsPage(c *ui.Context, tk *theme.Tokens) {
 							feedback.Alert(c, "Some namespaces are hidden by your access, so applications there are not shown.", feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined})
 						})
 					}
-					a.appsTable(c, tk, shown)
+					a.appsTable(c, appFoldGroups(shown, v.expanded, strings.TrimSpace(v.query) != ""))
 				}
 			})
 		})
 	})
 }
 
+// appTileOrder is the order of the header's health tiles.
+var appTileOrder = []string{"unhealthy", "degraded", "healthy", "neutral", "unknown"}
+
 func (a *App) appsHeaderRight(c *ui.Context, all []appEntry) {
 	v := a.apps
 	p := a.pal()
-	ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Box(c).Size(6, 6).Radius(3).Background(cond(v.err == nil, p.Success, p.Warning))
 			label := "Auto-updating"
@@ -91,20 +107,22 @@ func (a *App) appsHeaderRight(c *ui.Context, all []appEntry) {
 		if !v.loaded {
 			return
 		}
-		summaryTile(c.Key("tile-all"), p, fmt.Sprint(len(all)), cond(len(all) == 1, "application", "applications"), p.Text, false)
-		counts := map[string]int{}
-		for _, e := range all {
-			counts[e.health]++
-		}
-		for _, h := range appHealthOrder {
-			if counts[h] == 0 {
-				continue
+		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+			summaryTile(c.Key("tile-all"), p, fmt.Sprint(len(all)), cond(len(all) == 1, "application", "applications"), p.Text, false)
+			counts := map[string]int{}
+			for _, e := range all {
+				counts[e.health]++
 			}
-			sel := v.filters["health"][h]
-			if summaryTile(c.Key("tile-"+h), p, fmt.Sprint(counts[h]), appHealthLabels[h], appHealthColor(p, h), sel) {
-				a.toggleAppFilter("health", h)
+			for _, h := range appTileOrder {
+				sel := v.filters["health"][h]
+				if counts[h] == 0 && !sel {
+					continue
+				}
+				if summaryTile(c.Key("tile-"+h), p, fmt.Sprint(counts[h]), appHealthLabels[h], appHealthColor(p, h), sel) {
+					a.toggleAppFilter("health", h)
+				}
 			}
-		}
+		})
 	})
 }
 
@@ -120,7 +138,8 @@ func appsDistribution(c *ui.Context, p *palette, all []appEntry) {
 	ui.Row(c).Height(4).Shrink(0).Gap(2).Children(func() {
 		for _, h := range appHealthOrder {
 			if n := counts[h]; n > 0 {
-				ui.Box(c.Key("dist-" + h)).Height(4).Grow(float32(n)).Basis(0).Radius(2).Background(appHealthColor(p, h))
+				ui.Box(c.Key("dist-" + h)).Height(4).Grow(float32(n)).Basis(0).Radius(2).Background(appHealthColor(p, h)).
+					Tooltip(fmt.Sprintf("%s: %d", appHealthLabels[h], n))
 			}
 		}
 	})
@@ -140,6 +159,25 @@ func appHealthColor(p *palette, h string) ui.Color {
 	return p.Text3
 }
 
+// appTone is a CHIP_TONE of the Applications chip dialect.
+func appChipTone(p *palette, tone string) ui.Color {
+	switch tone {
+	case "emerald":
+		return p.Success
+	case "amber":
+		return p.Warning
+	case "rose":
+		return p.Error
+	case "sky", "blue":
+		return p.Info
+	case "violet":
+		return ui.RGB(0xA7, 0x8B, 0xFA)
+	case "muted":
+		return p.Text3
+	}
+	return p.Text2
+}
+
 func (a *App) toggleAppFilter(facet, value string) {
 	v := a.apps
 	sel := v.filters[facet]
@@ -155,14 +193,14 @@ func (a *App) toggleAppFilter(facet, value string) {
 }
 
 type facetOption struct {
-	value, label string
-	count        int
-	tone         ui.Color
+	value, label, tip string
+	count             int
+	tone              ui.Color
 }
 
 // appsFilterRail is the web UI's FilterRailPanel with the Status, Class, Type,
 // Environment and Source facets.
-func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int) {
+func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int, stack bool) {
 	v := a.apps
 	p := a.pal()
 	counts := map[string]map[string]int{}
@@ -176,11 +214,11 @@ func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int) {
 			}
 		}
 	}
-	opts := func(facet string, order []string, labels map[string]string, tone func(string) ui.Color) []facetOption {
+	opts := func(facet string, order []string, labels, tips map[string]string, tone func(string) ui.Color) []facetOption {
 		var out []facetOption
 		for _, val := range order {
 			if n := counts[facet][val]; n > 0 || v.filters[facet][val] {
-				o := facetOption{value: val, label: orDefault(labels[val], val), count: n, tone: p.Text3}
+				o := facetOption{value: val, label: orDefault(labels[val], val), tip: tips[val], count: n, tone: p.Text3}
 				if tone != nil {
 					o.tone = tone(val)
 				}
@@ -189,17 +227,6 @@ func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int) {
 		}
 		return out
 	}
-	var envs []string
-	for env := range counts["env"] {
-		envs = append(envs, env)
-	}
-	slices.SortFunc(envs, func(x, y string) int {
-		rx, ry := envOrder(x), envOrder(y)
-		if rx != ry {
-			return rx - ry
-		}
-		return strings.Compare(x, y)
-	})
 	active := 0
 	for _, sel := range v.filters {
 		active += len(sel)
@@ -207,9 +234,38 @@ func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int) {
 	if v.showSystem {
 		active++
 	}
-	ui.Column(c.Key("apps-filters")).Width(208).Shrink(0).Background(p.Surface).BorderWidth(0, 1, 0, 0).BorderColor(p.Border).Children(func() {
-		ui.Row(c).Padding(10, 12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Text(c, "Filters").FontSize(14).FontWeight(500).TextColor(p.Text).Grow(1)
+	rail := ui.Column(c.Key("apps-filters")).Shrink(0).Background(p.Surface).BorderColor(p.Border)
+	if stack {
+		rail.BorderWidth(0, 0, 1, 0)
+	} else {
+		rail.Width(208).BorderWidth(0, 1, 0, 0)
+	}
+	rail.Children(func() {
+		head := ui.Row(c).AlignItems(ui.Center).Gap(8)
+		if stack {
+			head.Padding(6, 12)
+		} else {
+			head.Padding(10, 12).BorderWidth(0, 0, 1, 0).BorderColor(p.Border)
+		}
+		head.Children(func() {
+			if stack {
+				t := ui.ButtonBase(c.Key("filters-toggle")).Label("Filters").Row().Gap(8).AlignItems(ui.Center).MinHeight(36).Cursor(ui.CursorPointer).Grow(1).Justify(ui.Start)
+				t.Children(func() {
+					ui.Icon(c, lucide.SlidersHorizontal()).FontSize(16).TextColor(p.Text2)
+					ui.Text(c, "Filters").FontSize(14).FontWeight(500).TextColor(p.Text)
+					if active > 0 {
+						ui.Box(c).MinWidth(16).Height(16).Padding(0, 4).Radius(8).Background(brand500).Center().Children(func() {
+							ui.Text(c, fmt.Sprint(active)).FontSize(10).FontWeight(600).TextColor(ui.RGB(0xFF, 0xFF, 0xFF))
+						})
+					}
+					ui.Icon(c, cond(v.filtersOpen, lucide.ChevronUp, lucide.ChevronDown)()).FontSize(14).TextColor(p.Text3)
+				})
+				if t.Clicked() {
+					v.filtersOpen = !v.filtersOpen
+				}
+			} else {
+				ui.Text(c, "Filters").FontSize(14).FontWeight(500).TextColor(p.Text).Grow(1)
+			}
 			if active > 0 {
 				b := ui.ButtonBase(c.Key("clear-filters")).Label("Clear").Cursor(ui.CursorPointer)
 				b.Children(func() { ui.Text(c, "Clear").FontSize(11).FontWeight(500).TextColor(p.AccentText) })
@@ -219,13 +275,22 @@ func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int) {
 				}
 			}
 		})
-		ui.Scroll(c.Key("apps-filter-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
+		if stack && !v.filtersOpen {
+			return
+		}
+		list := ui.Scroll(c.Key("apps-filter-scroll"))
+		if stack {
+			list.MaxHeight(224).BorderWidth(1, 0, 0, 0).BorderColor(p.Border)
+		} else {
+			list.Grow(1).Basis(0).MinHeight(0)
+		}
+		list.Children(func() {
 			ui.Column(c).Children(func() {
-				a.facet(c.Key("f-health"), lucide.HeartPulse(), "Status", "health", opts("health", appHealthOrder, appHealthLabels, func(h string) ui.Color { return appHealthColor(p, h) }))
-				a.facet(c.Key("f-class"), lucide.Layers(), "Class", "class", opts("class", appClassOrder, appClassLabels, nil))
-				a.facet(c.Key("f-type"), lucide.Shapes(), "Type", "type", opts("type", appCategoryOrder, appCategoryLabel, nil))
-				a.facet(c.Key("f-env"), lucide.Globe(), "Environment", "env", opts("env", envs, nil, nil))
-				a.facet(c.Key("f-source"), lucide.Tag(), "Source", "source", opts("source", appSourceOrder, appSourceLabels, nil))
+				a.facet(c.Key("f-health"), lucide.HeartPulse(), "Status", "", "health", opts("health", appHealthOrder, appHealthLabels, nil, func(h string) ui.Color { return appHealthColor(p, h) }))
+				a.facet(c.Key("f-class"), lucide.Layers(), "Class", "", "class", opts("class", appClassOrder, appClassLabels, nil, nil))
+				a.facet(c.Key("f-type"), lucide.Shapes(), "Type", "", "type", opts("type", appCategoryOrder, appCategoryLabel, appCategoryTips, nil))
+				a.facet(c.Key("f-env"), lucide.Globe(), "Environment", appEnvHint, "env", opts("env", appEnvFacetOrder(counts["env"], v.filters["env"]), map[string]string{"none": "unlabeled"}, nil, nil))
+				a.facet(c.Key("f-source"), lucide.Tag(), "Source", "", "source", opts("source", appSourceOrder, appSourceLabels, nil, nil))
 				if systemCount > 0 || v.showSystem {
 					b := ui.ButtonBase(c.Key("show-system")).Label("Show system namespaces").Row().Gap(8).Padding(8, 12).AlignItems(ui.Center).
 						BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Cursor(ui.CursorPointer)
@@ -246,21 +311,30 @@ func (a *App) appsFilterRail(c *ui.Context, all []appEntry, systemCount int) {
 	})
 }
 
-func envOrder(env string) int {
-	switch env {
-	case "dev":
-		return 0
-	case "staging":
-		return 1
-	case "prod":
-		return 2
-	case "unlabeled":
-		return 9
+// appEnvFacetOrder lists the environments most promoted first, as the web
+// UI's rail does; the rest keep the order they were first seen in.
+func appEnvFacetOrder(counts map[string]int, selected map[string]bool) []string {
+	var envs []string
+	for env := range counts {
+		envs = append(envs, env)
 	}
-	return 3
+	for env := range selected {
+		if !slices.Contains(envs, env) {
+			envs = append(envs, env)
+		}
+	}
+	slices.Sort(envs)
+	rank := func(env string) int {
+		if r, ok := appEnvRank(env); ok && env != "none" {
+			return r
+		}
+		return -1
+	}
+	slices.SortStableFunc(envs, func(x, y string) int { return rank(y) - rank(x) })
+	return envs
 }
 
-func (a *App) facet(c *ui.Context, icon *ui.SVG, title, facet string, opts []facetOption) {
+func (a *App) facet(c *ui.Context, icon *ui.SVG, title, info, facet string, opts []facetOption) {
 	if len(opts) == 0 {
 		return
 	}
@@ -270,10 +344,16 @@ func (a *App) facet(c *ui.Context, icon *ui.SVG, title, facet string, opts []fac
 		ui.Row(c).Gap(6).Padding(10, 12, 6, 12).AlignItems(ui.Center).Children(func() {
 			ui.Icon(c, icon).FontSize(12).TextColor(p.Text3)
 			ui.Text(c, strings.ToUpper(title)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text2)
+			if info != "" {
+				ui.Icon(c, lucide.Info()).FontSize(12).TextColor(p.Text3).Tooltip(info)
+			}
 		})
 		for _, o := range opts {
 			on := sel[o.value]
 			b := ui.ButtonBase(c.Key("opt-"+o.value)).Label(o.label).Row().Gap(8).Padding(5, 12, 5, 20).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+			if o.tip != "" {
+				b.Tooltip(o.tip)
+			}
 			switch {
 			case on:
 				b.Background(p.SelectionStrong)
@@ -292,72 +372,193 @@ func (a *App) facet(c *ui.Context, icon *ui.SVG, title, facet string, opts []fac
 	})
 }
 
-func (a *App) appsTable(c *ui.Context, tk *theme.Tokens, rows []appEntry) {
+func (a *App) appsTable(c *ui.Context, rows []appFoldRow) {
 	v := a.apps
 	p := a.pal()
 	cols := []ui.TableColumn{
 		{Title: "Application", ID: "name", MinWidth: 220, Sortable: true},
-		{Title: "Namespace", Width: 150},
-		{Title: "Env", Width: 90},
+		{Title: "Namespace", Width: 140},
+		{Title: "Env", Width: 120},
 		{Title: "Class", Width: 90},
-		{Title: "Runtime", ID: "ready", Width: 150, Sortable: true},
-		{Title: "Version", ID: "version", Width: 150, Sortable: true},
-		{Title: "Workloads", MinWidth: 200},
+		{Title: "Runtime", ID: "ready", Width: 160, Sortable: true},
+		{Title: "Version", ID: "version", Width: 130, Sortable: true},
+		{Title: "Workloads", MinWidth: 160},
 		{Title: "", ID: "open", Width: 32, Fixed: true},
 	}
-	v.table.Key = func(i int) any { return rows[i].row.Key }
+	// Below 1200 the web fixes the columns to shares of the table, never
+	// narrower than 48rem, so every column stays in view.
+	if w := v.tableW; w > 0 && w < 1200 {
+		w = max(w, 768) - 32
+		for i, share := range []float32{21, 14, 12, 11, 15, 11, 12} {
+			cols[i].Width, cols[i].MinWidth = w*share/96, 0
+		}
+	}
+	v.table.Key = func(i int) any {
+		if rows[i].group {
+			return "group:" + rows[i].key
+		}
+		return "app:" + rows[i].entry.row.Key
+	}
 	before := v.selected
-	ui.Table(c, webTable(c, &v.table), webCols(cols), len(rows), func(row, col int) {
-		e := rows[row]
-		switch col {
-		case 0:
-			ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				ui.Box(c).Size(4, 28).Radius(2).Shrink(0).Background(appHealthColor(p, e.health))
-				ui.Text(c, e.row.Name).FontWeight(500).TextColor(p.Text).SingleLine().MinWidth(0)
-				appChip(c, p, appSourceLabels[e.source], p.AccentText)
-				if e.category != "app" {
-					appChip(c, p, appCategoryLabel[e.category], p.Text2)
-				}
-			})
-		case 1:
-			switch {
-			case e.namespace != "":
-				ui.Text(c, e.namespace).Font(fontMono).FontSize(12).TextColor(p.Text2).SingleLine()
-			case len(e.namespaces) > 1:
-				ui.Text(c, fmt.Sprintf("%d namespaces", len(e.namespaces))).FontSize(12).TextColor(p.Text2).Tooltip(strings.Join(e.namespaces, ", "))
-			default:
-				ui.Text(c, "—").TextColor(p.Text3)
-			}
-		case 2:
-			if e.env == "" {
-				ui.Text(c, "—").TextColor(p.Text3)
-			} else if e.envInferred {
-				appChip(c, p, "~"+e.env, p.Text3)
-			} else {
-				appChip(c, p, e.env, p.Text2)
-			}
-		case 3:
-			appChip(c, p, appClassLabels[e.class], appClassColor(p, e.class))
-		case 4:
-			appRuntimeCell(c, p, e)
-		case 5:
-			switch len(e.versions) {
-			case 0:
-				ui.Text(c, "—").TextColor(p.Text3)
-			case 1:
-				ui.Text(c, e.versions[0]).Font(fontMono).FontSize(12).TextColor(p.Text2).SingleLine()
-			default:
-				appChip(c, p, fmt.Sprintf("%d versions", len(e.versions)), cond(e.row.VersionSkew, p.Warning, p.Text2)).Tooltip(strings.Join(e.versions, ", "))
-			}
-		case 6:
-			ui.Text(c, orDefault(kindsText(e.kinds, " · "), "—")).FontSize(12).TextColor(p.Text2).SingleLine()
-		case 7:
-			ui.Icon(c, lucide.ChevronRight()).FontSize(16).TextColor(p.Text3)
+	table := ui.Table(c, webTable(c, &v.table), webCols(cols), len(rows), func(row, col int) {
+		if r := rows[row]; r.group {
+			a.appGroupCell(c, p, r, col)
+		} else {
+			a.appInstanceCell(c, p, r, col)
 		}
 	}).Grow(1).Basis(0).MinHeight(0).Label("Applications")
+	if w := table.LayoutBounds().W; w != v.tableW {
+		v.tableW = w
+		c.Invalidate()
+	}
 	if v.selected != before && v.selected >= 0 && v.selected < len(rows) {
-		a.openApplication(rows[v.selected].row.Key)
+		if r := rows[v.selected]; r.group {
+			v.expanded[r.key] = !v.expanded[r.key]
+		} else {
+			a.openApplication(r.entry.row.Key)
+		}
 		v.selected = -1
+	}
+}
+
+func appStripe(c *ui.Context, p *palette, health, tip string) {
+	ui.Box(c).Size(4, 28).Radius(2).Shrink(0).Background(appHealthColor(p, health)).Tooltip(tip)
+}
+
+func (a *App) appGroupCell(c *ui.Context, p *palette, r appFoldRow, col int) {
+	v := a.apps
+	rowsOf := func() []*appRow {
+		out := make([]*appRow, 0, len(r.members))
+		for _, m := range r.members {
+			out = append(out, m.row)
+		}
+		return out
+	}
+	switch col {
+	case 0:
+		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			appStripe(c, p, r.health, appRuntimeLabel(rowsOf(), r.class, r.health))
+			ui.Icon(c, cond(r.expanded, lucide.ChevronDown(), lucide.ChevronRight())).FontSize(14).TextColor(p.Text3).Shrink(0)
+			ui.Text(c, r.label).FontWeight(600).TextColor(p.Text).SingleLine().MinWidth(0).Tooltip(r.label)
+			if r.class != "job" {
+				var best appBatchSignal
+				found := false
+				rank := map[string]int{"rose": 5, "amber": 4, "sky": 3, "emerald": 2}
+				for _, m := range r.members {
+					if s, ok := appBatchSignalOf(m.row); ok && rank[s.tone] > rank[best.tone] {
+						best, found = s, true
+					}
+				}
+				if found {
+					appChip(c, p, best.label, appChipTone(p, best.tone)).Tooltip(best.detail)
+				}
+			}
+			tone := appChipTone(p, cond(r.confidence == "high", "emerald", "neutral"))
+			source := ""
+			if id := r.members[0].row.Identity; id != nil {
+				source = id.Source
+			}
+			ui.Row(c).Gap(3).Padding(1, 6).Radius(4).Background(tone.Alpha(0.12)).AlignItems(ui.Center).Shrink(0).Tooltip(appIdentityTip(source, r.members)).Children(func() {
+				ui.Icon(c, lucide.Layers()).FontSize(11).TextColor(tone)
+				ui.Text(c, fmt.Sprintf("%d envs", len(r.cells))).FontSize(10).FontWeight(500).TextColor(tone).SingleLine()
+			})
+		})
+	case 1:
+		ui.Text(c, plural(len(r.members), "instance", "instances")).FontSize(12).TextColor(p.Text3)
+	case 2:
+		ui.Row(c).Gap(4).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
+			for _, cell := range r.cells[:min(4, len(r.cells))] {
+				tip := cell.env + cond(cell.version != "", " · "+cell.version, "") + cond(cell.count > 1, fmt.Sprintf(" · %d instances — expand to choose", cell.count), " — open")
+				b := ui.ButtonBase(c.Key("cell-"+cell.env)).Label(cell.env).Row().Gap(4).Padding(1, 6).Radius(4).AlignItems(ui.Center).
+					Background(cond(false, p.Hover, p.Text2.Alpha(0.12))).Cursor(ui.CursorPointer).Tooltip(tip)
+				if b.Hovered() {
+					b.Background(p.Hover)
+				}
+				b.Children(func() {
+					ui.Box(c).Size(6, 6).Radius(3).Background(appHealthColor(p, cell.health))
+					ui.Text(c, cell.env).FontSize(10).FontWeight(500).TextColor(p.Text2).SingleLine()
+				})
+				if b.Clicked() {
+					if cell.count > 1 {
+						v.expanded[r.key] = !v.expanded[r.key]
+					} else {
+						a.openApplication(cell.firstKey)
+					}
+				}
+			}
+			if more := len(r.cells) - 4; more > 0 {
+				b := ui.ButtonBase(c.Key("cells-more")).Label(fmt.Sprintf("+%d", more)).Padding(1, 6).Radius(4).Background(p.Text3.Alpha(0.12)).
+					Cursor(ui.CursorPointer).Tooltip(fmt.Sprintf("%d more environments — expand to see all instances", more))
+				b.Children(func() { ui.Text(c, fmt.Sprintf("+%d", more)).FontSize(10).FontWeight(500).TextColor(p.Text3) })
+				if b.Clicked() {
+					v.expanded[r.key] = !v.expanded[r.key]
+				}
+			}
+		})
+	case 3:
+		appClassBadge(c, p, r.class, r.composition)
+	case 4:
+		appRuntimeCell(c, p, rowsOf(), r.class, r.ready, r.desired)
+	case 5:
+		if r.lag == "" {
+			ui.Text(c, "—").TextColor(p.Text3)
+			return
+		}
+		var parts []string
+		for _, cell := range r.cells {
+			if cell.version != "" {
+				parts = append(parts, cell.env+"="+cell.version)
+			}
+		}
+		appChip(c, p, r.lag, p.Warning).Tooltip("Promotion lag: " + r.lag + " (" + strings.Join(parts, ", ") + ")")
+	case 6:
+		ui.Text(c, kindsText(r.kinds, " · ")).FontSize(12).TextColor(p.Text2).SingleLine()
+	}
+}
+
+func (a *App) appInstanceCell(c *ui.Context, p *palette, r appFoldRow, col int) {
+	e := r.entry
+	switch col {
+	case 0:
+		ui.Row(c).Gap(8).AlignItems(ui.Center).MinWidth(0).PaddingLeft(cond[float32](r.child, 28, 0)).Children(func() {
+			appStripe(c, p, e.health, appRuntimeLabel([]*appRow{e.row}, e.class, e.health))
+			ui.Text(c, e.row.Name).FontWeight(500).TextColor(p.Text).SingleLine().MinWidth(0).Tooltip(e.row.Name)
+			if e.class != "job" {
+				if s, ok := appBatchSignalOf(e.row); ok {
+					appChip(c, p, s.label, appChipTone(p, s.tone)).Tooltip(s.detail)
+				}
+			}
+			appProvenanceBadge(c, p, e.row)
+			appCategoryChip(c, p, e.row)
+		})
+	case 1:
+		switch {
+		case e.namespace != "":
+			ui.Text(c, e.namespace).Font(fontMono).FontSize(12).TextColor(p.Text2).SingleLine().Tooltip(e.namespace)
+		case len(e.namespaces) > 1:
+			ui.Text(c, fmt.Sprintf("%d namespaces", len(e.namespaces))).FontSize(12).TextColor(p.Text2).Tooltip(strings.Join(e.namespaces, ", "))
+		default:
+			ui.Text(c, "—").TextColor(p.Text3)
+		}
+	case 2:
+		switch {
+		case e.env == "":
+			ui.Text(c, "—").TextColor(p.Text3).Tooltip(appEnvHintUnlabeled)
+		case e.envInferred:
+			appChip(c, p, "~"+e.env, p.Text3).Italic().Tooltip(fmt.Sprintf("Inferred from namespace %q — confirm with an environment label.", orDefault(e.namespace, e.env)))
+		default:
+			appChip(c, p, e.env, p.Text2)
+		}
+	case 3:
+		appClassBadge(c, p, e.class, e.composition)
+	case 4:
+		appRuntimeCell(c, p, []*appRow{e.row}, e.class, e.ready, e.desired)
+	case 5:
+		appVersionCell(c, p, e.row, false)
+	case 6:
+		ui.Text(c, orDefault(kindsText(e.kinds, " · "), "—")).FontSize(12).TextColor(cond(len(e.kinds) == 0, p.Text3, p.Text2)).SingleLine()
+	case 7:
+		ui.Icon(c, lucide.ChevronRight()).FontSize(16).TextColor(p.Text3)
 	}
 }
 
@@ -366,38 +567,109 @@ func appChip(c *ui.Context, p *palette, label string, color ui.Color) ui.Element
 		Background(color.Alpha(0.12)).Shrink(0).SingleLine()
 }
 
-func appClassColor(p *palette, class string) ui.Color {
-	switch class {
-	case "service":
-		return p.Info
-	case "worker":
-		return ui.RGB(0xA7, 0x8B, 0xFA)
-	case "job":
-		return p.Warning
-	}
-	return p.Text2
-}
-
-func appRuntimeCell(c *ui.Context, p *palette, e appEntry) {
-	if e.class == "job" {
-		rt := batchRuntime(e.row)
-		statusDotLabel(c, p, rt.label, rt.health).Tooltip(rt.detail)
+// appProvenanceBadge is ProvenanceBadge: which tool grouped the app, toned
+// by how sure the grouping is.
+func appProvenanceBadge(c *ui.Context, p *palette, r *appRow) {
+	if r.Tier <= 0 {
+		appChip(c, p, "ungrouped", p.Text3).Tooltip("No GitOps, Helm, or app-label grouping signal — shown as the raw workload.")
 		return
 	}
-	if label, detail, _, ok := rolloutSummary(e.row); ok {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			readyBar(c, p, e.ready, e.desired, 48)
-			statusDotLabel(c, p, label, e.runtimeHealth).Tooltip(detail)
+	conf := orDefault(r.Confidence, "low")
+	tone := cond(conf == "high", "emerald", cond(conf == "medium", "neutral", "amber"))
+	appChip(c, p, appSourceLabels[appSourceOf(r.Tier)], appChipTone(p, tone)).Tooltip(appProvenanceTip(r.Tier, r.Key, conf))
+}
+
+// appCategoryChip is CategoryChip: nothing for a plain app.
+func appCategoryChip(c *ui.Context, p *palette, r *appRow) {
+	if r.Category != "addon" && r.Category != "mixed" {
+		return
+	}
+	appChip(c, p, cond(r.Category == "addon", "add-on", "mixed"), cond(r.Category == "mixed", p.Warning, p.Text3)).Tooltip(appCategoryTip(r.Category, r.AddonReason))
+}
+
+func appClassBadge(c *ui.Context, p *palette, class string, comp []kindCount) {
+	tone := map[string]string{"service": "blue", "worker": "violet", "job": "amber", "mixed": "neutral", "unknown": "muted"}[class]
+	appChip(c, p, appClassLabels[class], appChipTone(p, tone)).Tooltip(appClassTip(class, comp))
+}
+
+// appVersionCell is VersionInfo: fact is the detail strip's variant.
+func appVersionCell(c *ui.Context, p *palette, r *appRow, fact bool) {
+	var versions []string
+	for _, v := range r.Versions {
+		if v != "" && !slices.Contains(versions, v) {
+			versions = append(versions, v)
+		}
+	}
+	most := cond(fact, 32, 24)
+	text := func(s string) ui.Element {
+		return ui.Text(c, s).Font(fontMono).FontSize(12).TextColor(cond(fact, p.Text, p.Text2)).SingleLine()
+	}
+	switch {
+	case r.AppVersion != "":
+		el := text(appMidTruncate(r.AppVersion, most))
+		if tip := appVersionTip(r.Workloads); tip != "" {
+			el.Tooltip(tip)
+		}
+	case len(versions) == 0:
+		if !fact {
+			ui.Text(c, "—").TextColor(p.Text3)
+		}
+	case len(versions) == 1:
+		el := text(appMidTruncate(versions[0], most))
+		if len([]rune(versions[0])) > most {
+			el.Tooltip(versions[0])
+		}
+	default:
+		var el ui.Element
+		if fact {
+			el = text(appVersionList(versions))
+		} else {
+			el = appChip(c, p, fmt.Sprintf("%d versions", len(versions)), cond(r.VersionSkew, p.Warning, p.Text2))
+		}
+		if tip := appVersionTip(r.Workloads); tip != "" {
+			el.Tooltip(tip)
+		}
+	}
+}
+
+// appRuntimeCell is ApplicationRuntimeCell.
+func appRuntimeCell(c *ui.Context, p *palette, rows []*appRow, class string, ready, desired int) {
+	if class != "job" {
+		s, ok := appRolloutSummary(rows...)
+		if !ok {
+			readyBar(c, p, ready, desired, 48)
+			return
+		}
+		ui.Row(c).Gap(12).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			readyBar(c, p, ready, desired, 48)
+			statusDotLabel(c, p, s.label, s.health).Tooltip(appRolloutTip(s))
 		})
 		return
 	}
-	readyBar(c, p, e.ready, e.desired, 48)
+	if len(rows) == 0 {
+		ui.Text(c, "Idle").FontSize(12).TextColor(p.Text3)
+		return
+	}
+	var tips []string
+	worst := batchRuntime(rows[0])
+	same := true
+	for i, r := range rows {
+		rt := batchRuntime(r)
+		tips = append(tips, r.Name+": "+rt.label+" — "+rt.detail)
+		if i > 0 && appHealthRank[rt.health] > appHealthRank[worst.health] {
+			worst = rt
+		}
+	}
+	for _, r := range rows {
+		same = same && batchRuntime(r).label == worst.label
+	}
+	statusDotLabel(c, p, cond(same, worst.label, fmt.Sprintf("%d states", len(rows))), worst.health).Tooltip(strings.Join(tips, "\n"))
 }
 
 func statusDotLabel(c *ui.Context, p *palette, label, health string) ui.Element {
 	return ui.Row(c).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Box(c).Size(6, 6).Radius(3).Shrink(0).Background(appHealthColor(p, health))
-		ui.Text(c, label).FontSize(12).TextColor(p.Text2).SingleLine()
+		ui.Text(c, label).FontSize(12).TextColor(p.Text2).SingleLine().MinWidth(0)
 	})
 }
 
@@ -411,656 +683,10 @@ func readyBar(c *ui.Context, p *palette, ready, desired int, width float32) {
 	shown := min(ready, desired)
 	ok := ready >= desired
 	tone := cond(ok, p.Success, cond(ready == 0, p.Error, p.Warning))
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Box(c).Size(width, 6).Radius(3).Background(p.Hover).Children(func() {
 			ui.Box(c).Size(width*float32(shown)/float32(desired), 6).Radius(3).Background(tone)
 		})
 		ui.Text(c, fmt.Sprintf("%d/%d", shown, desired)).Font(fontMono).FontSize(12).TextColor(cond(ok, p.Text2, tone))
-	})
-}
-
-var appDetailTabs = []string{"overview", "timeline", "cost"}
-
-// applicationDetail is the web UI's ApplicationDetail: the header with its
-// facts, then the Overview or the application's history.
-func (a *App) applicationDetail(c *ui.Context, tk *theme.Tokens, r *appRow) {
-	v := a.apps
-	p := a.pal()
-	e := newAppEntry(r)
-	ui.Column(c).Fill().Children(func() {
-		ui.Row(c).Shrink(0).Padding(12, 24).Gap(12).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			back := ui.ButtonBase(c.Key("apps-back")).Label("Applications").Row().Gap(4).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			back.Children(func() {
-				ui.Icon(c, lucide.ArrowLeft()).FontSize(14).TextColor(cond(back.Hovered(), p.Text, p.Text2))
-				ui.Text(c, "Applications").FontSize(12).TextColor(cond(back.Hovered(), p.Text, p.Text2))
-			})
-			if back.Clicked() {
-				v.open = ""
-			}
-			ui.Box(c).Size(1, 20).Background(p.Border)
-			ui.Box(c).Size(32, 32).Radius(8).Center().Border(1, p.Success.Alpha(0.35)).Background(p.Success.Alpha(0.1)).Children(func() {
-				ui.Icon(c, lucide.Boxes()).FontSize(16).TextColor(p.Success)
-			})
-			ui.Text(c, r.Name).FontSize(22).FontWeight(600).TextColor(p.Text).SingleLine().MinWidth(0)
-			ui.Text(c, "/").FontSize(18).TextColor(p.Text3)
-			ui.Row(c).Gap(6).Padding(4, 10).Radius(6).Border(1, p.Border).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, lucide.Boxes()).FontSize(14).TextColor(p.Text)
-				ui.Text(c, "Application").FontSize(14).FontWeight(500).TextColor(p.Text)
-			})
-			ui.Box(c).Grow(1)
-			ui.Row(c).Gap(6).Padding(4, 10).Radius(6).AlignItems(ui.Center).Border(1, appHealthColor(p, e.health).Alpha(0.4)).
-				Background(appHealthColor(p, e.health).Alpha(0.1)).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(3).Background(appHealthColor(p, e.health))
-				ui.Text(c, appHealthLabels[e.health]).FontSize(14).FontWeight(500).TextColor(appHealthColor(p, e.health))
-			})
-		})
-		ui.Row(c).Shrink(0).Padding(8, 24).Gap(16).AlignItems(ui.Center).Wrap().BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-			ui.Row(c).Gap(6).Children(func() {
-				appChip(c, p, appSourceLabels[e.source], p.AccentText)
-				appChip(c, p, appClassLabels[e.class], appClassColor(p, e.class))
-			})
-			contextFact := func(label string, body func()) {
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, strings.ToUpper(label)).FontSize(10).FontWeight(500).LetterSpacing(0.4).TextColor(p.Text3)
-					body()
-				})
-			}
-			if e.env != "" {
-				contextFact("Environment", func() { ui.Text(c, e.env).Font(fontMono).FontSize(12).TextColor(p.Text) })
-			}
-			if e.namespace != "" {
-				contextFact("Namespace", func() { ui.Text(c, e.namespace).Font(fontMono).FontSize(12).TextColor(p.Text) })
-			} else if len(e.namespaces) > 1 {
-				contextFact("Namespaces", func() { ui.Text(c, fmt.Sprint(len(e.namespaces))).Font(fontMono).FontSize(12).TextColor(p.Text) })
-			}
-			if e.class == "job" {
-				contextFact("Runtime", func() { ui.Text(c, batchRuntime(r).label).FontSize(12).TextColor(p.Text) })
-			} else {
-				contextFact("Ready", func() { readyBar(c, p, e.ready, e.desired, 64) })
-			}
-			if len(e.versions) > 0 || r.AppVersion != "" {
-				contextFact("Version", func() { ui.Text(c, appVersionLabel(r, e.versions)).Font(fontMono).FontSize(12).TextColor(p.Text) })
-			}
-		})
-		tabs := []webTab{{label: "Overview"}, {label: "Timeline"}}
-		// Cost is offered only when a workload of the app is cost-attributed, as the web UI does.
-		if len(appCostRefs(r)) > 0 {
-			tabs = append(tabs, webTab{label: "Cost"})
-		}
-		tab := max(slices.Index(appDetailTabs, v.tab), 0)
-		if tab >= len(tabs) {
-			tab = 0
-		}
-		ui.Box(c).Shrink(0).PaddingX(24).Children(func() {
-			if a.webTabs(c, tabs, &tab) {
-				v.tab = appDetailTabs[tab]
-				switch v.tab {
-				case "timeline":
-					a.loadAppHistory()
-				case "cost":
-					a.loadAppCost(r)
-				}
-			}
-		})
-		ui.Scroll(c.Key("app-detail-scroll")).TrackScroll(&v.detail).Grow(1).Basis(0).MinHeight(0).Children(func() {
-			ui.Box(c).Padding(16, 24).Children(func() {
-				switch tab {
-				case 1:
-					a.appTimeline(c, tk, r)
-				case 2:
-					a.appCostTab(c, tk, r)
-				default:
-					a.appOverview(c, tk, r, e)
-				}
-			})
-		})
-	})
-}
-
-func appVersionLabel(r *appRow, versions []string) string {
-	switch {
-	case r.AppVersion != "":
-		return r.AppVersion
-	case len(versions) == 1:
-		return versions[0]
-	case len(versions) == 0:
-		return "Unknown"
-	}
-	return fmt.Sprintf("%d versions", len(versions))
-}
-
-func (a *App) appOverview(c *ui.Context, tk *theme.Tokens, r *appRow, e appEntry) {
-	p := a.pal()
-	v := a.apps
-	rel := r.Relationships
-	if rel == nil {
-		rel = &appRelationships{}
-	}
-	ui.Row(c).Gap(16).AlignItems(ui.Start).Children(func() {
-		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(16).Children(func() {
-			if h := v.history; h != nil && v.historyFor == r.Key && h.Summary != nil && h.Summary.State == "incident" {
-				appPanel(c, p, "", func() {
-					ui.Row(c).Gap(12).Children(func() {
-						ui.Box(c).Size(32, 32).Radius(6).Center().Background(p.Warning.Alpha(0.15)).Children(func() {
-							ui.Icon(c, lucide.TriangleAlert()).FontSize(16).TextColor(p.Warning)
-						})
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, h.Summary.Title).FontSize(14).FontWeight(600).TextColor(p.Text)
-								appChip(c, p, "Latest incident", p.Warning)
-							})
-							if h.Summary.Detail != "" {
-								ui.Text(c, h.Summary.Detail).FontSize(14).TextColor(p.Text2).Wrap()
-							}
-						})
-						vt := ui.ButtonBase(c.Key("view-timeline")).Label("View timeline").Cursor(ui.CursorPointer)
-						vt.Children(func() { ui.Text(c, "View timeline").FontSize(14).FontWeight(500).TextColor(p.AccentText) })
-						if vt.Clicked() {
-							v.tab = "timeline"
-						}
-					})
-				})
-			}
-			ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
-				pureBatch := e.class == "job"
-				fact := func(label, value, detail string) {
-					appPanel(c.Key("fact-"+label), p, "", func() {
-						ui.Text(c, strings.ToUpper(label)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text3)
-						ui.Text(c, value).FontSize(14).FontWeight(600).TextColor(p.Text)
-						if detail != "" {
-							ui.Text(c, detail).FontSize(12).TextColor(p.Text2).Wrap()
-						}
-					}).Grow(1).Basis(0)
-				}
-				composition := kindsText(e.kinds, " / ")
-				if pureBatch {
-					rt := batchRuntime(r)
-					active, retained, ok, failed := 0, 0, 0, 0
-					for _, w := range r.Workloads {
-						if w.Batch != nil {
-							active += w.Batch.ActiveRuns
-							retained += w.Batch.RetainedRuns
-							ok += w.Batch.SucceededRuns
-							failed += w.Batch.FailedRuns
-						}
-					}
-					fact("Runtime", rt.label, rt.detail)
-					fact("Batch resources", fmt.Sprint(len(r.Workloads)), orDefault(composition, "No workloads"))
-					fact("Active runs", cond(active > 0, fmt.Sprintf("%d running", active), "None"), "")
-					fact("Retained runs", cond(retained > 0, fmt.Sprintf("%d succeeded / %d failed", ok, failed), "0 retained"), "Kubernetes-retained history")
-					return
-				}
-				value := appHealthLabels[e.runtimeHealth]
-				detail := cond(e.desired > 0, fmt.Sprintf("%d/%d ready", e.ready, e.desired), "No desired replicas")
-				if label, _, n, ok := rolloutSummary(r); ok {
-					value = cond(e.runtimeHealth == "healthy" || e.runtimeHealth == "neutral", label, appHealthLabels[e.runtimeHealth]+" · "+label)
-					detail = fmt.Sprintf("%s affected · %d/%d ready", plural(n, "workload", "workloads"), e.ready, e.desired)
-				}
-				fact("Runtime", value, detail)
-				if s := r.SourceStatus; s != nil && (s.Sync != "" || s.Health != "") {
-					fact("Delivery", strings.Trim(s.Sync+" · "+s.Health, " ·"), "")
-				}
-				classes := map[string]int{}
-				for _, w := range r.Workloads {
-					classes[appClassOf(w.WorkloadClass)]++
-				}
-				var parts []string
-				for _, cl := range appClassOrder {
-					if classes[cl] > 0 {
-						parts = append(parts, fmt.Sprintf("%d %s", classes[cl], cl))
-					}
-				}
-				fact("Workloads", fmt.Sprint(len(r.Workloads)), orDefault(strings.Join(parts, " / "), "No workloads"))
-				fact("Version", appVersionLabel(r, e.versions), "")
-			})
-			if len(rel.ServiceRefs)+len(rel.IngressRefs)+len(rel.RouteRefs) > 0 {
-				a.appEntrypoints(c, p, rel)
-			}
-			appPanel(c, p, "Workloads", func() { a.appWorkloads(c, p, r) })
-			if len(r.Events) > 0 {
-				appPanel(c, p, "Recent warnings", func() {
-					for i, ev := range r.Events {
-						ui.Row(c.Key(fmt.Sprint("ev", i))).Gap(8).AlignItems(ui.Baseline).Children(func() {
-							ui.Text(c, ev.Reason).FontSize(12).FontWeight(600).TextColor(p.Warning).Shrink(0)
-							ui.Text(c, ev.Object).Font(fontMono).FontSize(12).TextColor(p.Text2).Shrink(0)
-							ui.Text(c, ev.Message).FontSize(12).TextColor(p.Text2).Wrap().Grow(1).MinWidth(0)
-							if ev.Count > 1 {
-								ui.Text(c, fmt.Sprintf("×%d", ev.Count)).FontSize(12).TextColor(p.Text3)
-							}
-						})
-					}
-				})
-			}
-		})
-		ui.Column(c).Width(380).Shrink(0).Gap(16).Children(func() {
-			a.appProvenance(c, p, r)
-			a.appDependencies(c, p, rel)
-		})
-	})
-}
-
-// appPanel is the web UI's ApplicationPanel.
-func appPanel(c *ui.Context, p *palette, title string, body func()) ui.Element {
-	return ui.Column(c).Padding(14, 16).Gap(8).Radius(8).Border(1, p.Border).Background(p.Surface).MinWidth(0).Children(func() {
-		if title != "" {
-			ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Text).PaddingBottom(4)
-		}
-		body()
-	})
-}
-
-func (a *App) appEntrypoints(c *ui.Context, p *palette, rel *appRelationships) {
-	external := len(rel.IngressRefs)+len(rel.RouteRefs) > 0
-	appPanel(c, p, "Entrypoints", func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, cond(external, "External entrypoints configured", "Internal services configured")).FontSize(14).FontWeight(600).TextColor(p.Text)
-			appChip(c, p, cond(external, "External", "Internal"), cond(external, p.Info, p.Text3))
-		})
-		ui.Text(c, cond(external, "Traffic can enter this application through ingress or route resources.",
-			"Services target this application, but no ingress or route was detected.")).FontSize(14).TextColor(p.Text2).Wrap()
-		ui.Row(c).Gap(12).PaddingY(4).Children(func() {
-			for _, f := range []struct {
-				label string
-				n     int
-			}{{"Services", len(rel.ServiceRefs)}, {"Ingresses", len(rel.IngressRefs)}, {"Routes", len(rel.RouteRefs)}} {
-				ui.Column(c.Key("ep-" + f.label)).Gap(4).Grow(1).Basis(0).Children(func() {
-					ui.Text(c, strings.ToUpper(f.label)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text3)
-					ui.Text(c, fmt.Sprint(f.n)).FontSize(14).FontWeight(600).TextColor(p.Text)
-				})
-			}
-		})
-		ui.Column(c).Gap(10).PaddingTop(10).BorderWidth(1, 0, 0, 0).BorderColor(p.Border).Children(func() {
-			a.appRefGroup(c.Key("svc"), p, fmt.Sprintf("Services (%d)", len(rel.ServiceRefs)), rel.ServiceRefs, p.Info)
-			a.appRefGroup(c.Key("ing"), p, "Ingresses", rel.IngressRefs, p.Info)
-			a.appRefGroup(c.Key("route"), p, "Routes", rel.RouteRefs, ui.RGB(0xC0, 0x84, 0xFC))
-		})
-	})
-}
-
-var appRefPrefix = map[string]string{"Service": "svc/", "Ingress": "ing/", "HTTPRoute": "hr/", "GRPCRoute": "gr/", "ConfigMap": "cm/", "Secret": "secret/",
-	"HorizontalPodAutoscaler": "hpa/", "PodDisruptionBudget": "pdb/", "NetworkPolicy": "netpol/"}
-
-func (a *App) appRefGroup(c *ui.Context, p *palette, label string, refs []appResourceRef, tone ui.Color) {
-	if len(refs) == 0 {
-		return
-	}
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Text(c, label).FontSize(12).TextColor(p.Text2)
-		ui.Row(c).Gap(6).Wrap().Children(func() {
-			for i, r := range refs {
-				a.appRefChip(c.Key(fmt.Sprint("ref", i)), p, r, tone)
-			}
-		})
-	})
-}
-
-func (a *App) appRefChip(c *ui.Context, p *palette, r appResourceRef, tone ui.Color) {
-	prefix := appRefPrefix[r.Kind]
-	if prefix == "" {
-		prefix = strings.ToLower(r.Kind) + "/"
-	}
-	b := ui.ButtonBase(c).Label(prefix+r.Name).Row().Padding(3, 8).Radius(4).Border(1, tone.Alpha(0.3)).
-		Background(tone.Alpha(cond[float32](false, 0, 0.1))).Cursor(ui.CursorPointer)
-	if b.Hovered() {
-		b.Background(tone.Alpha(0.2))
-	}
-	b.Children(func() {
-		ui.Text(c, prefix).FontSize(12).TextColor(tone.Alpha(0.7))
-		ui.Text(c, r.Name).FontSize(12).FontWeight(500).TextColor(tone)
-	})
-	if b.Clicked() {
-		a.openRef(r.Kind, r.Group, r.Namespace, r.Name)
-	}
-}
-
-func (a *App) appDependencies(c *ui.Context, p *palette, rel *appRelationships) {
-	groups := []struct {
-		label, detail string
-		refs          []appResourceRef
-		total         int
-		tone          ui.Color
-	}{
-		{"Configuration", "ConfigMaps and Secrets referenced by app workloads.", rel.ConfigRefs, rel.Configs, p.Warning},
-		{"Autoscaling", "Autoscalers controlling app workloads.", rel.ScalerRefs, rel.Scalers, p.Info},
-		{"Storage", "PersistentVolumeClaims mounted by app workloads.", rel.StorageRefs, rel.Storage, ui.RGB(0x22, 0xD3, 0xEE)},
-		{"Availability policy", "PodDisruptionBudgets protecting app workloads.", rel.PDBRefs, rel.PDBs, p.Success},
-		{"Network policy", "Network policies selecting app workloads.", rel.NetworkPolicyRefs, rel.NetworkPolicies, p.Text2},
-	}
-	if !slices.ContainsFunc(groups, func(g struct {
-		label, detail string
-		refs          []appResourceRef
-		total         int
-		tone          ui.Color
-	}) bool {
-		return len(g.refs) > 0
-	}) {
-		return
-	}
-	appPanel(c, p, "Dependencies", func() {
-		shown := 0
-		for _, g := range groups {
-			if len(g.refs) == 0 {
-				continue
-			}
-			ui.Column(c.Key("dep-"+g.label)).Gap(6).PaddingTop(cond[float32](shown > 0, 10, 0)).BorderWidth(cond[float32](shown > 0, 1, 0), 0, 0, 0).BorderColor(p.Border).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, g.label).FontSize(14).FontWeight(600).TextColor(p.Text).Grow(1)
-					appChip(c, p, plural(max(g.total, len(g.refs)), "resource", "resources"), p.Text2)
-				})
-				ui.Text(c, g.detail).FontSize(12).TextColor(p.Text2).Wrap()
-				ui.Row(c).Gap(6).Wrap().Children(func() {
-					for i, r := range g.refs {
-						a.appRefChip(c.Key(fmt.Sprint("ref", i)), p, r, g.tone)
-					}
-				})
-			})
-			shown++
-		}
-	})
-}
-
-func (a *App) appProvenance(c *ui.Context, p *palette, r *appRow) {
-	switch {
-	case r.SourceRef != nil:
-		s := r.SourceRef
-		appPanel(c, p, "Deployment source", func() {
-			ui.Text(c, strings.ToUpper(sourceObjectLabel(s))).FontSize(11).FontWeight(600).TextColor(p.Text3)
-			ui.Text(c, s.Namespace+"/"+s.Name).Font(fontMono).FontSize(14).FontWeight(500).TextColor(p.Text).SingleLine()
-			if st := r.SourceStatus; st != nil {
-				ui.Text(c, strings.Trim(st.Sync+" · "+st.Health, " ·")).FontSize(12).TextColor(p.Text2)
-			}
-			if s.Type == "helm" {
-				b := ui.ButtonBase(c.Key("open-source")).Label("Open Helm release").Row().Gap(6).AlignItems(ui.Center).AlignSelf(ui.Start).Cursor(ui.CursorPointer)
-				b.Children(func() {
-					ui.Icon(c, lucide.ExternalLink()).FontSize(14).TextColor(p.AccentText)
-					ui.Text(c, "Open Helm release").FontSize(14).FontWeight(500).TextColor(p.AccentText)
-				})
-				if b.Clicked() {
-					a.openHelmByName(s.Namespace, s.Name)
-				}
-			}
-		})
-	case r.SourceConflict:
-		appPanel(c, p, "Deployment source", func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, lucide.TriangleAlert()).FontSize(16).TextColor(p.Warning)
-				ui.Text(c, "Multiple deployment sources detected").FontSize(14).FontWeight(600).TextColor(p.Text)
-			})
-			ui.Text(c, "Workloads in this application do not share one deployment manager.").FontSize(14).TextColor(p.Text2).Wrap()
-		})
-	default:
-		appPanel(c, p, "Application identity", func() {
-			id := r.Identity
-			inferred := id != nil && id.Confidence == "medium"
-			title := "Grouped from Kubernetes ownership"
-			switch {
-			case id != nil && id.Source != "" && inferred:
-				title = "Inferred application boundary"
-			case id != nil && id.Source != "":
-				title = "Identified by " + appSourceLabel(id.Source)
-			case id == nil && r.Tier > 0:
-				title = "Grouped by " + appSourceLabels[appSourceOf(r.Tier)] + " metadata"
-			}
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if inferred {
-					ui.Icon(c, lucide.TriangleAlert()).FontSize(16).TextColor(p.Warning)
-				}
-				ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(p.Text).Wrap()
-			})
-			if inferred && id.Source != "" {
-				ui.Text(c, "Matched using "+appSourceLabel(id.Source)+".").FontSize(14).TextColor(p.Text2)
-			}
-			if id != nil && id.Evidence != "" {
-				ui.Text(c, id.Evidence).Font(fontMono).FontSize(12).TextColor(p.Text3).SingleLine().Tooltip(id.Evidence)
-			}
-		})
-	}
-}
-
-func sourceObjectLabel(s *appSourceRef) string {
-	switch {
-	case s.Type == "helm":
-		return "Helm release"
-	case s.Kind == "Application":
-		return "Argo CD Application"
-	case s.Kind == "HelmRelease":
-		return "Flux HelmRelease"
-	case s.Kind == "Kustomization":
-		return "Flux Kustomization"
-	}
-	return s.Kind
-}
-
-func appSourceLabel(source string) string {
-	switch source {
-	case "explicit":
-		return "the app.skyhook.io/app annotation"
-	case "argo-path":
-		return "its Argo CD source path"
-	case "argo-appset":
-		return "its ApplicationSet (env fan-out)"
-	case "flux-source":
-		return "its Flux source"
-	case "addon":
-		return "a shared add-on name + chart/image"
-	case "label":
-		return "the app.kubernetes.io/name label"
-	case "name-stem":
-		return "a shared workload name stem"
-	case "namespace":
-		return "its namespace name"
-	}
-	return source
-}
-
-func (a *App) appWorkloads(c *ui.Context, p *palette, r *appRow) {
-	widths := []float32{0, 110, 80, 110, 170, 150}
-	head := []string{"Workload", "Kind", "Class", "Status", "Runtime", "Version"}
-	cell := func(i int, body func()) {
-		el := ui.Row(c.Key(fmt.Sprint("c", i))).PaddingX(8).AlignItems(ui.Center).MinWidth(0)
-		if widths[i] == 0 {
-			el.Grow(1).Basis(0)
-		} else {
-			el.Width(widths[i]).Shrink(0)
-		}
-		el.Children(body)
-	}
-	ui.Row(c).PaddingY(6).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
-		for i, h := range head {
-			cell(i, func() {
-				ui.Text(c, strings.ToUpper(h)).FontSize(10).FontWeight(600).LetterSpacing(0.4).TextColor(p.Text3)
-			})
-		}
-	})
-	for i, w := range r.Workloads {
-		st, health := workloadStatus(w)
-		row := ui.Row(c.Key(fmt.Sprint("w", i))).PaddingY(10).AlignItems(ui.Center).BorderWidth(0, 0, cond[float32](i < len(r.Workloads)-1, 1, 0), 0).BorderColor(p.Border)
-		row.Children(func() {
-			cell(0, func() {
-				ui.Column(c).Gap(2).MinWidth(0).AlignItems(ui.Start).Children(func() {
-					b := ui.ButtonBase(c.Key("open")).Label(w.Name).Cursor(ui.CursorPointer)
-					b.Children(func() {
-						ui.Text(c, w.Name).FontSize(14).FontWeight(500).TextColor(cond(b.Hovered(), p.AccentText, p.Text)).SingleLine()
-					})
-					if b.Clicked() {
-						a.openRef(w.Kind, w.Group, w.Namespace, w.Name)
-					}
-					if w.Reason != "" && !(w.Reason == "Completed" && w.Kind != "Job") {
-						ui.Text(c, w.Reason).FontSize(12).TextColor(p.Text3).SingleLine()
-					}
-				})
-			})
-			cell(1, func() { ui.Text(c, w.Kind).FontSize(14).TextColor(p.Text2).SingleLine() })
-			cell(2, func() { ui.Text(c, appClassOf(w.WorkloadClass)).FontSize(14).TextColor(p.Text2) })
-			cell(3, func() { statusDotLabel(c, p, st, health) })
-			cell(4, func() { ui.Text(c, workloadRuntimeDetail(w)).FontSize(12).TextColor(p.Text2).Wrap() })
-			cell(5, func() {
-				ui.Text(c, orDefault(w.Version, orDefault(w.AppVersion, "-"))).Font(fontMono).FontSize(12).TextColor(p.Text2).SingleLine().Tooltip(w.Image)
-			})
-		})
-	}
-}
-
-func workloadStatus(w appWorkload) (string, string) {
-	if w.Rollout != nil && (w.Rollout.Active || w.Rollout.Phase == "stalled") {
-		lvl := "neutral"
-		switch w.Rollout.Phase {
-		case "stalled":
-			lvl = "unhealthy"
-		case "paused":
-			lvl = "degraded"
-		case "waiting":
-			lvl = cond(w.Rollout.Manual, "degraded", "neutral")
-		}
-		if h := appHealthOf(w.Health); h != "healthy" && h != "neutral" {
-			lvl = worstAppHealth(lvl, h)
-		}
-		return w.Rollout.Label, lvl
-	}
-	b := w.Batch
-	switch {
-	case b == nil:
-		h := appHealthOf(w.Health)
-		return appHealthLabels[h], h
-	case b.ActiveRuns > 0 || b.LatestRunPhase == "Running":
-		return "Running", "neutral"
-	case b.LatestRunPhase == "Failed" || b.LatestRunPhase == "Error":
-		return "Failed", "unhealthy"
-	case b.LatestRunPhase == "Succeeded":
-		return "Succeeded", "healthy"
-	case b.Suspended:
-		return "Suspended", "neutral"
-	}
-	return "Idle", "neutral"
-}
-
-func workloadRuntimeDetail(w appWorkload) string {
-	if w.Rollout != nil && (w.Rollout.Active || w.Rollout.Phase == "stalled") {
-		return orDefault(w.Rollout.Detail, fmt.Sprintf("%d/%d ready", w.Ready, w.Desired))
-	}
-	b := w.Batch
-	if b == nil {
-		return fmt.Sprintf("%d/%d ready", w.Ready, w.Desired)
-	}
-	if b.ActiveRuns > 0 {
-		return plural(b.ActiveRuns, "active run", "active runs")
-	}
-	if b.LatestRunName != "" {
-		s := b.LatestRunName
-		if t := batchTime(b); !t.IsZero() {
-			s += " · " + ago(t)
-		}
-		return s
-	}
-	if b.Schedule != "" {
-		return "Schedule " + b.Schedule
-	}
-	return "No retained runs"
-}
-
-// appTimeline is the application's change narrative from
-// /api/applications/history: the delivery anchors and the incidents.
-func (a *App) appTimeline(c *ui.Context, tk *theme.Tokens, r *appRow) {
-	v := a.apps
-	p := a.pal()
-	h := v.history
-	ui.Column(c).Gap(16).Children(func() {
-		ui.Row(c.Key("timeline-link")).Justify(ui.End).Children(func() {
-			b := ui.ButtonBase(c.Key("open")).Label("Open full Timeline").Row().Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-			b.Children(func() {
-				t := ui.Text(c, "Open full Timeline").FontSize(12).FontWeight(500).TextColor(p.AccentText)
-				if b.Hovered() {
-					t.Underline()
-				}
-				ui.Icon(c, lucide.ExternalLink()).FontSize(14).TextColor(p.AccentText)
-			})
-			if b.Clicked() {
-				a.openAppOnTimeline(r)
-			}
-		})
-		if v.historyErr != nil {
-			feedback.Alert(c, "Could not read this application's history", feedback.AlertProps{Type: feedback.Error, Description: v.historyErr.Error(), Selectable: true})
-		}
-		if h == nil || v.historyFor != r.Key {
-			if v.historyErr == nil {
-				ui.Box(c).Height(160).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
-			}
-			return
-		}
-		if len(h.PartialSources) > 0 {
-			feedback.Alert(c, "Delivery records could not be read in full", feedback.AlertProps{Type: feedback.Warning, Variant: feedback.Outlined, Description: strings.Join(h.PartialSources, "\n")})
-		}
-		if s := h.Summary; s != nil && s.Title != "" {
-			appPanel(c, p, "", func() {
-				ui.Text(c, s.Title).FontSize(14).FontWeight(600).TextColor(p.Text)
-				if s.Detail != "" {
-					ui.Text(c, s.Detail).FontSize(14).TextColor(p.Text2).Wrap()
-				}
-				if t, err := time.Parse(time.RFC3339, s.Timestamp); err == nil {
-					ui.Text(c, ago(t)).FontSize(12).TextColor(p.Text3)
-				}
-			})
-		}
-		if len(h.Anchors) == 0 && len(h.Incidents) == 0 {
-			ui.Column(c).Padding(32).Gap(6).AlignItems(ui.Center).Radius(8).Border(1, p.Border).Background(p.Surface).Children(func() {
-				ui.Text(c, "No recorded changes or incidents").FontSize(14).FontWeight(500).TextColor(p.Text)
-				ui.Text(c, "Radar keeps what it observed since it started; nothing changed for this application in that time.").FontSize(12).TextColor(p.Text2)
-			})
-			return
-		}
-		if len(h.Anchors) > 0 {
-			appPanel(c, p, "Deliveries", func() {
-				for i, an := range h.Anchors {
-					ui.Row(c.Key(fmt.Sprint("an", i))).Gap(12).PaddingY(6).AlignItems(ui.Start).Children(func() {
-						ui.Icon(c, cond(an.Type == "helm", lucide.Package(), lucide.GitBranch())).FontSize(16).TextColor(p.Text2)
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, an.Title).FontSize(14).FontWeight(500).TextColor(p.Text)
-								if an.Status != "" {
-									appChip(c, p, an.Status, cond(strings.Contains(strings.ToLower(an.Status), "fail"), p.Error, p.Text2))
-								}
-								if an.Revision != "" {
-									ui.Text(c, an.Revision).Font(fontMono).FontSize(12).TextColor(p.Text3)
-								}
-							})
-							if an.Message != "" {
-								ui.Text(c, an.Message).FontSize(12).TextColor(p.Text2).Wrap()
-							}
-							if an.InitiatedBy != "" {
-								ui.Text(c, "by "+an.InitiatedBy).FontSize(12).TextColor(p.Text3)
-							}
-						})
-						if t, err := time.Parse(time.RFC3339, an.Timestamp); err == nil {
-							ui.Text(c, ago(t)).FontSize(12).TextColor(p.Text3).Shrink(0).Tooltip(t.Local().Format("2006-01-02 15:04:05"))
-						}
-					})
-				}
-			})
-		}
-		if len(h.Incidents) > 0 {
-			appPanel(c, p, "Incidents", func() {
-				for i, in := range h.Incidents {
-					tone := cond(in.Severity == "critical" || in.Severity == "error", p.Error, p.Warning)
-					ui.Row(c.Key(fmt.Sprint("in", i))).Gap(12).PaddingY(6).AlignItems(ui.Start).Children(func() {
-						ui.Icon(c, lucide.TriangleAlert()).FontSize(16).TextColor(tone)
-						ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, in.Title).FontSize(14).FontWeight(500).TextColor(p.Text)
-								ui.Text(c, in.Object).Font(fontMono).FontSize(12).TextColor(p.Text2)
-								if in.Count > 1 {
-									ui.Text(c, fmt.Sprintf("×%d", in.Count)).FontSize(12).TextColor(p.Text3)
-								}
-							})
-							if in.Message != "" {
-								ui.Text(c, in.Message).FontSize(12).TextColor(p.Text2).Wrap()
-							}
-						})
-						if t, err := time.Parse(time.RFC3339, in.LastSeen); err == nil {
-							ui.Text(c, ago(t)).FontSize(12).TextColor(p.Text3).Shrink(0)
-						}
-					})
-				}
-			})
-		}
 	})
 }

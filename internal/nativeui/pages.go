@@ -32,7 +32,7 @@ var pageItems = []pageItem{
 	{pageTopology, "Topology", lucide.Network},
 	{pageTimeline, "Timeline", lucide.ChartGantt},
 	{pageHelm, "Helm", lucide.Ship},
-	{pageAudit, "Audit", lucide.ShieldCheck},
+	{pageAudit, "Best practices", lucide.ShieldCheck},
 	{pageUpgrade, "Upgrade impact", lucide.CircleArrowUp},
 	{pageVulns, "Vulnerabilities", lucide.ShieldAlert},
 	{pageCapacity, "Capacity", lucide.Gauge},

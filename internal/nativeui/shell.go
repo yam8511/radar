@@ -396,6 +396,10 @@ func (a *App) underlineTabs(c *ui.Context, tabs []tabLink) {
 				ui.Box(c).Height(2).Radius(1).Background(bar)
 			})
 			if b.Clicked() && !current {
+				if t.page == pageUpgrade {
+					// The target is the Upgrade tab's own: the other tabs drop it.
+					a.upgrade.target = ""
+				}
 				a.setKind(t.page)
 			}
 		}

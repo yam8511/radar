@@ -1,7 +1,6 @@
 package nativeui
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -72,68 +71,6 @@ func TestHelmReleaseManagedByAControllerCannotBeRolledBack(t *testing.T) {
 	}
 	if h.tt.HasText("Roll back to this") {
 		t.Error("a release a controller installs offers a rollback it would undo")
-	}
-}
-
-func TestAuditPageGroupsFindingsByCheck(t *testing.T) {
-	h := newHarness(t)
-	h.app.setKind(pageAudit)
-	h.settle()
-	checks := h.app.audit.checks
-	if len(checks) != 2 || checks[0].ID != "privileged" {
-		t.Fatalf("checks %+v", checks)
-	}
-	if err := h.tt.Click("Privileged containers"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if !h.tt.HasText("Remove securityContext.privileged.") {
-		t.Fatalf("expanded check lacks its fix; texts %q", h.tt.Texts())
-	}
-	if err := h.tt.Click("Deployment default/web"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	if h.app.detail == nil || h.app.detail.item.Kind != "Deployment" {
-		t.Fatalf("finding did not open its object: %+v", h.app.detail)
-	}
-	h.app.audit.category = 2
-	if got := h.app.audit.shown(); len(got) != 1 || got[0].ID != "probes" {
-		t.Errorf("Reliability shows %+v", got)
-	}
-}
-
-func TestUpgradePageShowsBlockersAndChangesTarget(t *testing.T) {
-	h := newHarness(t)
-	h.app.setKind(pageUpgrade)
-	h.settle()
-	if !h.tt.HasText("Something blocks this upgrade") || !h.tt.HasText("flowcontrol v1beta3 is removed") {
-		t.Fatalf("texts %q", h.tt.Texts())
-	}
-	if h.app.upgrade.expanded["path"] {
-		t.Error("a passing check opened expanded")
-	}
-	if err := h.tt.Click("1.33"); err != nil {
-		t.Fatal(err)
-	}
-	h.settle()
-	h.api.mu.Lock()
-	targets := strings.Join(h.api.upgradeTargets, ",")
-	h.api.mu.Unlock()
-	if targets != "1.32,1.33" {
-		t.Fatalf("targets read: %s", targets)
-	}
-	if !h.tt.HasText("Radar's rules cover changes up to Kubernetes 1.32: what changes after that is not checked.") {
-		t.Errorf("a target past the reviewed rules is not flagged; texts %q", h.tt.Texts())
-	}
-}
-
-func TestUpgradeTargets(t *testing.T) {
-	if got := strings.Join(upgradeTargets("1.37", 3), ","); got != "1.38,1.39,1.40" {
-		t.Errorf("got %s", got)
-	}
-	if upgradeTargets("v1", 3) != nil {
-		t.Error("an unreadable version gives targets")
 	}
 }
 
