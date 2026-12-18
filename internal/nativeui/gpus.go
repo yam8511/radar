@@ -229,6 +229,8 @@ type gpusView struct {
 	rowMenu           map[string]bool
 	rowTargets        map[string]*gpuRowTarget
 	actionErr         string
+
+	hami *hamiClusterState
 }
 
 func newGPUsView() *gpusView {

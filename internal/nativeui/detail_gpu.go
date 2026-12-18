@@ -28,6 +28,9 @@ type nodeGPU struct {
 	telAt time.Time
 	adv   loaded[prometheus.GPUAdvisoryResponse]
 	advAt time.Time
+	// hami is HAMi's vGPU monitor on this node (hami.go).
+	hami   loaded[hamiRead]
+	hamiAt time.Time
 }
 
 var gpuSharingLabels = map[string]string{
@@ -246,6 +249,15 @@ func (a *App) nodeGPUSection(c *ui.Context, d *detailState) {
 				v.telAt = time.Now()
 			}
 		})
+		if !(v.tel.ok && v.tel.data.Status == prometheus.GPUTelemetryPrometheusUnavailable) {
+			pollRead(a, v.due, "hami", &v.hami, nodeGPUEvery, func(ctx context.Context) (hamiRead, error) {
+				return a.client.readNodeHAMi(ctx, name)
+			}, func() {
+				if v.hami.err == nil {
+					v.hamiAt = time.Now()
+				}
+			})
+		}
 		if advisoryOn && v.tel.ok && v.tel.data.Status == prometheus.GPUTelemetryAvailable {
 			pollRead(a, v.due, "advisory", &v.adv, nodeGPUAdvisoryEvery, func(ctx context.Context) (prometheus.GPUAdvisoryResponse, error) {
 				var out prometheus.GPUAdvisoryResponse
@@ -295,6 +307,7 @@ func (a *App) nodeGPUBody(c *ui.Context, p *palette, v *nodeGPU, advisoryOn, sho
 		default:
 			nodeGPUNotice(c, p, orDefault(gpuStateNotice[r.Status], "GPU activity state unknown"), r.Reason)
 		}
+		a.nodeHAMi(c, p, v, nil)
 		gpuSourceLine(c, p)
 		return
 	}
@@ -314,11 +327,16 @@ func (a *App) nodeGPUBody(c *ui.Context, p *palette, v *nodeGPU, advisoryOn, sho
 			}
 		}
 	}
+	var hami *hamiRead
+	if v.hami.ok && !v.hami.data.Truncated {
+		hami = &v.hami.data
+	}
 	for i, g := range gpuAged(&v.tel.data, v.telAt, now) {
 		ui.Column(c.Key(fmt.Sprint("gpu", i, g.Node, g.UUID, g.GPU, g.MIGInstanceID))).Gap(6).Padding(10, 12).Radius(8).Border(1, p.Border).Background(p.Elevated).MinWidth(0).Children(func() {
-			a.nodeGPUDevice(c, p, &g, adv, showReasons)
+			a.nodeGPUDevice(c, p, &g, adv, showReasons, hamiDeviceFor(hami, &g))
 		})
 	}
+	a.nodeHAMi(c, p, v, gpuAged(&v.tel.data, v.telAt, now))
 	gpuSourceLine(c, p)
 }
 
@@ -327,7 +345,7 @@ func gpuPodUIDHint(c *ui.Context, p *palette) {
 		"DCGM Exporter adds each Pod's UID to its readings only when started with --kubernetes-enable-pod-uid (or DCGM_EXPORTER_KUBERNETES_ENABLE_POD_UID=true; with the NVIDIA GPU Operator, set it under dcgmExporter.env). It is off by default. Turn it on, and the advisory can judge a Pod after 24 hours of readings.")
 }
 
-func (a *App) nodeGPUDevice(c *ui.Context, p *palette, g *prometheus.GPUDeviceTelemetry, adv *prometheus.GPUAdvisoryResponse, showReasons bool) {
+func (a *App) nodeGPUDevice(c *ui.Context, p *palette, g *prometheus.GPUDeviceTelemetry, adv *prometheus.GPUAdvisoryResponse, showReasons bool, h *hamiDevice) {
 	decision := gpuAdvisoryFor(adv, g)
 	ui.Row(c.Key("head")).Gap(6).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
 		ui.Text(c, gpuDeviceName(g)).FontSize(12).Bold().TextColor(p.Text)
@@ -358,33 +376,8 @@ func (a *App) nodeGPUDevice(c *ui.Context, p *palette, g *prometheus.GPUDeviceTe
 	if decision != nil {
 		a.nodeGPUAdvice(c.Key("advice"), p, decision, adv, showReasons)
 	}
-	ui.Row(c.Key("readings")).Gap(8).MinWidth(0).Children(func() {
-		reading := func(key, label string, value func()) {
-			ui.Column(c.Key(key)).Gap(2).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				ui.Text(c, label).FontSize(11).TextColor(p.Text3)
-				ui.Row(c).Gap(4).Wrap().AlignItems(ui.Baseline).MinWidth(0).Children(value)
-			})
-		}
-		ink := cond(g.Fresh, p.Text, p.Text3)
-		reading("compute", "Compute", func() {
-			if g.ComputePercent == nil {
-				ui.Text(c, "not reported").FontSize(12).TextColor(p.Text3).Tooltip("No compute reading was reported")
-				return
-			}
-			ui.Text(c, fmt.Sprintf("%.0f%%", math.Round(*g.ComputePercent))).FontSize(12).Bold().TextColor(ink)
-			ui.Text(c, gpuComputeLabel(string(g.ComputeMetricFamily))).FontSize(11).TextColor(p.Text3)
-		})
-		reading("vram", "VRAM", func() {
-			if g.FBUsedBytes == nil {
-				ui.Text(c, "not reported").FontSize(12).TextColor(p.Text3)
-				return
-			}
-			ui.Text(c, bytesOf(float64(*g.FBUsedBytes))).FontSize(12).Bold().TextColor(ink)
-			if g.FBTotalBytes != nil {
-				ui.Text(c, "/ "+bytesOf(float64(*g.FBTotalBytes))).FontSize(12).TextColor(p.Text3)
-			}
-		})
-	})
+	gpuReadings(c, p, mergeGPUReading(g, h), cond(g.Fresh, p.Text, p.Text3), gpuComputeLabel(string(g.ComputeMetricFamily)))
+	hamiExtras(c, p, h)
 }
 
 func (a *App) nodeGPUAdvice(c *ui.Context, p *palette, d *prometheus.GPUAdvisoryDevice, adv *prometheus.GPUAdvisoryResponse, showReasons bool) {

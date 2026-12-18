@@ -268,6 +268,7 @@ func (a *App) gpuOverviewTab(c *ui.Context, tk *theme.Tokens) {
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.gpuAttentionCard(c, ws) })
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { a.gpuHoldersCard(c, ws) })
 	})
+	a.gpuHAMiCard(c, ws)
 }
 
 // gpuPendingDemand is the pending-demand badge, or nil when there is none

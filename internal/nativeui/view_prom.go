@@ -68,6 +68,7 @@ func (a *App) metricsTab(c *ui.Context, _ *theme.Tokens, p *palette, d *detailSt
 		}
 		a.restartLane(c.Key("restarts"), p, d, v)
 		a.gpuStrip(c.Key("gpu"), p, d, v)
+		a.hamiWorkloadPanel(c.Key("hami"), p, d)
 		if d.item.Kind == "Node" && !d.item.CRD {
 			a.subPoolNodeCharts(c.Key("substrate"), p, d)
 		}
