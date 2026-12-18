@@ -1,6 +1,8 @@
 package nativeui
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 )
@@ -139,4 +141,94 @@ func (a *App) appCarryScope(from *appWorkload, target *appRow, tokens map[string
 // appEmbeddedPage is the workload's own page inside the application.
 func (a *App) appEmbeddedPage(c *ui.Context, tk *theme.Tokens) {
 	ui.Column(c.Key("app-workload")).Grow(1).Basis(0).MinHeight(0).Children(func() { a.objectPage(c, tk) })
+}
+
+// tabAppDeploys is the application's Deploys inside the page of a
+// single-workload application's workload, the extra tab the web UI's
+// ApplicationDetail hands its host's WorkloadView.
+const tabAppDeploys = "app-deploys"
+
+// appSingleScope is the open single-workload application whose workload the
+// object d is, shown inside the application.
+func (a *App) appSingleScope(d *detailState) *appRow {
+	v := a.apps
+	if d == nil || v == nil || a.page != pageApplications || v.open == "" || v.scope == "" {
+		return nil
+	}
+	if appScopeKey(d.item.Kind, d.item.Group, d.namespace, d.name) != v.scope {
+		return nil
+	}
+	r := v.openRow()
+	if r == nil || len(r.Workloads) != 1 || appWorkloadScopeKey(r.Workloads[0]) != v.scope {
+		return nil
+	}
+	return r
+}
+
+// appDeploysOffered is whether the application offers Deploys: it has a
+// delivery source and recorded deliveries, or Deploys is already open.
+func (a *App) appDeploysOffered(r *appRow, open bool) bool {
+	return a.appDeliverySource(r) != nil && (len(appDeliveryRecords(a.appReadableHistory(r))) > 0 || open)
+}
+
+// appExtraTabs are the application's tabs on its workload's page.
+func (a *App) appExtraTabs(d *detailState) []string {
+	if r := a.appSingleScope(d); r != nil && a.appDeploysOffered(r, d.tab == tabAppDeploys) {
+		return []string{tabAppDeploys}
+	}
+	return nil
+}
+
+// enterAppDeploys reads what Deploys interleaves: the deliveries and the
+// running-code changes among the application's events.
+func (a *App) enterAppDeploys() {
+	r := a.appSingleScope(a.detail)
+	if r == nil {
+		return
+	}
+	a.loadAppHistory()
+	a.loadAppTopology(r)
+	a.loadAppEvents(r)
+}
+
+func (a *App) appDeploysTab(c *ui.Context, p *palette, d *detailState) {
+	r := a.appSingleScope(d)
+	if r == nil {
+		return
+	}
+	ui.Scroll(c.Key("app-deploys")).Grow(1).Basis(0).MinHeight(0).Children(func() {
+		ui.Box(c).Padding(16).Children(func() { a.appDeploysView(c, p, r) })
+	})
+}
+
+// appOverviewLead leads a single-workload application's workload Overview
+// with the Environments panel a multi-workload application shows on its own.
+func (a *App) appOverviewLead(c *ui.Context, d *detailState) {
+	r := a.appSingleScope(d)
+	if r == nil || !d.full {
+		return
+	}
+	v := a.apps
+	insts := appIdentityInstances(r, v.data.Applications)
+	if len(insts) < 2 || len(v.code.envs) < 2 {
+		return
+	}
+	a.appEnvironmentsPanel(c.Key("app-envs"), a.pal(), v.code.envs, r.Key, appGroupEnvTokens(insts), v.code.notCompared)
+}
+
+// appTimelineDeploysLink is the Timeline's way to the application's deploys.
+func (a *App) appTimelineDeploysLink(c *ui.Context, p *palette, d *detailState) {
+	if !slices.Contains(a.appExtraTabs(d), tabAppDeploys) {
+		return
+	}
+	b := ui.ButtonBase(c.Key("app-deploys-link")).Label("View application deploys").Shrink(0).Cursor(ui.CursorPointer)
+	b.Children(func() {
+		t := ui.Text(c, "View application deploys").FontSize(12).TextColor(p.AccentText).SingleLine()
+		if b.Hovered() {
+			t.Underline()
+		}
+	})
+	if b.Clicked() {
+		a.setTab(tabAppDeploys)
+	}
 }

@@ -29,6 +29,7 @@ type shellState struct {
 	counts            map[string]int
 	countsUnavailable map[string]bool
 	countsForbidden   map[string]bool
+	countsReasons     map[string]string
 	countsCoverage    map[string]resourceapi.Coverage
 	favoritesOpen     bool
 	integrationsOpen  map[string]bool

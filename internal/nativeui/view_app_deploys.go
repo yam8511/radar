@@ -281,7 +281,7 @@ func (a *App) appTopologyView(c *ui.Context, p *palette, r *appRow) {
 		// the last one.
 		v.hintWas, v.hoverWas, v.hint, v.hover = v.hint, v.hover, "", ""
 		a.topoCanvas(c, tv, p)
-		a.appTopoLegend(c, p, appSortedWorkloads(r))
+		a.appTopoLegend(c, p, r, appSortedWorkloads(r))
 		if v.hint != v.hintWas || v.hover != v.hoverWas {
 			c.Invalidate()
 		}

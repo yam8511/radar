@@ -418,7 +418,7 @@ func (a *App) leaveCluster() {
 	a.listGen++
 	a.loading = false
 	a.shell.counts, a.shell.countsUnavailable = nil, nil
-	a.shell.countsForbidden, a.shell.countsCoverage = nil, nil
+	a.shell.countsForbidden, a.shell.countsCoverage, a.shell.countsReasons = nil, nil, nil
 	a.caps = nil
 	a.gpuDiscovered = false
 	a.namespaces = nil

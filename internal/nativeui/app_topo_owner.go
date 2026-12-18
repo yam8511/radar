@@ -215,7 +215,7 @@ func (a *App) appTopoOpen(tv *topoView, n TopoNode) bool {
 
 // appTopoLegend is TopologyWorkloadLegend: the workloads in their colours,
 // focused on hover and opened on click.
-func (a *App) appTopoLegend(c *ui.Context, p *palette, ws []appWorkload) {
+func (a *App) appTopoLegend(c *ui.Context, p *palette, r *appRow, ws []appWorkload) {
 	v := a.apps
 	shared := false
 	for _, st := range v.owners {
@@ -274,6 +274,9 @@ func (a *App) appTopoLegend(c *ui.Context, p *palette, ws []appWorkload) {
 				}
 			})
 		})
+		if d, ok := a.appSourceDiffOf(r); ok {
+			a.appSourceDiffSection(c, p, r.SourceRef, d)
+		}
 	})
 }
 

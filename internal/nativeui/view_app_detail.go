@@ -500,7 +500,7 @@ type appView struct{ id, label string }
 func (a *App) appViews(c *ui.Context, tk *theme.Tokens, p *palette, r *appRow, e appEntry) {
 	v := a.apps
 	views := []appView{{"overview", "Overview"}}
-	if a.appDeliverySource(r) != nil && (len(appDeliveryRecords(a.appReadableHistory(r))) > 0 || v.tab == "deploys") {
+	if a.appDeploysOffered(r, v.tab == "deploys") {
 		views = append(views, appView{"deploys", "Deploys"})
 	}
 	views = append(views, appView{"topology", "Topology"}, appView{"timeline", "Timeline"})

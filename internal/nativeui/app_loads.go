@@ -91,6 +91,7 @@ func (a *App) refreshOpenApplication() {
 	switch v.tab {
 	case "topology":
 		a.loadAppTopology(r)
+		a.loadAppInventory(r)
 	case "timeline", "deploys":
 		a.loadAppTopology(r)
 		a.loadAppEvents(r)
@@ -103,6 +104,7 @@ func (a *App) selectAppTab(r *appRow, tab string) {
 	switch tab {
 	case "topology":
 		a.loadAppTopology(r)
+		a.loadAppInventory(r)
 	case "timeline", "deploys":
 		a.loadAppHistory()
 		a.loadAppTopology(r)

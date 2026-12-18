@@ -210,7 +210,7 @@ func (a *App) miniGrid(c *ui.Context, p *palette, g *Grid) {
 						default:
 							ui.Text(c, cell).Selectable().FontSize(12).Wrap().MinWidth(0).TextColor(p.Text)
 							if g.Copy[at] {
-								copyValue(c, cell)
+								copyValue(c, cell, g.CopyBrief)
 							}
 						}
 					})

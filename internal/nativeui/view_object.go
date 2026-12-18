@@ -88,6 +88,8 @@ func (a *App) objectTab(c *ui.Context, tk *theme.Tokens, p *palette, d *detailSt
 			return
 		}
 		a.overviewTab(c, tk, d)
+	case tabAppDeploys:
+		a.appDeploysTab(c, p, d)
 	case tabPoolWorkers:
 		a.subPoolWorkersTab(c, p, d)
 	case tabCRDSchema:
@@ -216,6 +218,8 @@ func (a *App) objectTabLabel(d *detailState, id string) string {
 			return countLabel("Timeline", true, len(d.history.tv.ring))
 		}
 		return "Timeline"
+	case tabAppDeploys:
+		return "Deploys"
 	case tabPoolWorkers:
 		return "Workers"
 	case tabCRDSchema:
@@ -322,6 +326,7 @@ func (a *App) objectTimeline(c *ui.Context, p *palette, d *detailState) {
 				scope = "This " + d.item.Kind + ", its recorded children and attached resources."
 			}
 			ui.Text(c, scope).FontSize(12).TextColor(p.Text3).Grow(1).MinWidth(0)
+			a.appTimelineDeploysLink(c, p, d)
 			if h.before > 0 {
 				ui.Text(c, "Older history exists.").FontSize(12).TextColor(p.Text3)
 				if a.settingsButton(c.Key("older"), cond(h.paging, "Loading…", "Load older"), setSecondary, h.paging) {

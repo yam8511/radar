@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/field"
@@ -198,6 +199,7 @@ type crdSchemaBrowser struct {
 	groups                    map[string]bool // parent rule groups opened or closed
 	more                      map[string]bool
 	copied                    string
+	copiedAt                  time.Time
 
 	indexFor string
 	index    []*crdNode
@@ -362,6 +364,58 @@ func (a *App) crdOutlineRows(c *ui.Context, p *palette, s *crdSchemaBrowser, nod
 	crdMore(c, p, s, "outline:"+under, len(nodes))
 }
 
+// crdPiece is a part of a field's path as a search hit shows it, with the
+// query's match in it (from == to for none).
+type crdPiece struct {
+	text     string
+	from, to int
+}
+
+// crdPathPieces splits a hit into its muted parent path and its own name,
+// and marks the query's match across that boundary, as the web's
+// SchemaPathText does. A hit only the loose match found has nothing marked.
+func crdPathPieces(n *crdNode, query string) (parent, leaf crdPiece) {
+	parent, leaf = crdPiece{text: n.parentPath + "."}, crdPiece{text: n.name}
+	term := strings.ToLower(strings.TrimSpace(query))
+	lower := strings.ToLower(n.path)
+	if term == "" || len(lower) != len(n.path) {
+		return parent, leaf
+	}
+	at := strings.Index(lower, term)
+	if at < 0 {
+		return parent, leaf
+	}
+	mark := func(piece *crdPiece, start, end int) {
+		from, to := max(at, start), min(at+len(term), end)
+		if from < to {
+			piece.from, piece.to = from-start, to-start
+		}
+	}
+	cut := len(n.parentPath)
+	if plain := strings.HasSuffix(n.path, n.name) && len(n.path) == cut+len(n.name)+cond(cut > 0, 1, 0); plain {
+		mark(&parent, 0, min(cut+1, len(n.path)))
+		mark(&leaf, len(n.path)-len(n.name), len(n.path))
+		return parent, leaf
+	}
+	// A quoted name shows bare: mark the query within it.
+	mark(&parent, 0, cut)
+	if i := strings.Index(strings.ToLower(n.name), term); i >= 0 && len(strings.ToLower(n.name)) == len(n.name) {
+		leaf.from, leaf.to = i, i+len(term)
+	}
+	return parent, leaf
+}
+
+func crdMarked(c *ui.Context, p *palette, piece crdPiece, size float32, color ui.Color) ui.Element {
+	if piece.from >= piece.to {
+		return ui.Text(c, piece.text).Font(fontMono).FontSize(size).TextColor(color).Wrap().MinWidth(0)
+	}
+	return ui.RichText(c,
+		ui.Span{Text: piece.text[:piece.from]},
+		ui.Span{Text: piece.text[piece.from:piece.to], Color: p.Text, Background: p.Accent.Alpha(0.18), Radius: 2},
+		ui.Span{Text: piece.text[piece.to:]},
+	).Font(fontMono).FontSize(size).TextColor(color).Wrap().MinWidth(0)
+}
+
 func crdRequired(c *ui.Context, p *palette) {
 	ui.Text(c, "REQUIRED").FontSize(11).Bold().TextColor(p.Text2)
 }
@@ -395,11 +449,12 @@ func (a *App) crdOutlineRow(c *ui.Context, p *palette, s *crdSchemaBrowser, n *c
 			}
 			pick := ui.ButtonBase(c.Key("pick")).Column().Cursor(ui.CursorPointer).Label(n.path).Padding(5, 8, 5, 0).Grow(1).Basis(0).MinWidth(0).Justify(ui.Start).AlignItems(ui.Start)
 			pick.Children(func() {
+				parent, leaf := crdPathPieces(n, cond(searching, s.filter, ""))
 				if searching && n.parentPath != "" {
-					ui.Text(c, n.parentPath+".").Font(fontMono).FontSize(11).TextColor(p.Text3).Wrap().MinWidth(0)
+					crdMarked(c, p, parent, 11, p.Text3)
 				}
 				ui.Row(c).Gap(8).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
-					ui.Text(c, n.name).Font(fontMono).FontSize(13).TextColor(p.Text).Wrap().MinWidth(0)
+					crdMarked(c, p, leaf, 13, p.Text)
 					small(c, coreTypeLabel(n.schema), p.Text3)
 					if n.required {
 						crdRequired(c, p)
@@ -448,7 +503,7 @@ func (a *App) crdChildFields(c *ui.Context, p *palette, s *crdSchemaBrowser, nod
 func (a *App) crdFieldDetail(c *ui.Context, p *palette, s *crdSchemaBrowser, n *crdNode, root map[string]any) {
 	ui.Row(c.Key("head")).Gap(8).AlignItems(ui.Start).MinWidth(0).Children(func() {
 		ui.Text(c, n.path).Font(fontMono).FontSize(14).TextColor(p.Text).Wrap().Selectable().Grow(1).Basis(0).MinWidth(0)
-		copied := s.copied == n.path
+		copied := s.copied == n.path && copiedLeft(c, s.copiedAt, copiedBrief)
 		b := ui.ButtonBase(c.Key("copy")).Row().Gap(4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label("Copy field path").Shrink(0)
 		b.Children(func() {
 			ui.Icon(c, cond(copied, lucide.Check(), lucide.Copy())).FontSize(12).TextColor(p.Text2)
@@ -456,7 +511,7 @@ func (a *App) crdFieldDetail(c *ui.Context, p *palette, s *crdSchemaBrowser, n *
 		})
 		if b.Clicked() {
 			c.WriteClipboard(n.path)
-			s.copied = n.path
+			s.copied, s.copiedAt = n.path, c.Now()
 		}
 	})
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

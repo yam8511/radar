@@ -31,6 +31,9 @@ type Grid struct {
 	Badges map[[2]int]Tone
 	// Copy marks the cells that get a Copy value button.
 	Copy map[[2]int]bool
+	// CopyBrief says Copied for 1.5 s rather than 2, as the web's ConfigMap
+	// values do.
+	CopyBrief bool
 }
 
 // Card is one entry of a list whose entries have facts of their own.

@@ -25,7 +25,7 @@ func coreConfigMapSections(obj map[string]any, now time.Time) []Section {
 	if dig(obj, "immutable") == true {
 		out = append(out, alertSection(ToneDegraded, "Immutable ConfigMap", ""))
 	}
-	s := Section{Title: fmt.Sprintf("Data (%d keys)", len(data)+len(binary)), Grid: &Grid{Columns: []string{"Key", "Value"}}}
+	s := Section{Title: fmt.Sprintf("Data (%d keys)", len(data)+len(binary)), Grid: &Grid{Columns: []string{"Key", "Value"}, CopyBrief: true}}
 	for _, k := range sortedStrings(data) {
 		v := data[k]
 		if !strings.Contains(v, "\n") && len([]rune(v)) <= 120 {

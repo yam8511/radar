@@ -60,6 +60,8 @@ func (a *App) enterTab() {
 			d.logs = newLogView(d.item.Kind, d.namespace, d.name)
 			a.startLogs(d.logs)
 		}
+	case tabAppDeploys:
+		a.enterAppDeploys()
 	case tabPorts:
 		a.loadPorts()
 	case tabAccess:

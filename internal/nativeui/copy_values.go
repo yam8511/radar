@@ -11,11 +11,17 @@ func copyCell(g *Grid, row, col int) {
 	g.Copy[[2]int{row, col}] = true
 }
 
-func copyValue(c *ui.Context, text string) {
+func copyValue(c *ui.Context, text string, brief bool) {
 	if text == "" {
 		return
 	}
-	ui.Box(c.Key("copy")).Shrink(0).Children(func() { setCopy(c, text, "Copy value") })
+	ui.Box(c.Key("copy")).Shrink(0).Children(func() {
+		if brief {
+			setCopyBrief(c, text, "Copy value")
+		} else {
+			setCopy(c, text, "Copy value")
+		}
+	})
 }
 
 // copyHeader is the strip above a read-only text view that holds its Copy

@@ -506,7 +506,7 @@ func (a *App) commandBlock(c *ui.Context, p *palette, d *detailState, path, comm
 	ui.Column(c).Gap(4).MinWidth(0).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c, "Command").FontSize(12).TextColor(p.Text3).Grow(1)
-			setCopy(c.Key("copy"), command, "Copy command")
+			setCopyBrief(c.Key("copy"), command, "Copy command")
 		})
 		ui.Column(c).Padding(6, 8).Radius(4).Background(p.Well).MinWidth(0).Children(func() {
 			ui.Text(c, shown).Font(fontMono).FontSize(12).TextColor(p.Text).Wrap().Selectable()

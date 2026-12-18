@@ -96,3 +96,20 @@ func TestTrafficFilters(t *testing.T) {
 		t.Errorf("edgeLabel = %q", got)
 	}
 }
+
+func TestTrafficHotThresholdMatchesTheWeb(t *testing.T) {
+	for _, tc := range []struct {
+		vols []float64
+		want float64
+	}{
+		{nil, 0},
+		{[]float64{3}, 3},
+		{[]float64{1, 9, 4}, 9},
+		{[]float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 10},
+		{[]float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}, 19},
+	} {
+		if got := trafficHotThreshold(tc.vols); got != tc.want {
+			t.Errorf("%v: got %v, want %v", tc.vols, got, tc.want)
+		}
+	}
+}

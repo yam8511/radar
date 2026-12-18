@@ -163,24 +163,30 @@ func (a *App) pgOpMenu(c *ui.Context, p *palette, id, label string, alignStart b
 		open = !open
 	}
 	if open {
-		ui.PopoverBase(c.Key("panel"), b, &open, func(panel ui.Element) {
+		chosen := false
+		panel := ui.PopoverBase(c.Key("panel"), b, &open, func(panel ui.Element) {
 			if alignStart {
 				panel.AttachTo(b, ui.AnchorBottomLeft, ui.AnchorTopLeft)
 			} else {
 				panel.AttachTo(b, ui.AnchorBottomRight, ui.AnchorTopRight)
 			}
-			popupPanel(panel, p, 320, label).Padding(4).Children(func() {
-				for _, it := range items {
+			// As the web's menu: the arrows move among every item, a blocked
+			// one included, so its reason is read; Enter on it does nothing.
+			popupPanel(panel, p, 320, label).Padding(4).FocusGroup(ui.Vertical).Children(func() {
+				for i, it := range items {
 					if it.divider {
 						ui.Box(c.Key("div:"+it.key)).Height(1).Margin(4, 0).Background(p.Border)
 					}
 					blocked := it.reason != ""
-					row := ui.ButtonBase(c.Key(it.key)).Label(it.label).Column().Gap(2).Padding(6, 10).Radius(6).AlignItems(ui.Start).MinWidth(0)
+					row := ui.ButtonBase(c.Key(it.key)).Label(it.label).Column().Gap(2).Padding(6, 10).Radius(6).AlignItems(ui.Start).MinWidth(0).FocusRing(false)
+					if i == 0 {
+						row.AutoFocus(ui.FocusOptions{PreventScroll: true})
+					}
 					if !blocked {
 						row.Cursor(ui.CursorPointer)
-						if row.Hovered() {
-							row.Background(p.Hover)
-						}
+					}
+					if row.Focused() || (!blocked && row.Hovered()) {
+						row.Background(p.Hover)
 					}
 					row.Children(func() {
 						ink := cond(it.danger, p.Error, p.Text)
@@ -190,12 +196,17 @@ func (a *App) pgOpMenu(c *ui.Context, p *palette, id, label string, alignStart b
 						}
 					})
 					if row.Clicked() && !blocked {
-						open = false
+						open, chosen = false, true
 						choose(it.key)
 					}
 				}
 			})
 		})
+		// The focus goes back to the trigger, so a dialog the choice opens
+		// hands it back there when it closes, as the web's menu does.
+		if chosen || panel.Dismissed() && panel.FocusWithin() {
+			b.Focus(ui.FocusOptions{PreventScroll: true})
+		}
 	}
 	switch {
 	case open:

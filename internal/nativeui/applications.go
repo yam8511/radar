@@ -244,8 +244,10 @@ type appsView struct {
 	issGen    int
 	issueList *issuesView
 
-	topo    *topoView
-	topoFor string
+	topo      *topoView
+	inventory *appInventory // what the deployment source holds, for the graph's source differences
+	invGen    int
+	topoFor   string
 
 	events       []*TimelineEvent
 	eventsTrunc  bool

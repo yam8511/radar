@@ -171,7 +171,7 @@ func (a *App) reachNotices(c *ui.Context, p *palette, v *reachView) {
 func (a *App) reachCommand(c *ui.Context, p *palette, command string) {
 	ui.Row(c.Key("command")).Gap(8).Padding(6, 10).Radius(6).Background(p.Well).Border(1, p.Border).AlignItems(ui.Center).Children(func() {
 		mono(c, command, p.Text2).Selectable().Grow(1).MinWidth(0)
-		setCopy(c.Key("copy"), command, "Copy command")
+		setCopyBrief(c.Key("copy"), command, "Copy command")
 	})
 }
 

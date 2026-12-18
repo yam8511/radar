@@ -238,7 +238,7 @@ func (a *App) listNotices(c *ui.Context, p *palette, item KindItem) {
 			ui.Text(c, text).FontSize(12).TextColor(p.Text2).Wrap().Selectable().Grow(1).MinWidth(0)
 		})
 	}
-	if a.listErr != nil && a.list.Items != nil && errorCode(a.listErr) != "list_too_large" && !(IsUnavailable(a.listErr) && a.conn.State != "connected") {
+	if _, restricted := a.listRestriction(item); a.listErr != nil && a.list.Items != nil && !restricted && errorCode(a.listErr) != "list_too_large" && !(IsUnavailable(a.listErr) && a.conn.State != "connected") {
 		note(lucide.TriangleAlert(), p.Error, "Could not refresh "+kind+": "+a.listErr.Error())
 	}
 	if caps := a.capsFor(""); item.Kind == "Secret" && item.Group == "" && caps != nil && caps.SecretCollection == "disabled-by-policy" && a.listErr == nil && a.list.Items != nil {
@@ -265,9 +265,6 @@ func (a *App) rowsEmpty(c *ui.Context, p *palette, item KindItem) {
 	case errorCode(a.listErr) == "list_too_large":
 		icon, title = lucide.Layers(), "Too many "+kind+" to show"
 		detail = "Choose a namespace or smaller namespace set to load this view.\nRadar limits full table loads to keep the window responsive."
-	case item.Kind == "Secret" && item.Group == "" && a.secretsOff():
-		icon, title = lucide.Lock(), "Secrets aren't collected on this cluster"
-		detail = "A cluster admin turned off Radar's access to Secrets (rbac.secretAccess: none)."
 	case a.listErr != nil:
 		icon, title, detail = lucide.TriangleAlert(), "Could not list "+kind, a.listErr.Error()
 		copyErr = detail
@@ -282,7 +279,7 @@ func (a *App) rowsEmpty(c *ui.Context, p *palette, item KindItem) {
 			ui.Text(c, detail).FontSize(13).TextColor(p.Text3).Wrap().MaxWidth(520).TextAlign(ui.Center).Selectable()
 		}
 		if copyErr != "" {
-			setCopy(c.Key("copy-error"), copyErr, "Copy error")
+			setCopyBrief(c.Key("copy-error"), copyErr, "Copy error")
 		}
 	})
 }
@@ -343,6 +340,11 @@ func sameWidths(a, b map[string]float32) bool {
 
 func (a *App) resourceTable(c *ui.Context, p *palette, item KindItem, rows []Row) {
 	l := &a.lst
+	// A refusal stands in for rows a refresh before it left behind, as the web's does.
+	if reason, ok := a.listRestriction(item); ok && !(a.loading && a.list.Items == nil && a.listErr == nil) {
+		a.restrictedState(c, p, item, reason)
+		return
+	}
 	if len(rows) == 0 {
 		if a.loading && a.list.Items == nil && a.listErr == nil {
 			ui.Column(c).Grow(1).Center().Children(func() { feedback.Spin(c, feedback.SpinProps{}, nil) })
@@ -520,7 +522,7 @@ func (a *App) nameCell(c *ui.Context, p *palette, r Row, badge auditBadge) {
 			})
 		}
 		if row.Hovered() {
-			ui.Box(c.Key("copy")).Shrink(0).Children(func() { setCopy(c, r.Name, "Copy name") })
+			ui.Box(c.Key("copy")).Shrink(0).Children(func() { setCopyBrief(c, r.Name, "Copy name") })
 		}
 	})
 }

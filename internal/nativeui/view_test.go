@@ -720,7 +720,7 @@ func TestNamespaceFilterIsSentToTheList(t *testing.T) {
 	}
 }
 
-func TestDeniedListShowsTheServerError(t *testing.T) {
+func TestDeniedListShowsTheAccessScreen(t *testing.T) {
 	h := newHarness(t)
 	h.tt.SetSize(1280, 2400)
 	h.tt.Frame()
@@ -728,7 +728,7 @@ func TestDeniedListShowsTheServerError(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.settle()
-	if !h.tt.HasText("nodes is forbidden") {
+	if !h.tt.HasText("You don't have access to Node") || !h.tt.HasText("How to get access") {
 		t.Fatalf("error not shown; texts %q", h.tt.Texts())
 	}
 }

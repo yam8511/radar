@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
 	"github.com/lobehub/lobe-mygo/pkg/lucide"
+	"github.com/lobehub/lobe-mygo/pkg/motion"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	"github.com/skyhook-io/radar/pkg/traffic"
 )
@@ -276,9 +278,12 @@ func (a *App) trafficToggle(c *ui.Context, icon *ui.SVG, label, tip string, on *
 		ui.Icon(c, icon).FontSize(14).TextColor(cond(*on, p.AccentText, p.Text2))
 		ui.Text(c, label).FontSize(12).TextColor(cond(*on, p.AccentText, p.Text)).Grow(1)
 		ui.Icon(c, lucide.Info()).FontSize(12).TextColor(p.Text3).Tooltip(tip)
-		ui.Box(c).Size(28, 16).Radius(8).Padding(2).Background(cond(*on, p.Accent, p.Border)).
-			Justify(cond(*on, ui.End, ui.Start)).Children(func() {
-			ui.Box(c).Size(12, 12).Radius(6).Background(ui.RGB(0xFF, 0xFF, 0xFF))
+		// Like the web's switch, the knob slides (2 px to 14 px) and the track
+		// fades; the knob is keyed so its position can animate across frames.
+		ui.Box(c).Size(28, 16).Radius(8).Background(cond(*on, p.Accent, p.Border)).
+			Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Colors: true}).Children(func() {
+			knob := ui.Box(c.Key("knob:"+label)).Size(12, 12).Radius(6).Background(ui.RGB(0xFF, 0xFF, 0xFF))
+			knob.Translate(knob.AnimateTo("x", cond[float32](*on, 14, 2), motion.SwitchThumb), 2)
 		})
 	})
 	if b.Clicked() {
@@ -593,12 +598,9 @@ func (a *App) trafficCanvas(c *ui.Context, tk *theme.Tokens) {
 	for i, e := range g.edges {
 		vols[i] = flowVolume(e.flow, rate)
 	}
-	slices.Sort(vols)
-	hot := 0.0
-	if len(vols) >= 5 {
-		hot = vols[len(vols)*9/10]
-	}
+	hot := trafficHotThreshold(vols)
 	isHot := func(e trafficEdge) bool { return hot > 0 && flowVolume(e.flow, rate) >= hot }
+	still := c.Preferences().ReduceMotion
 	var nsNames []string
 	for _, n := range v.namespaceList() {
 		nsNames = append(nsNames, n.name)
@@ -618,7 +620,23 @@ func (a *App) trafficCanvas(c *ui.Context, tk *theme.Tokens) {
 					mid := (x1 - x0) / 2
 					path := new(ui.Path).MoveTo(x0, y0).CubeTo(x0+mid, y0, x1-mid, y1, x1, y1)
 					color := trafficEdgeColor(p, e.flow, isHot(e))
-					if e.flow.VerdictCounts["dropped"] > 0 || isHot(e) {
+					drops := e.flow.VerdictCounts["dropped"] > 0
+					switch {
+					case isHot(e):
+						// The web animates hot edges as React Flow does: a dash
+						// that marches toward the target, 10 px every half second.
+						on, off := float32(5), float32(5)
+						if drops {
+							on, off = 6, 3
+						}
+						var shift float32
+						if !still {
+							const period = 500 * time.Millisecond
+							shift = -10 * z * float32(pt.Now().UnixNano()%int64(period)) / float32(period)
+							pt.AnimationFrameRate(20)
+						}
+						path.Dash(shift, on*z, off*z)
+					case drops:
 						path.Dash(0, 6*z, 3*z)
 					}
 					if v.selected != "" && !touches(e) {

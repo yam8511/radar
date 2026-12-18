@@ -43,6 +43,9 @@ type ResourceCounts struct {
 	Coverage    map[string]resourceapi.Coverage `json:"coverage"`
 	// Forbidden are the kinds the caller may not list at all.
 	Forbidden []string `json:"forbidden"`
+	// Reasons say why a forbidden kind is hidden: rbac_denied (the caller's
+	// RBAC) or unavailable (Radar itself cannot read it).
+	Reasons map[string]string `json:"reasons"`
 }
 
 func (c *Client) ResourceCounts(ctx context.Context, namespaces []string) (ResourceCounts, error) {
@@ -114,6 +117,7 @@ func (a *App) loadCounts() {
 			for _, k := range rc.Forbidden {
 				a.shell.countsForbidden[k] = true
 			}
+			a.shell.countsReasons = rc.Reasons
 			a.shell.countsUnavailable = map[string]bool{}
 			for _, k := range rc.Unavailable {
 				a.shell.countsUnavailable[k] = true

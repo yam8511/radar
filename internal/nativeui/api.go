@@ -535,6 +535,7 @@ type Capabilities struct {
 	// predates is absent, which reads as unsupported.
 	Features struct {
 		KagentWorkspace bool `json:"kagentWorkspace"`
+		SecretLiveRead  bool `json:"secretLiveRead"`
 	} `json:"features"`
 }
 

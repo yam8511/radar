@@ -18,6 +18,7 @@ func (a *App) objectFactsStart(c *ui.Context, tk *theme.Tokens, d *detailState) 
 	p := a.pal()
 	f := d.facts
 	if f == nil {
+		a.appOverviewLead(c, d)
 		return
 	}
 	if n := len(f.issues.data.Issues); n > 0 {
@@ -28,6 +29,7 @@ func (a *App) objectFactsStart(c *ui.Context, tk *theme.Tokens, d *detailState) 
 			}
 		})
 	}
+	a.appOverviewLead(c, d)
 	switch {
 	case d.item.Kind == "HorizontalPodAutoscaler":
 		a.hpaChart(c.Key("hpa"), p, d)

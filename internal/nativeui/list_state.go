@@ -100,6 +100,8 @@ type resourceRows struct {
 	widths  map[string]float32
 	fitted  string
 	dropped []string
+
+	access accessHelp // the access-denied screen's disclosure and copy
 }
 
 // rowsKey names everything the visible rows depend on.

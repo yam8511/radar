@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -804,4 +805,16 @@ func focusNeighborhood(flows []traffic.AggregatedFlow, focus string) []traffic.A
 		}
 	}
 	return out
+}
+
+// trafficHotThreshold is the web's hot-path cut (TrafficView's
+// hotPathThreshold): the volume of the edge at the top tenth, counted down
+// from the busiest, so even a small graph has its busiest edge hot.
+func trafficHotThreshold(vols []float64) float64 {
+	if len(vols) == 0 {
+		return 0
+	}
+	desc := slices.Clone(vols)
+	slices.SortFunc(desc, func(a, b float64) int { return cmp.Compare(b, a) })
+	return desc[max(0, len(desc)/10-1)]
 }
