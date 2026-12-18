@@ -185,6 +185,7 @@ func (a *App) overviewTab(c *ui.Context, tk *theme.Tokens, d *detailState) {
 			a.subPoolNodeSection(c, d)
 			a.objectFactsStart(c, tk, d)
 			a.subWorkerPodCard(c.Key("substrate-worker"), a.pal(), d)
+			a.capPodDemandLink(c.Key("capacity-demand"), d)
 			a.rolloutBar(c, d)
 			a.kueueSection(c.Key("kueue"), d)
 			a.secretSection(c, d)

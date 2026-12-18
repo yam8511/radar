@@ -3,7 +3,6 @@ package nativeui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -21,12 +20,21 @@ import (
 // cannot be narrowed to a namespace, so the namespace picker does not apply,
 // and scoping only the pod-derived numbers would set one namespace's demand
 // against everyone's supply.
+//
+// The web UI's Capacity is a hub and spokes, not tabs: Overview is the hub;
+// Demand, Activity and a NodePool's page are reached from what references
+// them, and each leads back.
 const (
 	pageCapacity = "page:capacity"
 
 	capTabOverview = "Overview"
 	capTabDemand   = "Demand"
 	capTabActivity = "Activity"
+
+	// The web UI's CAPACITY_REFRESH_INTERVAL_MS, and how fast it polls while
+	// the server still syncs.
+	capRefresh     = 30 * time.Second
+	capSyncRefresh = 2500 * time.Millisecond
 )
 
 func (c *Client) CapacityOverview(ctx context.Context) (capacityapi.OverviewResponse, error) {
@@ -41,27 +49,74 @@ func (c *Client) CapacityPool(ctx context.Context, name string) (capacityapi.Poo
 	return out, err
 }
 
+// CapacityPools is one page of the NodePool list.
+func (c *Client) CapacityPools(ctx context.Context, limit int, cursor string) (capacityapi.PoolListResponse, error) {
+	q := url.Values{}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	var out capacityapi.PoolListResponse
+	err := c.do(ctx, http.MethodGet, "/capacity/pools", q, &out)
+	return out, err
+}
+
+// CapacityPoolMembers is one page of a pool's nodes, claims or workloads.
+func (c *Client) CapacityPoolMembers(ctx context.Context, name string, typ capacityapi.MemberType, limit int, cursor string) (capacityapi.MemberListResponse, error) {
+	q := url.Values{}
+	if typ != "" {
+		q.Set("type", string(typ))
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	var out capacityapi.MemberListResponse
+	err := c.do(ctx, http.MethodGet, "/capacity/pools/"+url.PathEscape(name)+"/members", q, &out)
+	return out, err
+}
+
 func (c *Client) CapacityDemand(ctx context.Context, state string) (capacityapi.DemandResponse, error) {
 	q := url.Values{"limit": {"200"}}
 	if state != "" {
 		q.Set("state", state)
 	}
+	return c.CapacityDemandQuery(ctx, q)
+}
+
+// CapacityDemandQuery reads Demand with the query the caller builds (state,
+// pool, owner, pod, limit, cursor).
+func (c *Client) CapacityDemandQuery(ctx context.Context, q url.Values) (capacityapi.DemandResponse, error) {
 	var out capacityapi.DemandResponse
 	err := c.do(ctx, http.MethodGet, "/capacity/demand", q, &out)
 	return out, err
 }
 
-func (c *Client) CapacityActivity(ctx context.Context, typ, cursor string) (capacityapi.ActivityResponse, error) {
-	q := url.Values{"limit": {"100"}}
-	if typ != "" {
-		q.Set("type", typ)
+// CapacityActivity reads one page of Activity: the web UI's
+// useCapacityActivity parameters.
+func (c *Client) CapacityActivity(ctx context.Context, f capActivityQuery) (capacityapi.ActivityResponse, error) {
+	q := url.Values{}
+	if f.limit > 0 {
+		q.Set("limit", strconv.Itoa(f.limit))
 	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
+	for k, v := range map[string]string{"cursor": f.cursor, "since": f.since, "pool": f.pool, "claim": f.claim, "node": f.node, "type": f.typ} {
+		if v != "" {
+			q.Set(k, v)
+		}
 	}
 	var out capacityapi.ActivityResponse
 	err := c.do(ctx, http.MethodGet, "/capacity/activity", q, &out)
 	return out, err
+}
+
+// capCursorInvalid: the server no longer knows a held page cursor.
+func capCursorInvalid(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Code == "capacity_cursor_invalid"
 }
 
 // loaded is one read: its answer, or why there is none.
@@ -74,44 +129,62 @@ type loaded[T any] struct {
 }
 
 type capacityView struct {
-	tab      string
+	// screen is Overview, Demand or Activity; a pool's page opens over it.
+	screen string
+	due    map[string]time.Time
+
 	overview loaded[capacityapi.OverviewResponse]
+	// overviewAt is when the overview last answered, good or not.
+	overviewAt time.Time
+	scroll     ui.ScrollState
+	explain    bool
+	groupOpen  map[string]bool
+	schedOpen  bool
+	kueue      capKueueUI
 
-	pool     string
-	poolData loaded[capacityapi.PoolDetailResponse]
-
-	demand      loaded[capacityapi.DemandResponse]
+	// The Pool page and Demand (view_capacity_pool*.go, *_demand*.go).
+	pool, poolSection string
+	poolData          loaded[capacityapi.PoolDetailResponse]
+	poolSel           int
+	poolScroll        ui.ScrollState
+	// demandState and demandPool are the filters a link opened Demand with.
 	demandState string
+	demandPool  string
 	demandSel   int
-	demandTable ui.ListState
+	// pd is whatever else the Pool page and Demand keep.
+	pd any
 
-	activity      loaded[capacityapi.ActivityResponse]
-	activityType  string
-	activityMore  bool
-	activitySel   int
-	activityTable ui.ListState
-
-	poolSel   int
-	poolTable ui.ListState
-
-	scroll, poolScroll ui.ScrollState
+	act capActivity
 }
 
 func newCapacityView() *capacityView {
-	return &capacityView{tab: capTabOverview, demandSel: -1, activitySel: -1, poolSel: -1}
+	return &capacityView{screen: capTabOverview, due: map[string]time.Time{}, groupOpen: map[string]bool{},
+		demandSel: -1, poolSel: -1, act: newCapActivity()}
 }
 
+// loadCapacity refreshes what the open screen shows, now.
 func (a *App) loadCapacity() {
 	v := a.capacity
-	load(a, &v.overview, func(ctx context.Context) (capacityapi.OverviewResponse, error) { return a.client.CapacityOverview(ctx) })
-	switch {
-	case v.pool != "":
+	clear(v.due)
+	v.act.due = time.Time{}
+	if v.pool != "" {
 		a.loadCapacityPool()
-	case v.tab == capTabDemand:
-		a.loadCapacityDemand()
-	case v.tab == capTabActivity:
-		a.loadCapacityActivity("")
 	}
+}
+
+// capPollOverview reads the overview while it is drawn, as often as the web
+// UI's capacityRefetchInterval.
+func (a *App) capPollOverview(c *ui.Context) {
+	if a.switching() {
+		return
+	}
+	v := a.capacity
+	every := capRefresh
+	if v.overview.ok && v.overview.data.State == capacityapi.IntegrationSyncing {
+		every = capSyncRefresh
+	}
+	c.After(min(every, homeStep))
+	pollRead(a, v.due, "overview", &v.overview, every, a.client.CapacityOverview, func() { v.overviewAt = time.Now() })
 }
 
 func (a *App) loadCapacityPool() {
@@ -120,45 +193,6 @@ func (a *App) loadCapacityPool() {
 	load(a, &v.poolData, func(ctx context.Context) (capacityapi.PoolDetailResponse, error) {
 		return a.client.CapacityPool(ctx, name)
 	})
-}
-
-func (a *App) loadCapacityDemand() {
-	v := a.capacity
-	state := v.demandState
-	load(a, &v.demand, func(ctx context.Context) (capacityapi.DemandResponse, error) {
-		return a.client.CapacityDemand(ctx, state)
-	})
-}
-
-// loadCapacityActivity reads the first page, or with a cursor appends the
-// next one.
-func (a *App) loadCapacityActivity(cursor string) {
-	v := a.capacity
-	typ := v.activityType
-	if cursor == "" {
-		load(a, &v.activity, func(ctx context.Context) (capacityapi.ActivityResponse, error) {
-			return a.client.CapacityActivity(ctx, typ, "")
-		})
-		return
-	}
-	v.activityMore = true
-	gen := v.activity.gen
-	go func() {
-		page, err := a.client.CapacityActivity(context.Background(), typ, cursor)
-		a.post(func() {
-			v.activityMore = false
-			if gen != v.activity.gen {
-				return
-			}
-			if err != nil {
-				v.activity.err = err
-				return
-			}
-			page.Items = append(v.activity.data.Items, page.Items...)
-			page.Aggregate = v.activity.data.Aggregate
-			v.activity.data = page
-		})
-	}()
 }
 
 func load[T any](a *App, l *loaded[T], read func(context.Context) (T, error)) {
@@ -177,6 +211,81 @@ func load[T any](a *App, l *loaded[T], read func(context.Context) (T, error)) {
 			}
 		})
 	}()
+}
+
+// --- Navigation: the web UI's /capacity routes.
+
+// capacityGo opens a screen: Overview, Demand or Activity.
+func (a *App) capacityGo(screen string) {
+	v := a.capacity
+	v.screen, v.pool, v.poolSection = screen, "", ""
+	a.capacityShow()
+}
+
+// capacityTab is capacityGo, by the name the GPUs page calls it.
+func (a *App) capacityTab(tab string) { a.capacityGo(tab) }
+
+// capacityShow brings the page forward, or on it closes a drawer over it.
+func (a *App) capacityShow() {
+	if a.page == pageCapacity {
+		a.closeDetail()
+		return
+	}
+	a.showPage(pageCapacity)
+}
+
+// capacityShowDemand opens Demand narrowed to one state ("" for all).
+func (a *App) capacityShowDemand(state capacityapi.DemandState) {
+	a.capacityShowDemandIn(state, "")
+}
+
+// capacityShowDemandIn opens Demand narrowed to a state and a pool.
+func (a *App) capacityShowDemandIn(state capacityapi.DemandState, pool string) {
+	v := a.capacity
+	v.demandState, v.demandPool, v.demandSel = string(state), pool, -1
+	a.capacityGo(capTabDemand)
+}
+
+// capacityShowActivity opens Activity with only a pool's filter ("" for
+// none), as the web UI's /capacity/activity?pool= link does.
+func (a *App) capacityShowActivity(pool string) {
+	v := a.capacity
+	v.act.reset(capActivityFilters{pool: pool})
+	a.capacityGo(capTabActivity)
+}
+
+func (a *App) capacityOpenPool(name string) { a.capacityOpenPoolSection(name, "summary") }
+
+// capacityOpenPoolSection opens a pool's page on summary, workloads, members
+// or configuration.
+func (a *App) capacityOpenPoolSection(name, section string) {
+	v := a.capacity
+	switch section {
+	case "workloads", "members", "configuration":
+	default:
+		section = "summary"
+	}
+	if v.pool != name {
+		v.poolData = loaded[capacityapi.PoolDetailResponse]{gen: v.poolData.gen}
+		v.pool = name
+		a.loadCapacityPool()
+	}
+	v.poolSection = section
+	a.capacityShow()
+}
+
+// capacityTitle is the web UI's capacityWorkspaceRoute.pageTitle.
+func (a *App) capacityTitle() string {
+	v := a.capacity
+	switch {
+	case v.pool != "":
+		return v.pool
+	case v.screen == capTabDemand:
+		return "Capacity Demand"
+	case v.screen == capTabActivity:
+		return "Capacity Activity"
+	}
+	return "Capacity"
 }
 
 // capacityDenied: the caller cannot list Nodes cluster-wide (every route), or
@@ -201,18 +310,6 @@ func glyph(c capacityapi.Certainty) string {
 		return "≤"
 	}
 	return "?"
-}
-
-func certaintyWords(c capacityapi.Certainty) string {
-	switch c {
-	case capacityapi.CertaintyExact:
-		return "Exact: the source was fully observed"
-	case capacityapi.CertaintyLowerBound:
-		return "Lower bound: the source was only partly observed"
-	case capacityapi.CertaintyUpperBound:
-		return "Upper bound: computed from a lower-bound input"
-	}
-	return "Unknown: the source was not observed"
 }
 
 func resourceRank(r string) int {
@@ -292,35 +389,6 @@ func quantityValue(q string) (float64, bool) {
 	return parsed.AsApproximateFloat64(), true
 }
 
-// quantityText is one observation on one line: "4 cores · 15.6 GiB · 3 pods".
-func quantityText(o *capacityapi.QuantityObservation, max int) string {
-	if o == nil || len(o.Resources) == 0 {
-		return ""
-	}
-	names := make([]string, 0, len(o.Resources))
-	for r := range o.Resources {
-		names = append(names, r)
-	}
-	names = sortedResources(names)
-	var parts []string
-	for i, r := range names {
-		if max > 0 && i == max {
-			parts = append(parts, fmt.Sprintf("+%d", len(names)-max))
-			break
-		}
-		q := formatQuantity(r, o.Resources[r])
-		switch {
-		case r == "cpu" || r == "memory":
-		case r == "pods":
-			q += " pods"
-		default:
-			q = r + " " + q
-		}
-		parts = append(parts, q)
-	}
-	return strings.Join(parts, " · ")
-}
-
 func humanizeCode(code string) string {
 	words := strings.ReplaceAll(code, "_", " ")
 	var b strings.Builder
@@ -344,20 +412,6 @@ func humanizeCode(code string) string {
 	return s
 }
 
-func capacityManagerLabel(m capacityapi.CapacityManager) string {
-	switch m {
-	case capacityapi.ManagerKarpenter:
-		return "Karpenter"
-	case capacityapi.ManagerGKEAutoscaler:
-		return "GKE autoscaler"
-	case capacityapi.ManagerClusterAutoscaler:
-		return "Cluster Autoscaler"
-	case capacityapi.ManagerAKSAutoscaler:
-		return "AKS autoscaler"
-	}
-	return string(m)
-}
-
 func demandStateLabel(s capacityapi.DemandState) string {
 	switch s {
 	case capacityapi.DemandWaitingForScheduler:
@@ -370,21 +424,6 @@ func demandStateLabel(s capacityapi.DemandState) string {
 		return "Blocked"
 	}
 	return "Unknown"
-}
-
-func demandStateTone(s capacityapi.DemandState) Tone {
-	switch s {
-	case capacityapi.DemandBlocked:
-		return ToneUnhealthy
-	case capacityapi.DemandAwaitingCapacity:
-		return ToneDegraded
-	}
-	return ToneNeutral
-}
-
-var demandStates = []capacityapi.DemandState{
-	capacityapi.DemandBlocked, capacityapi.DemandAwaitingCapacity, capacityapi.DemandWaitingForScheduler,
-	capacityapi.DemandHeld, capacityapi.DemandUnknown,
 }
 
 func activityTypeLabel(t capacityapi.ActivityType) string {
@@ -403,336 +442,4 @@ func activityTypeLabel(t capacityapi.ActivityType) string {
 		return "Unknown"
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
-}
-
-var activityTypes = []capacityapi.ActivityType{
-	capacityapi.ActivityProvision, capacityapi.ActivityLaunchFailure, capacityapi.ActivityRegistrationFailure,
-	capacityapi.ActivityInitializationFailure, capacityapi.ActivityDisruption, capacityapi.ActivityInterruption,
-	capacityapi.ActivityTermination, capacityapi.ActivityConfigChange,
-}
-
-func activityStateTone(s capacityapi.ActivityState) Tone {
-	switch s {
-	case capacityapi.ActivityFailed:
-		return ToneUnhealthy
-	case capacityapi.ActivityBlocked:
-		return ToneDegraded
-	case capacityapi.ActivityCompleted:
-		return ToneHealthy
-	}
-	return ToneNeutral
-}
-
-// activityStateLabel: "ended" is a claim gone before Ready with no recorded
-// cause, deliberately not a failure.
-func activityStateLabel(s capacityapi.ActivityState) string {
-	if s == capacityapi.ActivityEnded {
-		return "Ended (cause not recorded)"
-	}
-	str := string(s)
-	if str == "" {
-		return "Unknown"
-	}
-	return strings.ToUpper(str[:1]) + str[1:]
-}
-
-// countText is a count from a source the coverage says was fully, partly or
-// not observed: absent is never zero.
-func countText(n *int, cov capacityapi.SourceCoverage, have bool) string {
-	if n == nil || !have || cov.Status == "" {
-		return "–"
-	}
-	if lowerBound(cov) {
-		return fmt.Sprintf("≥%d", *n)
-	}
-	return strconv.Itoa(*n)
-}
-
-func observed(cov capacityapi.SourceCoverage) bool {
-	return cov.Status == capacityapi.CoverageAvailable || cov.Status == capacityapi.CoveragePartial
-}
-
-// lowerBound mirrors the web: partial coverage, or anything narrower than the
-// cluster, is a floor. Stale node metrics are reported but are not partial.
-func lowerBound(cov capacityapi.SourceCoverage) bool {
-	if !observed(cov) {
-		return false
-	}
-	stale := cov.ReasonCode == "node_metrics_stale"
-	return (cov.Status == capacityapi.CoveragePartial && !stale) || cov.Scope != capacityapi.CoverageScopeCluster
-}
-
-func coverageSentence(cov capacityapi.SourceCoverage, subject string) string {
-	if cov.Reason != "" {
-		return cov.Reason
-	}
-	switch cov.Status {
-	case "":
-		return subject + " coverage was not reported"
-	case capacityapi.CoverageAvailable:
-		if cov.Scope != capacityapi.CoverageScopeCluster {
-			return subject + " is a lower bound: only the namespaces you can read"
-		}
-		return subject + " observed"
-	case capacityapi.CoveragePartial:
-		return subject + " has partial coverage"
-	case capacityapi.CoverageDenied:
-		return subject + " is hidden by permissions"
-	case capacityapi.CoverageSyncing:
-		return subject + " is still syncing"
-	case capacityapi.CoverageError:
-		return subject + " could not be observed"
-	}
-	return subject + " is unavailable"
-}
-
-var coverageLabels = map[capacityapi.CoverageSource]string{
-	capacityapi.CoverageNodePools: "NodePools", capacityapi.CoverageNodeClaims: "NodeClaims", capacityapi.CoverageNodeClasses: "NodeClasses",
-	capacityapi.CoverageNodes: "Nodes", capacityapi.CoveragePods: "Pods", capacityapi.CoverageWorkloads: "Workloads",
-	capacityapi.CoverageKarpenterObjectEvents: "Karpenter events", capacityapi.CoverageNodeMetrics: "Node metrics",
-	capacityapi.CoverageTimeline: "Timeline", capacityapi.CoverageAutoscalerStatus: "Autoscaler status",
-}
-
-// coverageGaps names each source that was not fully observed, skipping the
-// Karpenter sources on a cluster without it and a merely unpublished
-// autoscaler status, which says nothing about the fleet.
-func coverageGaps(meta capacityapi.ResponseMeta, karpenter bool) []string {
-	var out []string
-	for _, src := range capacityapi.CoverageSources {
-		cov, ok := meta.Coverage[src]
-		if !ok {
-			continue
-		}
-		switch src {
-		case capacityapi.CoverageNodePools, capacityapi.CoverageNodeClaims, capacityapi.CoverageNodeClasses, capacityapi.CoverageKarpenterObjectEvents:
-			if !karpenter {
-				continue
-			}
-		case capacityapi.CoverageTimeline:
-			// Only Activity reads the timeline; it says so there.
-			continue
-		}
-		if cov.Status == capacityapi.CoverageAvailable && cov.Scope == capacityapi.CoverageScopeCluster {
-			continue
-		}
-		if cov.Status == capacityapi.CoverageUnavailable && (src == capacityapi.CoverageAutoscalerStatus || src == capacityapi.CoverageNodeMetrics) {
-			continue
-		}
-		out = append(out, coverageSentence(cov, coverageLabels[src]))
-	}
-	return out
-}
-
-func claimRollup(s *capacityapi.ClaimLifecycleSummary, orphaned *int) string {
-	if s == nil {
-		return ""
-	}
-	var parts []string
-	push := func(n int, label string) {
-		if n > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", n, label))
-		}
-	}
-	push(s.Ready, "ready")
-	push(s.Initialized, "initialized")
-	push(s.Registered, "registered")
-	push(s.Launched, "launched")
-	push(s.Pending, "pending")
-	push(s.Failed, "failed")
-	push(s.Terminating, "terminating")
-	if orphaned != nil && *orphaned > 0 {
-		parts = append(parts, fmt.Sprintf("+%d orphaned", *orphaned))
-	}
-	if len(parts) == 0 && s.Total == 0 {
-		return "none yet"
-	}
-	return strings.Join(parts, " · ")
-}
-
-// capacitySignal is one Operational signal: a server action, or the
-// inventory that sits outside live pools.
-type capacitySignal struct {
-	Tone   Tone
-	Title  string
-	Detail string
-	Pools  []string
-	// Demand / Activity: where the signal's evidence is.
-	Demand   capacityapi.DemandState
-	Activity bool
-}
-
-func actionTone(sev string) Tone {
-	switch sev {
-	case "critical", "error":
-		return ToneUnhealthy
-	case "warning", "alert":
-		return ToneDegraded
-	}
-	return ToneNeutral
-}
-
-func capacitySignals(s capacityapi.OverviewSummary) []capacitySignal {
-	var out []capacitySignal
-	for _, a := range s.Actions {
-		sig := capacitySignal{Tone: actionTone(a.HighestSeverity), Title: humanizeCode(a.Code)}
-		switch a.Code {
-		case "pending_demand_blocked":
-			sig.Demand = capacityapi.DemandBlocked
-		case "pending_demand_resource_pressure":
-			sig.Demand = capacityapi.DemandAwaitingCapacity
-		case "pending_demand_unclassified":
-			sig.Demand = capacityapi.DemandUnknown
-		case "pool_launches_failing":
-			sig.Activity = true
-		}
-		var detail []string
-		for i, r := range a.Reasons {
-			if i == 2 {
-				detail = append(detail, fmt.Sprintf("+%d more", len(a.Reasons)-2))
-				break
-			}
-			if r.Count > 1 {
-				detail = append(detail, fmt.Sprintf("%s ×%d", r.Reason, r.Count))
-			} else {
-				detail = append(detail, r.Reason)
-			}
-		}
-		for i, p := range a.Pools {
-			if i == 3 {
-				more := fmt.Sprintf("+%d more", len(a.Pools)-3)
-				if a.Truncated {
-					more = fmt.Sprintf("+%d+ more", len(a.Pools)-3)
-				}
-				detail = append(detail, more)
-				break
-			}
-			sig.Pools = append(sig.Pools, p.Ref.Name)
-		}
-		if len(a.Reasons) == 0 && a.Count > 0 {
-			detail = append(detail, plural(a.Count, "occurrence", "occurrences"))
-		}
-		sig.Detail = strings.Join(detail, " · ")
-		out = append(out, sig)
-	}
-	var parts []string
-	if n := s.OrphanedClaimCount; n != nil && *n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s a deleted NodePool", *n, map[bool]string{true: "claim references", false: "claims reference"}[*n == 1]))
-	}
-	if n := s.UnpooledNodeCount; n != nil && *n > 0 {
-		parts = append(parts, fmt.Sprintf("%d %s outside Karpenter pools", *n, map[bool]string{true: "node is", false: "nodes are"}[*n == 1]))
-	}
-	if len(parts) > 0 {
-		tail := "This may be intentional."
-		if len(parts) > 1 {
-			tail = "Both may be intentional."
-		}
-		out = append(out, capacitySignal{Tone: ToneNeutral, Title: "Inventory outside live pools", Detail: strings.Join(parts, "; ") + ". " + tail})
-	}
-	rank := map[Tone]int{ToneUnhealthy: 0, ToneDegraded: 1, ToneNeutral: 2, ToneHealthy: 3}
-	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Tone] < rank[out[j].Tone] })
-	return out
-}
-
-// ledgerRow is one resource of the scheduling bar, as numbers that keep
-// their certainty: requests, allocatable, in-flight claims, pending demand.
-type ledgerRow struct {
-	Resource                                  string
-	Requested, Allocatable, InFlight, Pending string
-	Percent                                   *float64
-}
-
-func schedulingRows(sc *capacityapi.SchedulingCapacity, demand *capacityapi.QuantityObservation) []ledgerRow {
-	if sc == nil {
-		return nil
-	}
-	seen := map[string]bool{}
-	var names []string
-	add := func(o *capacityapi.QuantityObservation) {
-		if o == nil {
-			return
-		}
-		for r := range o.Resources {
-			if !seen[r] && r != "pods" {
-				seen[r] = true
-				names = append(names, r)
-			}
-		}
-	}
-	add(sc.Allocatable)
-	add(demand)
-	if sc.Allocatable == nil {
-		add(sc.ScheduledRequests)
-	}
-	val := func(o *capacityapi.QuantityObservation, r string) string {
-		if o == nil {
-			return ""
-		}
-		return o.Resources[r]
-	}
-	var rows []ledgerRow
-	for _, r := range sortedResources(names) {
-		if !schedulingResourceShown(r, val(sc.Allocatable, r), val(demand, r)) {
-			continue
-		}
-		row := ledgerRow{Resource: r, Requested: val(sc.ScheduledRequests, r), Allocatable: val(sc.Allocatable, r),
-			InFlight: val(sc.InFlightCapacity, r), Pending: val(demand, r)}
-		if req, ok := quantityValue(row.Requested); ok {
-			if alloc, ok := quantityValue(row.Allocatable); ok && alloc > 0 {
-				p := req / alloc * 100
-				row.Percent = &p
-			}
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-// quantityCell: an absent observation is "not observed", a resource the
-// observation lacks is a true zero only when the observation is exact.
-func quantityCell(o *capacityapi.QuantityObservation, r, q string) string {
-	if o == nil {
-		return "Not observed"
-	}
-	if q == "" {
-		if o.Certainty == capacityapi.CertaintyExact {
-			return "0"
-		}
-		return glyph(o.Certainty) + " 0"
-	}
-	g := glyph(o.Certainty)
-	if g == "=" {
-		return formatQuantity(r, q)
-	}
-	return g + " " + formatQuantity(r, q)
-}
-
-func durationText(seconds *float64) string {
-	if seconds == nil {
-		return ""
-	}
-	return shortDuration(time.Duration(*seconds * float64(time.Second)))
-}
-
-func nsName(ns, name string) string {
-	if ns == "" {
-		return name
-	}
-	return ns + "/" + name
-}
-
-// schedulingResourceShown: CPU and memory always; any other resource only
-// when the fleet offers some or pods are waiting for it, so a GPU the fleet
-// lacks still shows ("0 of 0 · 2 pending") and empty hugepages do not.
-func schedulingResourceShown(r, allocatable, pending string) bool {
-	if r == "cpu" || r == "memory" {
-		return true
-	}
-	if v, ok := quantityValue(pending); ok && v > 0 {
-		return true
-	}
-	if r == "ephemeral-storage" || strings.HasPrefix(r, "hugepages-") {
-		return false
-	}
-	v, ok := quantityValue(allocatable)
-	return ok && v > 0
 }

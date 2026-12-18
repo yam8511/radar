@@ -46,6 +46,9 @@ func capacityFixture(state capacityapi.IntegrationState) capacityapi.OverviewRes
 	o.Summary.AggregateDemand = obs(capacityapi.CertaintyLowerBound, "cpu", "14", "nvidia.com/gpu", "2")
 	o.Groups = []capacityapi.CapacityGroupSummary{{ID: "g", Name: "on-prem", NodeCount: 5, ReadyNodeCount: 4,
 		Scaling: []capacityapi.ScalingFact{{Code: "no_manager_detected", Summary: "no capacity manager detected"}}}}
+	if state == capacityapi.IntegrationDenied {
+		o.Coverage[capacityapi.CoverageNodePools] = capacityapi.NewSourceCoverage(capacityapi.CoverageDenied, capacityapi.CoverageScopeCluster)
+	}
 	if state != capacityapi.IntegrationAvailable {
 		return o
 	}
@@ -87,6 +90,15 @@ func (f *fakeAPI) serveCapacity(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/capacity":
 		write(capacityFixture(state))
+	case "/api/capacity/pools":
+		l := capacityapi.NewPoolListResponse(time.Now())
+		l.State = capacityapi.IntegrationAvailable
+		for _, n := range []string{"general", "gpu"} {
+			ps := capacityapi.NewPoolSummary()
+			ps.Resource = pool(n)
+			l.Items = append(l.Items, ps)
+		}
+		write(l)
 	case "/api/capacity/pools/general":
 		p := capacityapi.NewPoolObservation()
 		p.Resource = pool("general")
@@ -154,36 +166,43 @@ func capacityHarness(t *testing.T, state string) *harness {
 	h.api.mu.Unlock()
 	h.app.showPage(pageCapacity)
 	h.settle()
+	h.until("capacity overview", func() bool { ov := h.app.capacity.overview; return ov.ok || ov.err != nil })
+	h.settle()
 	return h
 }
 
 func TestCapacityOverviewKeepsEachNumbersCertainty(t *testing.T) {
 	h := capacityHarness(t, "")
-	for _, want := range []string{
-		"NodePools", "1 of 2 ready", "+1 outside Karpenter pools", "2 ready · 1 launched · 1 failed · +1 orphaned",
-		// Pods are read only where the caller can, so pending is a floor.
-		"≥7",
-		// Requests are a floor; allocatable is exact; pending demand beyond the fleet is a count, not a bar.
-		"≥ 3.5 cores requested of 10 cores", "// ≥ 14 cores pending",
-		"Pool launches failing", "InsufficientInstanceCapacity ×3", "Inventory outside live pools",
-		"CPU 95%", "No limit", "on-prem",
-	} {
-		if !h.tt.HasText(want) {
-			t.Errorf("overview missing %q; texts %q", want, h.tt.Texts())
-		}
-	}
-	// A GPU the fleet does not have reads as zero allocatable with demand beside it.
-	if !h.tt.HasText("GPU") {
-		t.Errorf("no GPU row; texts %q", h.tt.Texts())
+	h.wantTexts("overview",
+		"Capacity overview", "Scheduling capacity ≠ actual usage — how to read these numbers",
+		"CAPACITY MANAGERS", "Detection unavailable", "The autoscaler status could not be observed.",
+		"2 Karpenter · 1 ready · 1 unready", "4 in Karpenter pools", "2 ready · 1 launched · 1 failed · +1 orphaned",
+		"scheduling demand, not usage", "Open Demand →",
+		// Requests are a floor; allocatable is exact; pending demand beyond
+		// the fleet is a count beside the bar, never part of it.
+		"Cluster scheduling capacity", "3.5 cores", "requested", "10 cores", "allocatable", "+14 cores pending", "14 cores", "pending demand",
+		"8.00 GiB", "32.0 GiB",
+		// A GPU the fleet does not have reads as zero allocatable with its
+		// demand beside it.
+		"nvidia.com/gpu", "+2 pending",
+		"CPU 14 cores", "GPU 2", "Pod slots 7",
+		"Operational signals", "Alert", "Pool launches failing", "InsufficientInstanceCapacity ×3", "View activity →",
+		"Pending demand blocked", "View demand →", "Inventory outside live pools",
+		"1 claim references a deleted NodePool; 1 node is outside Karpenter pools. Both may be intentional.",
+		"Node groups", "on-prem", "4/5", "no capacity manager detected", "detection unavailable",
+	)
+	// Pods are read only where the caller can, so pending is a floor.
+	if !h.tt.HasText("≥") {
+		t.Errorf("no lower-bound glyph; texts %q", h.tt.Texts())
 	}
 }
 
 func TestCapacityWithoutKarpenterShowsTheClusterOnly(t *testing.T) {
 	h := capacityHarness(t, string(capacityapi.IntegrationDenied))
-	if !h.tt.HasText("Karpenter view unavailable") || !h.tt.HasText("Nodes") {
-		t.Fatalf("texts %q", h.tt.Texts())
-	}
-	for _, absent := range []string{"NodeClaims", "Demand", "Activity", "1 of 2 ready"} {
+	h.wantTexts("denied Karpenter",
+		"Karpenter view unavailable — your identity cannot list NodePools. The cluster capacity below is derived from nodes and pods only; the NodePool detail, Demand, and Activity screens stay unavailable.",
+		"NODES", "Cluster scheduling capacity", "View issues →")
+	for _, absent := range []string{"NODECLAIMS", "Operational signals", "Open Demand →"} {
 		if h.tt.HasText(absent) {
 			t.Errorf("%q shown without Karpenter access", absent)
 		}
@@ -192,55 +211,52 @@ func TestCapacityWithoutKarpenterShowsTheClusterOnly(t *testing.T) {
 
 func TestCapacityDeniedSaysWhy(t *testing.T) {
 	h := capacityHarness(t, "forbidden")
-	if !h.tt.HasText("Capacity is not available to you") || !h.tt.HasText("Capacity requires cluster-level node visibility (list nodes)") {
-		t.Fatalf("texts %q", h.tt.Texts())
-	}
-}
-
-func TestCapacityPoolLedger(t *testing.T) {
-	h := capacityHarness(t, "")
-	h.app.capacityOpenPool("general")
-	h.settle()
-	for _, want := range []string{"Capacity ledger", "100 cores", "95 cores", "≥ 3 cores", "380 GiB",
-		"karpenter.sh/capacity-type In spot, on-demand", "WhenEmptyOrUnderutilized after 1m", "nodes 10%"} {
-		if !h.tt.HasText(want) {
-			t.Errorf("pool page missing %q; texts %q", want, h.tt.Texts())
-		}
-	}
-	// The pool declares no memory limit: that is "No limit", not zero.
-	if !h.tt.HasText("No limit") {
-		t.Errorf("memory limit; texts %q", h.tt.Texts())
-	}
-}
-
-func TestCapacityDemandFromASignal(t *testing.T) {
-	h := capacityHarness(t, "")
-	h.app.capacityShowDemand(capacityapi.DemandBlocked)
-	h.settle()
-	if !h.tt.HasText("Deployment ml/trainer") || !h.tt.HasText("0 fit · 2 no · 0 unknown") || !h.tt.HasText("Blocked 2") {
-		t.Fatalf("demand; texts %q", h.tt.Texts())
-	}
-	h.app.capacity.demandSel = 0
-	h.settle()
-	if !h.tt.HasText("The pool never declares nvidia.com/gpu, so Karpenter cannot launch a node with it") || !h.tt.HasText("Cannot take these pods") {
-		t.Errorf("evaluation; texts %q", h.tt.Texts())
-	}
+	h.wantTexts("denied", "Capacity access denied", "Capacity requires cluster-level node visibility (list nodes)", "PERMISSIONS TO REQUEST")
 }
 
 func TestCapacityActivityKeepsEndedApartFromFailed(t *testing.T) {
 	h := capacityHarness(t, "")
-	h.app.capacityTab(capTabActivity)
+	h.app.capacityShowActivity("")
 	h.settle()
-	for _, want := range []string{"Provision 2 · 1 failed", "Failed", "Ended (cause not recorded)", "gpu-x7 failed to launch"} {
-		if !h.tt.HasText(want) {
-			t.Errorf("activity missing %q; texts %q", want, h.tt.Texts())
-		}
-	}
-	h.app.capacity.activitySel = 0
+	h.until("activity", func() bool { return h.app.capacity.act.page.ok })
 	h.settle()
-	if !h.tt.HasText("InsufficientInstanceCapacity: no p4d capacity in us-east-1a") {
-		t.Errorf("evidence; texts %q", h.tt.Texts())
+	// The newest episode opens with its evidence; the ended one stays shut
+	// and toneless.
+	h.wantTexts("activity", "← Capacity", "Activity", "All · 2", "Provision · 2 · 1 failed", "failed", "ended",
+		"gpu-x7 failed to launch", "general-a1 deleted before ready", "nodepool/gpu", "inferred",
+		"InsufficientInstanceCapacity: no p4d capacity in us-east-1a", "Show provenance ▾")
+	h.click("Show provenance ▾")
+	h.wantTexts("provenance", "launch_failed", "high")
+	h.click("general-a1 deleted before ready")
+	h.wantTexts("second episode", "No evidence records were retained for this episode.")
+	h.app.capacity.act.search = "p4d"
+	h.settle()
+	if h.tt.HasText("general-a1 deleted before ready") {
+		t.Errorf("search kept an episode that does not match")
 	}
+}
+
+func TestCapacityPoolLedger(t *testing.T) {
+	// The general fixture reports no NodePool coverage, which the page reads
+	// as unavailable; the covered pool is capacity_pool_test.go's.
+	h := capTestPoolHarness(t, capTestPool(func(p *capacityapi.PoolObservation) {
+		p.Ledger.Provisioned = obs(capacityapi.CertaintyExact, "cpu", "95", "memory", "380Gi")
+		p.Ledger.ScheduledRequests = obs(capacityapi.CertaintyLowerBound, "cpu", "3", "memory", "6Gi")
+	}))
+	// The pool declares no memory limit: that is "No limit", not zero.
+	h.wantTexts("pool page", "Capacity ledger", "100 cores", "95 cores", "3 cores", "380.0 GiB", "No limit")
+	h.click("Configuration")
+	h.wantTexts("configuration", "karpenter.sh/capacity-type", "spot, on-demand", "WhenEmptyOrUnderutilized", "1m", "10% · Drifted")
+}
+
+func TestCapacityDemandFromASignal(t *testing.T) {
+	h := capacityHarness(t, "")
+	capTestTall(h)
+	h.app.capacityShowDemand(capacityapi.DemandBlocked)
+	h.tt.Frame() // the Demand screen starts its own read when first drawn
+	h.settle()
+	h.wantTexts("demand", "trainer", "Deployment", "Blocked · 2", "0 compatible · 2 incompatible · 0 unknown", "No pool can take this group",
+		"— The pool never declares nvidia.com/gpu, so Karpenter cannot launch a node with it (1 of 2 incompatible pools)")
 }
 
 func TestCapacityFormatting(t *testing.T) {
