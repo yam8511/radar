@@ -330,17 +330,22 @@ func pgClusterSections(obj map[string]any, now time.Time) []Section {
 			monitoring.Fields = append(monitoring.Fields, nonEmpty(refFact("Custom Queries", "ConfigMap", "", ns, str(q, "name")))...)
 		}
 	}
+	replica := Section{}
+	if pgIsReplica(obj) {
+		replica = factSection("Replica Cluster", kv("Role", "Replica"),
+			kv("Source", firstNonEmpty(str(obj, "spec", "replica", "source"), str(obj, "spec", "replica", "primary"), "-")))
+	}
 	return infraShown(append(pgClusterAlerts(obj, now),
 		factSection("Cluster Overview", kv("Phase", infraDash(obj, "status", "phase")), kv("Target Primary", cond(target != current, target, "")),
 			infraMono("Image", orDefault(pgImage(obj), "-")), catalog,
 			kv("Update Strategy", firstNonEmpty(str(obj, "spec", "primaryUpdateStrategy"), "unsupervised")),
 			service("Write Service", "writeService"), service("Read Service", "readService"),
 			infraOnOff("Superuser Access", dig(obj, "spec", "enableSuperuserAccess")), sync),
-		infraTags("Instance Names", texts(obj, "status", "instanceNames")), states,
+		infraTags("Instance Nodes", texts(obj, "status", "instanceNames")), states,
 		factSection("Storage", kv("Requested size", infraDash(obj, "spec", "storage", "size")), kv("Storage Class", infraDash(obj, "spec", "storage", "storageClass")),
 			volumes, pvcs("Unusable", "unusablePVC"), pvcs("Resizing", "resizingPVC"), pvcs("Detached", "danglingPVC")),
 		factSection("WAL Storage", kv("Requested size", val(obj, "spec", "walStorage", "size")), kv("Storage Class", str(obj, "spec", "walStorage", "storageClass"))),
-		bootstrap, pgClusterBackup(obj, now), certs, monitoring,
+		bootstrap, pgClusterBackup(obj, now), certs, monitoring, replica,
 		infraTags("PostgreSQL Parameters", pairs(strMap(obj, "spec", "postgresql", "parameters"))))...)
 }
 
@@ -353,8 +358,12 @@ func pgClusterBackup(obj map[string]any, now time.Time) Section {
 	failed := str(obj, "status", "lastFailedBackup")
 	s := factSection("Backup", kv("Managed By", cond(managed, "barman-cloud plugin", "")),
 		refFact("Object Store", "ObjectStore", barmanGroup, str(obj, "metadata", "namespace"), plugin.ObjectStore),
-		kv("WAL Archiver", cond(plugin.WALArchiver, "This plugin", "")), kv("Retention", str(obj, "spec", "backup", "retentionPolicy")),
-		pgRecovery("Last Failed", failed, now))
+		kv("WAL Archiver", cond(plugin.WALArchiver, "This plugin", "")),
+		kv("Destination", str(obj, "spec", "backup", "barmanObjectStore", "destinationPath")),
+		kv("Retention", str(obj, "spec", "backup", "retentionPolicy")),
+		pgRecovery("Last Successful", str(obj, "status", "lastSuccessfulBackup"), now),
+		pgRecovery("Last Failed", failed, now),
+		pgRecovery("First Recoverability", str(obj, "status", "firstRecoverabilityPoint"), now))
 	// The operator stops writing these on the Cluster once the plugin takes
 	// over; left unsaid that reads as having no backups.
 	if managed && str(obj, "status", "lastSuccessfulBackup") == "" {

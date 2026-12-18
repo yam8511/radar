@@ -10,6 +10,7 @@ import (
 	"github.com/lobehub/lobe-mygo/pkg/choice"
 	"github.com/lobehub/lobe-mygo/pkg/feedback"
 	"github.com/lobehub/lobe-mygo/pkg/field"
+	"github.com/lobehub/lobe-mygo/pkg/lucide"
 	"github.com/lobehub/lobe-mygo/pkg/theme"
 	velerosvc "github.com/skyhook-io/radar/internal/velero"
 	vel "github.com/skyhook-io/radar/pkg/velero"
@@ -17,44 +18,95 @@ import (
 
 const vlOpDeleteObject = "Delete object"
 
-// veleroActionStrip holds a Velero object's own operations, under the title of
-// its page and of the drawer.
+// veleroActionStrip holds a Velero object's own operations under the title of
+// the drawer. On the page they sit at the right of the tabs (veleroTabActions),
+// apart from the page's own controls.
 func (a *App) veleroActionStrip(c *ui.Context, p *palette, d *detailState) {
-	if !isVeleroSchedule(d.item) && !isVeleroBackup(d.item) || !d.loaded || d.err != nil || d.read.Resource == nil {
+	if d.full {
 		return
 	}
-	o := a.pollVeleroOps(c, d)
-	var row func()
-	if isVeleroSchedule(d.item) {
-		row = func() { a.veleroScheduleButtons(c, o) }
-	} else {
-		v := a.veleroDeleteView(o)
-		if v.nothing {
-			return
-		}
-		row = func() { a.veleroDeleteButton(c, p, d, v) }
+	row := a.veleroActions(c, p, d)
+	if row == nil {
+		return
 	}
-	ui.Row(c.Key("velero-strip")).Shrink(0).Gap(6).AlignItems(ui.Center).MinWidth(0).
-		Padding(cond[float32](d.full, 0, 8), 16, cond[float32](d.full, 8, 0), 16).Background(cond(d.full, p.Surface, ui.Transparent)).Children(row)
+	ui.Row(c.Key("velero-strip")).Shrink(0).Gap(6).AlignItems(ui.Center).MinWidth(0).Padding(8, 16, 0, 16).Children(row)
 }
 
-// vlOpButton is a button that says on hover why it is not available.
-func (a *App) vlOpButton(c *ui.Context, label, blocked string) bool {
+// veleroTabActions draws the tab bar of a Velero object's page: the tabs, and
+// the object's operations at their right, which move to a line of their own
+// when both don't fit. It reports whether it drew the bar.
+func (a *App) veleroTabActions(c *ui.Context, p *palette, d *detailState, tabs func()) bool {
+	if !isVeleroDetail(d.item) || !d.full {
+		return false
+	}
+	row := a.veleroActions(c, p, d)
+	ui.Row(c.Key("object-tabs-row")).Shrink(0).Wrap().GapX(12).AlignItems(ui.End).Background(p.Surface).Padding(0, 16, 0, 12).Children(func() {
+		ui.ScrollHorizontal(c.Key("object-tabs")).Shrink(0).MaxWidthPercent(100).Children(tabs)
+		if row != nil {
+			ui.Row(c.Key("velero-actions")).Grow(1).Shrink(0).Justify(ui.End).Gap(6).AlignItems(ui.Center).PaddingY(6).Children(row)
+		}
+	})
+	return true
+}
+
+// veleroActions is what draws an object's operations, or nil when it has none.
+func (a *App) veleroActions(c *ui.Context, p *palette, d *detailState) func() {
+	if !isVeleroSchedule(d.item) && !isVeleroBackup(d.item) || !d.loaded || d.err != nil || d.read.Resource == nil {
+		return nil
+	}
+	o := a.pollVeleroOps(c, d)
+	if isVeleroSchedule(d.item) {
+		return func() { a.veleroScheduleButtons(c, o) }
+	}
+	v := a.veleroDeleteView(o)
+	if v.nothing {
+		return nil
+	}
+	return func() { a.veleroDeleteButton(c, p, d, v) }
+}
+
+// vlOpButton is a button that says on hover why it is not available. A danger
+// one turns red under the pointer, as the generic Delete does; busy spins in
+// place of its icon.
+func (a *App) vlOpButton(c *ui.Context, icon *ui.SVG, label, blocked string, danger, busy bool) bool {
+	p := a.pal()
 	clicked := false
+	disabled := blocked != "" || busy
 	ui.Box(c).Shrink(0).Tooltip(blocked).Children(func() {
-		clicked = a.settingsButton(c, label, setSecondary, blocked != "")
+		b := ui.ButtonBase(c).Label(label).Row().Gap(6).Padding(6, 12).Radius(6).AlignItems(ui.Center).Shrink(0).Border(1, p.Border).Disabled(disabled)
+		hot := b.Hovered() && !disabled
+		fg := p.Text
+		switch {
+		case disabled:
+			fg = p.Text3
+		case hot && danger:
+			fg = p.Error
+		}
+		b.Background(cond(hot, cond(danger, p.Error.Alpha(0.1), p.Hover), p.Surface))
+		if !disabled {
+			b.Cursor(ui.CursorPointer)
+		}
+		b.Children(func() {
+			if busy {
+				feedback.Spin(c, feedback.SpinProps{Size: theme.Small}, nil)
+			} else {
+				ui.Icon(c, icon).FontSize(14).TextColor(fg)
+			}
+			ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+		})
+		clicked = b.Clicked()
 	})
 	return clicked
 }
 
 func (a *App) veleroScheduleButtons(c *ui.Context, o *vlOpObject) {
 	obj := o.d.read.Resource
-	if a.vlOpButton(c.Key("backup"), "Back up now", a.veleroBackupBlocked(o)) {
+	if a.vlOpButton(c.Key("backup"), lucide.Play(), "Back up now", a.veleroBackupBlocked(o), false, false) {
 		a.openVeleroOp(o.d, vlOpBackup)
 	}
 	paused, _ := dig(obj, "spec", "paused").(bool)
 	blocked := cond(str(obj, "metadata", "resourceVersion") == "", "The schedule hasn’t loaded yet.", "")
-	if a.vlOpButton(c.Key("pause"), cond(paused, "Resume", "Pause"), blocked) {
+	if a.vlOpButton(c.Key("pause"), cond(paused, lucide.CirclePlay(), lucide.CirclePause()), cond(paused, "Resume", "Pause"), blocked, false, false) {
 		a.openVeleroOp(o.d, cond(paused, vlOpResume, vlOpPause))
 	}
 }
@@ -82,12 +134,13 @@ func (a *App) veleroDeleteButton(c *ui.Context, p *palette, d *detailState, v vl
 		return
 	}
 	if v.path.object() {
-		if a.vlOpButton(c.Key("object"), vlOpDeleteObject, "") {
+		busy := a.dlg != nil && a.dlg.velero != nil && a.dlg.busy && a.dlg.name == d.name && a.dlg.namespace == d.namespace
+		if a.vlOpButton(c.Key("object"), lucide.Trash2(), vlOpDeleteObject, "", true, busy) {
 			a.deleteVeleroObject(d, v.path)
 		}
 		return
 	}
-	if a.vlOpButton(c.Key("delete"), "Delete backup", v.blocked) {
+	if a.vlOpButton(c.Key("delete"), lucide.Trash2(), "Delete backup", v.blocked, true, false) {
 		a.openVeleroOp(d, vlOpDelete)
 	}
 }

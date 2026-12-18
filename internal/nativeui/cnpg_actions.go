@@ -71,29 +71,9 @@ func cnpgActions(d *detailState) []actionItem {
 	obj := d.read.Resource
 	switch d.item.Kind {
 	case "Cluster":
-		out := []actionItem{
-			{Verb: "cnpg-backup", Label: "Back up now…"},
-			{Verb: "cnpg-switchover", Label: "Switch primary (switchover)…"},
-			{Verb: "cnpg-restart", Label: "Restart instances…"},
-			{Verb: "cnpg-reload", Label: "Reload configuration…"},
-			{Verb: "cnpg-fence", Label: "Fence instances…"},
-			{Verb: "cnpg-unfence", Label: "Lift fencing…"},
-		}
-		if str(obj, "metadata", "annotations", "cnpg.io/hibernation") == "on" {
-			out = append(out, actionItem{Verb: "cnpg-rehydrate", Label: "Resume from hibernation…"})
-		} else {
-			out = append(out, actionItem{Verb: "cnpg-hibernate", Label: "Hibernate…", Danger: true})
-		}
-		if on, _ := dig(obj, "spec", "nodeMaintenanceWindow", "inProgress").(bool); on {
-			out = append(out, actionItem{Verb: "cnpg-unsetMaintenance", Label: "End node maintenance…"})
-		} else {
-			out = append(out, actionItem{Verb: "cnpg-setMaintenance", Label: "Allow node maintenance…"})
-		}
-		return append(out,
-			actionItem{Verb: "cnpg-psql", Label: "Open SQL shell (psql)"},
-			actionItem{Verb: "cnpg-connect", Label: "Connect…"},
-			actionItem{Verb: "cnpg-restore", Label: "Restore to a new cluster…"},
-			actionItem{Verb: "cnpg-report", Label: "Download diagnostic report…"})
+		// The Cluster's own header carries them, each with what it does and
+		// why it cannot be done (cnpgClusterMenu).
+		return nil
 	case "ScheduledBackup":
 		out := []actionItem{{Verb: "cnpg-run", Label: "Run now…"}}
 		if suspended, _ := dig(obj, "spec", "suspend").(bool); suspended {

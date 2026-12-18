@@ -722,3 +722,25 @@ func (a *App) vlObjTargeting(q *loaded[veleroStored], reading *vel.LocationBacku
 	r.Lines = append(r.Lines, pgNote("Counted from the Backup objects that name this location, not from what is in the bucket. Completed: completed and inside their retention."))
 	return r
 }
+
+// veleroTitle is a Velero page's title: where the object lives and its name,
+// then on the line below what it is (its status, then its namespace), apart
+// from the page's controls at the right. It reports whether it drew it.
+func (a *App) veleroTitle(c *ui.Context, p *palette, d *detailState) bool {
+	if !isVeleroDetail(d.item) {
+		return false
+	}
+	ui.Row(c.Key("velero-title")).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		a.veleroCrumb(c, p, d)
+		ui.Text(c, d.name).FontSize(17).FontWeight(600).TextColor(p.Text).SingleLine().TruncateMiddle().MinWidth(0).Selectable()
+	})
+	ui.Row(c.Key("velero-status")).GapX(8).GapY(4).Wrap().AlignItems(ui.Center).MinWidth(0).MarginTop(2).Children(func() {
+		if d.loaded && d.err == nil {
+			a.statusBadge(c, d)
+		}
+		if d.namespace != "" {
+			ui.Text(c, d.namespace).FontSize(12).TextColor(p.Text3).SingleLine()
+		}
+	})
+	return true
+}

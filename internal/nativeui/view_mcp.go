@@ -44,8 +44,11 @@ func (a *App) mcpDialogView(c *ui.Context, tk *theme.Tokens) {
 	if m == nil || !m.open {
 		return
 	}
+	// The modal adds its own padding around this column; leave room for it so a
+	// narrow window does not clip the dialog.
+	w, h := c.Size()
 	ui.Modal(c.Key("mcp"), &m.open, func() {
-		ui.Column(c).Width(760).Height(620).Gap(12).Children(func() {
+		ui.Column(c).Width(min(760, w-96)).Height(min(620, h-120)).Gap(12).Children(func() {
 			ui.Text(c, "MCP server").Bold().FontSize(tk.FontSizeLG)
 			ui.Scroll(c.Key("mcp-scroll")).Grow(1).Basis(0).MinHeight(0).Children(func() {
 				ui.Column(c).Gap(14).PaddingX(2).Children(func() {

@@ -686,17 +686,19 @@ func TestCNPGRestoreBlockers(t *testing.T) {
 func TestCNPGInstanceMenuOpensTheOperationOnThatPod(t *testing.T) {
 	h := pgOpsPage(t)
 	h.page(tabPGReplication)
-	h.until("the instances", func() bool { return h.tt.HasText("Actions for pg-healthy-3") })
-	h.click("Actions for pg-healthy-1")
-	h.wantNoTexts("the primary", "Promote…", "Destroy…")
-	h.click("Restart…")
+	h.until("the instances", func() bool { return h.tt.HasText("Promote") })
+	for _, absent := range []string{"Promote pg-healthy-1", "Destroy pg-healthy-1"} {
+		if h.tt.HasText(absent) {
+			t.Errorf("the primary offers %q", absent)
+		}
+	}
+	h.click("Restart pg-healthy-1")
 	if dl := h.app.cnpgOps.dl; dl == nil || dl.verb != "restartInstance" || dl.params["instance"] != "pg-healthy-1" {
 		t.Fatalf("opened %+v", dl)
 	}
 	h.app.cnpgOps.dl = nil
 	h.settle()
-	h.click("Actions for pg-healthy-3")
-	h.click("Promote…")
+	h.click("Promote pg-healthy-3")
 	if dl := h.app.cnpgOps.dl; dl == nil || dl.verb != "switchover" || dl.pick != "pg-healthy-3" {
 		t.Fatalf("opened %+v", dl)
 	}

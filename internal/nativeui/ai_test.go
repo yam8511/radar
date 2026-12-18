@@ -186,7 +186,7 @@ func TestAIInvestigateFromAResource(t *testing.T) {
 	h.app.ai.agents.Consented = map[string]bool{"claude-safe": true}
 	h.app.openDetail(h.app.item, "default", "web-1")
 	h.settle()
-	if err := h.tt.Click("Investigate with AI"); err != nil {
+	if err := h.tt.Click("Ask AI about this resource"); err != nil {
 		t.Fatal(err)
 	}
 	h.until("the run", func() bool { return h.app.ai.open != nil })
@@ -235,4 +235,19 @@ func TestDescribeToolCall(t *testing.T) {
 			t.Errorf("%s(%s) = %q, want %q", c.tool, c.args, got, c.want)
 		}
 	}
+}
+
+func TestAIInvestigateButtonFollowsHealthAndLiveRuns(t *testing.T) {
+	if !investigateProblem(ToneUnhealthy) || !investigateProblem(ToneAlert) || !investigateProblem(ToneDegraded) || investigateProblem(ToneHealthy) || investigateProblem(ToneNeutral) {
+		t.Error("only degraded or worse should make the button prominent")
+	}
+	h := newHarness(t)
+	h.app.loadAIAgents(false)
+	h.until("the agents", func() bool { return h.app.ai.agentsLoaded })
+	h.app.openDetail(h.app.item, "default", "web-1")
+	h.settle()
+	h.wantNoTexts("a healthy pod", "Investigate", "Investigating…")
+	h.app.ai.runs = []AIRun{{ID: "r1", Kind: "Pod", Namespace: "default", Name: "web-1", Context: h.app.context, Status: "running"}}
+	h.settle()
+	h.wantTexts("a live run", "Investigating…")
 }

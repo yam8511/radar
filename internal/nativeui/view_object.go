@@ -139,12 +139,13 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 		if isKagentObject(d.item) {
 			a.kaObjCrumb(c, p, d)
 		}
-		if isVeleroDetail(d.item) {
-			a.veleroCrumb(c, p, d)
-		} else if !cnpgNamesake(d.item) && !isSubPool(d.item) && !isKagentObject(d.item) {
+		if !isVeleroDetail(d.item) && !cnpgNamesake(d.item) && !isSubPool(d.item) && !isKagentObject(d.item) {
 			kindBadge(c, d.item.Kind)
 		}
 		ui.Column(c).Gap(1).Grow(1).Basis(0).MinWidth(0).Children(func() {
+			if a.veleroTitle(c, p, d) {
+				return
+			}
 			ui.Text(c, d.name).FontSize(17).FontWeight(600).TextColor(p.Text).SingleLine().TruncateMiddle().Selectable()
 			if d.namespace != "" {
 				ui.Row(c).Gap(6).Children(func() {
@@ -156,7 +157,7 @@ func (a *App) objectHeader(c *ui.Context, p *palette, d *detailState) {
 		if d.loaded && d.err == nil {
 			if isCNPGCluster(d.item) {
 				a.cnpgHeaderFacts(c, p, d)
-			} else {
+			} else if !isVeleroDetail(d.item) {
 				a.statusBadge(c, d)
 			}
 			shutdownBadge(c, d.read.Resource)
@@ -183,11 +184,15 @@ func (a *App) objectTabStrip(c *ui.Context, p *palette, d *detailState) {
 	for i, id := range ids {
 		tabs[i] = webTab{label: a.objectTabLabel(d, id), mark: cond(isVeleroDetail(d.item), a.veleroTabMark(d, id), a.cnpgTabMark(d, id))}
 	}
-	ui.ScrollHorizontal(c.Key("object-tabs")).Shrink(0).Background(p.Surface).PaddingX(12).Children(func() {
+	strip := func() {
 		if a.webTabs(c, tabs, &sel) {
 			a.setTab(ids[sel])
 		}
-	})
+	}
+	if a.veleroTabActions(c, p, d, strip) {
+		return
+	}
+	ui.ScrollHorizontal(c.Key("object-tabs")).Shrink(0).Background(p.Surface).PaddingX(12).Children(strip)
 }
 
 func (a *App) objectTabLabel(d *detailState, id string) string {

@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -426,12 +427,62 @@ func (a *App) aiHistoryRow(c *ui.Context, p *palette, r AIRun, cluster string, a
 }
 
 // investigateButton starts an investigation of the open object; it shows
-// only where investigations can run.
+// only where investigations can run. Like the web, it reads as a labelled
+// "Investigate" when the object shows a problem or a run is live, and as a
+// quiet icon otherwise.
 func (a *App) investigateButton(c *ui.Context, d *detailState) {
 	if !a.ai.agents.Enabled {
 		return
 	}
-	if action.ActionIcon(c.Key("investigate"), lucide.Sparkles(), action.ActionIconProps{Title: "Investigate with AI"}).Disabled(a.ai.starting).Clicked() {
-		a.startInvestigation(aiStart{Kind: d.item.Kind, Group: d.item.Group, Namespace: d.namespace, Name: d.name})
+	_, tone, _ := a.headerStatus(d)
+	problem := investigateProblem(tone)
+	run, running := a.runningInvestigation(d)
+	agent := agentLabel(a.ai.agent)
+	tip := cond(problem,
+		"Investigate with your own "+agent+" — runs locally and reads this resource's spec, events & logs.",
+		"Ask your own "+agent+" about this resource — runs locally, reads its spec, events & logs.")
+	if running {
+		tip = agent + " is investigating this resource — click to watch it live."
 	}
+	if !problem && !running {
+		if action.ActionIcon(c.Key("investigate"), lucide.Sparkles(), action.ActionIconProps{Title: "Ask AI about this resource"}).Disabled(a.ai.starting).Clicked() {
+			a.startInvestigation(aiStart{Kind: d.item.Kind, Group: d.item.Group, Namespace: d.namespace, Name: d.name})
+		}
+		return
+	}
+	p := a.pal()
+	b := ui.ButtonBase(c.Key("investigate")).Label(cond(running, "Investigation running — click to view", "Investigate with AI")).Row().
+		Gap(6).Height(32).Padding(0, 10).Radius(8).Shrink(0).AlignItems(ui.Center).
+		Border(1, p.Accent.Alpha(0.4)).Background(p.Accent.Alpha(cond[float32](a.shell.dark, 0.12, 0.05))).Cursor(ui.CursorPointer).Tooltip(tip)
+	b.Children(func() {
+		if running {
+			spinner(c, lucide.LoaderCircle(), 14, p.AccentText, false)
+		} else {
+			ui.Icon(c, lucide.Sparkles()).FontSize(14).TextColor(p.AccentText)
+		}
+		ui.Text(c, cond(running, "Investigating…", "Investigate")).FontSize(14).FontWeight(500).TextColor(p.AccentText)
+	})
+	if b.Clicked() {
+		if running {
+			a.openAIRun(run)
+		} else if !a.ai.starting {
+			a.startInvestigation(aiStart{Kind: d.item.Kind, Group: d.item.Group, Namespace: d.namespace, Name: d.name})
+		}
+	}
+}
+
+// investigateProblem mirrors the web's diagnoseHealthHint: only a status the
+// header shows as degraded or worse makes the button prominent.
+func investigateProblem(t Tone) bool {
+	return t == ToneDegraded || t == ToneAlert || t == ToneUnhealthy
+}
+
+// runningInvestigation finds a live run of this object on the current cluster.
+func (a *App) runningInvestigation(d *detailState) (AIRun, bool) {
+	for _, r := range a.ai.runs {
+		if r.Status == "running" && r.Context == a.context && strings.EqualFold(r.Kind, d.item.Kind) && r.Group == d.item.Group && r.Namespace == d.namespace && r.Name == d.name {
+			return r, true
+		}
+	}
+	return AIRun{}, false
 }

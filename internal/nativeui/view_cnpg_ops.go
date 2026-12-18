@@ -4,11 +4,10 @@ import (
 	"context"
 	"log"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/lobehub/lobe-mygo/pkg/lucide"
-	"github.com/lobehub/lobe-mygo/pkg/overlay"
-	cnpgsvc "github.com/skyhook-io/radar/internal/cnpg"
+	"github.com/skyhook-io/radar/internal/integration"
 )
 
 // The write side of the CloudNativePG workspace: every operation dialog, and
@@ -31,8 +30,11 @@ type cnpgOpsState struct {
 	report  *pgOpReport
 	connect *cnpgTarget
 	create  *pgOpCreate
-	// menu is the instance whose menu is open.
-	menu string
+	// headerMenu is the header menu that is open, by object.
+	headerMenu string
+	// blocked is the instance operation chosen while it cannot be done, by
+	// instance: its reason shows under the card's operations.
+	blocked map[string]string
 }
 
 // cnpgActionDialogs draws the open operation dialog.
@@ -102,21 +104,16 @@ func (a *App) cnpgActionStrip(c *ui.Context, p *palette, d *detailState) {
 	})
 }
 
-// cnpgHeaderActions are the operations a title carries. The rest are in the
-// Actions menu.
+// cnpgHeaderActions are the operations a title carries; a Cluster's others
+// are in its own menu.
 func (a *App) cnpgHeaderActions(c *ui.Context, p *palette, d *detailState) {
 	if !isCNPG(d.item) || d.read.Resource == nil {
 		return
 	}
-	t, obj := d.pgTarget(), d.read.Resource
-	button := func(key, label, verb string) {
-		if a.settingsButton(c.Key(key), label, setSecondary, false) {
-			a.openCNPGAction(t, verb, nil)
-		}
-	}
-	restore := func(blocker string) {
-		ui.Box(c.Key("restore")).Shrink(0).Tooltip(blocker).Children(func() {
-			if a.settingsButton(c, "Restore to a new cluster", setSecondary, blocker != "") {
+	obj := d.read.Resource
+	restore := func(label, blocker string) {
+		ui.Box(c.Key("restore")).Shrink(0).Tooltip(orDefault(blocker, "Creates a new Cluster; nothing existing is changed")).Children(func() {
+			if a.settingsButton(c, label, setSecondary, blocker != "") {
 				a.openCNPGRestore(d.item.Kind, d.namespace, d.name)
 			}
 		})
@@ -124,35 +121,43 @@ func (a *App) cnpgHeaderActions(c *ui.Context, p *palette, d *detailState) {
 	ui.Row(c.Key("cnpg-actions")).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		switch d.item.Kind {
 		case "Cluster":
-			button("connect", "Connect", "connect")
-			if d.full {
-				button("backup", "Back up now", "backup")
-				button("switchover", "Switchover", "switchover")
-			} else if a.settingsButton(c.Key("logs"), "Logs", setSecondary, false) {
-				a.openFull(tabLogs)
-			}
-			a.cnpgOperations(c.Key("operations"), p, d.namespace, d.name)
+			a.cnpgClusterHeader(c, p, d)
 		case "ScheduledBackup":
-			suspended, _ := dig(obj, "spec", "suspend").(bool)
-			button("run", "Run now", "run")
-			if suspended {
-				button("resume", "Resume", "resume")
-			} else {
-				button("suspend", "Suspend", "suspend")
-			}
-			button("schedule", "Edit schedule", "setSchedule")
+			a.cnpgScheduleHeader(c.Key("schedule"), p, d)
 		case "Pooler":
-			if paused, _ := dig(obj, "spec", "pgbouncer", "paused").(bool); paused {
-				button("resume", "Resume", "resume")
-			} else {
-				button("pause", "Pause", "pause")
-			}
+			a.cnpgPoolerHeader(c, d)
 		case "Backup":
-			restore(pgOpRestoreBlocker(obj))
+			restore("Restore from this backup", pgOpRestoreBlocker(obj))
 		case "ObjectStore":
-			restore("")
+			restore("Restore a cluster from this store", "")
 		}
 	})
+}
+
+// cnpgClusterHeader is the Cluster's header: the operations being followed,
+// Connect, then Back up now and Switchover on the page (in a drawer, Logs, and
+// the two move into the menu), then the menu of everything else.
+func (a *App) cnpgClusterHeader(c *ui.Context, p *palette, d *detailState) {
+	t, o := d.pgTarget(), d.pg()
+	a.cnpgOperations(c.Key("operations"), p, d.namespace, d.name)
+	ui.Box(c.Key("connect")).Shrink(0).Tooltip("Hosts, database, owner and the credentials Secret applications use").Children(func() {
+		if a.settingsButton(c, "Connect", setSecondary, false) {
+			a.openCNPGAction(t, "connect", nil)
+		}
+	})
+	if !d.full {
+		if a.settingsButton(c.Key("logs"), "Logs", setSecondary, false) {
+			a.openFull(tabLogs)
+		}
+	} else {
+		unavailable := pgOpUnavailable(o.caps.ok, o.caps.err)
+		reason := func(cap integration.ActionCapability) string {
+			return orDefault(unavailable, pgOpReason(cap))
+		}
+		a.pgOpButton(c.Key("backup"), "Back up now", reason(o.caps.data.Actions.Backup), "Create an on-demand Backup", func() { a.openCNPGAction(t, "backup", nil) })
+		a.pgOpButton(c.Key("switchover"), "Switchover", reason(o.caps.data.Actions.Switchover), "Promote a standby to primary", func() { a.openCNPGAction(t, "switchover", nil) })
+	}
+	a.cnpgClusterMenu(c.Key("more"), p, d)
 }
 
 // pgOpRestoreBlocker is why a Backup cannot be restored from.
@@ -166,43 +171,53 @@ func pgOpRestoreBlocker(b map[string]any) string {
 	return ""
 }
 
-// cnpgInstanceActions is the menu of one instance.
+// cnpgInstanceActions are the operations of one instance, as links that say
+// why when they cannot be used; choosing a blocked one writes the reason under
+// them (cnpgInstanceBlocked).
 func (a *App) cnpgInstanceActions(c *ui.Context, p *palette, d *detailState, pod string) {
 	caps := &d.pg().caps
 	if !caps.ok {
 		return
 	}
-	f := caps.data.Facts
-	if !slices.ContainsFunc(f.Instances, func(i cnpgsvc.CNPGInstanceFact) bool { return i.Pod == pod }) {
+	id := d.namespace + "/" + d.name + "/" + pod
+	for _, it := range pgOpInstanceLinks(&caps.data, pod) {
+		blocked := it.reason != ""
+		l := ui.ButtonBase(c.Key(it.key)).Label(strings.TrimSuffix(it.label, "…") + " " + pod).Row().Shrink(0)
+		if blocked {
+			l.Tooltip(it.reason)
+		} else {
+			l.Cursor(ui.CursorPointer)
+		}
+		l.Children(func() {
+			ui.Text(c, it.label).FontSize(12).SingleLine().TextColor(cond(blocked, p.Text3, cond(l.Hovered(), p.Accent, p.AccentText)))
+		})
+		if !l.Clicked() {
+			continue
+		}
+		if blocked {
+			if a.cnpgOps.blocked == nil {
+				a.cnpgOps.blocked = map[string]string{}
+			}
+			a.cnpgOps.blocked[id] = it.key
+			continue
+		}
+		delete(a.cnpgOps.blocked, id)
+		a.openCNPGAction(d.pgTarget(), it.key, map[string]string{"instance": pod})
+	}
+}
+
+// cnpgInstanceBlocked is why the instance operation last chosen cannot be
+// done, while it still cannot.
+func (a *App) cnpgInstanceBlocked(c *ui.Context, p *palette, d *detailState, pod string) {
+	caps := &d.pg().caps
+	key, ok := a.cnpgOps.blocked[d.namespace+"/"+d.name+"/"+pod]
+	if !ok || !caps.ok {
 		return
 	}
-	primary := pod == f.CurrentPrimary
-	items := []overlay.MenuItem{{Key: "psql", Label: "Open psql", Icon: lucide.SquareTerminal()}}
-	if !primary {
-		items = append(items, overlay.MenuItem{Key: "switchover", Label: "Promote…", Icon: lucide.Repeat()})
-	}
-	items = append(items, overlay.MenuItem{Key: "restartInstance", Label: "Restart…", Icon: lucide.RotateCw()})
-	if f.FencedInstances.All || slices.Contains(f.FencedInstances.Instances, pod) {
-		items = append(items, overlay.MenuItem{Key: "unfence", Label: "Lift fence…", Icon: lucide.Play()})
-	} else {
-		items = append(items, overlay.MenuItem{Key: "fence", Label: "Fence…", Icon: lucide.OctagonPause()})
-	}
-	if !primary {
-		items = append(items, overlay.MenuItem{Divider: true}, overlay.MenuItem{Key: "destroy", Label: "Destroy…", Icon: lucide.Trash2(), Danger: true})
-	}
-	id := d.namespace + "/" + pod
-	open := a.cnpgOps.menu == id
-	chosen := overlay.DropdownMenu(c, &open, overlay.DropdownMenuProps{Items: items}, func(b ui.Element) {
-		b.Label("Actions for "+pod).Size(28, 28).Radius(6).Center().Shrink(0).Cursor(ui.CursorPointer).Background(cond(b.Hovered() || open, p.Hover, ui.Transparent))
-		b.Children(func() { ui.Icon(c, lucide.EllipsisVertical()).FontSize(16).TextColor(p.Text2) })
-	})
-	if open {
-		a.cnpgOps.menu = id
-	} else if a.cnpgOps.menu == id {
-		a.cnpgOps.menu = ""
-	}
-	if chosen != "" {
-		a.openCNPGAction(d.pgTarget(), chosen, map[string]string{"instance": pod})
+	for _, it := range pgOpInstanceLinks(&caps.data, pod) {
+		if it.key == key && it.reason != "" {
+			ui.Text(c, it.reason).FontSize(12).TextColor(p.Text2).Wrap().MinWidth(0).Label(it.reason)
+		}
 	}
 }
 
@@ -289,7 +304,7 @@ func (a *App) pgOpConnectView(c *ui.Context) {
 	}
 	p := a.pal()
 	if !overlayDialog(c.Key("cnpg-connect"), p, "Connect", 640, func(_ ui.Element, close func()) {
-		dialogHead(c, p, "Connect to "+t.Name, "Cluster "+t.Namespace+"/"+t.Name, close)
+		dialogHead(c, p, "Connect to "+t.Name, "Commands to copy and run yourself. Radar doesn’t open a connection.", close)
 		ui.Scroll(c).Shrink(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(16, 20).Gap(12).MinWidth(0).Children(func() { a.cnpgConnectSection(c, p, d) })
 		})

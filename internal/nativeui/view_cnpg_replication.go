@@ -546,12 +546,13 @@ func (a *App) pgHAInstanceFoot(c *ui.Context, p *palette, d *detailState, inst *
 		if t := pgHASourceState("Status", inst.Status.State, orDefault(inst.Status.Error, inst.Status.Reason)); t != "" {
 			pgHASmall(c.Key("state"), t, p.Text3).Selectable()
 		}
-		ui.Row(c.Key("do")).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("do")).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
 			if pgHALink(c.Key("logs"), p, "Logs") {
 				a.openCNPGLogs(d, inst.Pod, "", time.Time{}, time.Time{})
 			}
-			a.cnpgInstanceActions(c.Key("actions"), p, d, inst.Pod)
+			a.cnpgInstanceActions(c, p, d, inst.Pod)
 		})
+		a.cnpgInstanceBlocked(c.Key("blocked"), p, d, inst.Pod)
 	})
 }
 

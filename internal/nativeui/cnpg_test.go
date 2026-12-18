@@ -259,10 +259,13 @@ func TestCNPGBackupNowSendsTheReviewedFactsAndMethod(t *testing.T) {
 	h.app.openDetail(KindItem{Resource: "clusters", Kind: "Cluster", Group: cnpgGroup, Version: "v1", Label: "Clusters", CRD: true}, "pg", "pg-healthy")
 	h.settle()
 	verbs := strings.Join(actionVerbs(h.app.detail), ",")
-	for _, want := range []string{"Edit YAML", "Back up now…", "Switch primary (switchover)…", "Restart instances…", "Reload configuration…", "Hibernate…", "Delete"} {
+	for _, want := range []string{"Edit YAML", "Delete"} {
 		if !strings.Contains(verbs, want) {
 			t.Errorf("no %q among the cluster actions %q", want, verbs)
 		}
+	}
+	if strings.Contains(verbs, "Restart instances…") {
+		t.Errorf("the Cluster's operations are in its own menu, not among %q", verbs)
 	}
 	h.app.chooseAction("cnpg-backup")
 	h.settle()
